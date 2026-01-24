@@ -1135,14 +1135,14 @@
                 let html = '';
                 
                 // Display Old Testament first, then New Testament
-                const testamentOrder = ['Old Testament', 'New Testament', 'Unknown Testament'];
+                const testamentOrder = ['OldTestament', 'NewTestament', 'UnknownTestament'];
                 const orderedTestaments = testamentOrder.filter(t => t in scriptures);
                 
                 orderedTestaments.forEach(testament => {
                     html += `
                         <div style="grid-column: 1 / -1; margin-top: 20px;">
                             <h3 style="color: var(--sage-green); font-size: 1.3rem; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 2px solid var(--sage-green);">
-                                ${testament === 'Old Testament' ? '📜' : testament === 'New Testament' ? '✝️' : '❓'} ${testament}
+                                ${testament === 'OldTestament' ? '📜 Old Testament' : testament === 'NewTestament' ? '✝️ New Testament' : '❓ Unknown Testament'}
                             </h3>
                         </div>
                     `;
@@ -1167,11 +1167,9 @@
                             const verseStartB = b.verse_start ?? 0;
                             if (verseStartA !== verseStartB) return verseStartA - verseStartB;
                             
-                            // const verseEndA = a.verse_end ?? verseStartA;
-                            // const verseEndB = b.verse_end ?? verseStartB;
-                            // return verseEndA - verseEndB;
-
-                            return 0;
+                            const verseEndA = a.verse_end ?? verseStartA;
+                            const verseEndB = b.verse_end ?? verseStartB;
+                            return verseEndA - verseEndB;
                         });
                         
                         html += `

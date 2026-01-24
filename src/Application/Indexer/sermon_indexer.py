@@ -16,7 +16,6 @@ import os
 import sys
 import sqlite3
 import hashlib
-import subprocess
 import re
 from datetime import datetime
 from pathlib import Path
@@ -55,15 +54,11 @@ class EnhancedSermonIndexer:
         self.client = anthropic.Anthropic()
         self.conn = None
 
-        # get pandoc directory (from .env file)
-        self.pandoc_dir = str(os.getenv('PANDOC_DIR'))
-
         # Check if Claude integration is enabled
         self.enable_claude = os.getenv('ENABLE_CLAUDE', 'true').lower() == 'true'
 
         self.enable_sermon_preached_date = os.getenv('ENABLE_SERMON_PREACHED_DATE', 'true').lower() == 'true'
 
-        print(f"\nPandoc exe path: {self.pandoc_dir}")
         print(f"Claude integration: {self.enable_claude}\n")
         print(f"Sermon preached date extraction: {self.enable_sermon_preached_date}\n")
 
@@ -220,13 +215,13 @@ class EnhancedSermonIndexer:
         
         # Old Testament books (1-39)
         for book in OLD_TESTAMENT_BOOKS:
-            books_data.append((book, 'Old Testament', sort_order))
+            books_data.append((book, 'OldTestament', sort_order))
             sort_order += 1
         
         # New Testament books (40-66)
         sort_order = 1
         for book in NEW_TESTAMENT_BOOKS:
-            books_data.append((book, 'New Testament', sort_order))
+            books_data.append((book, 'NewTestament', sort_order))
             sort_order += 1
         
         # Insert all books
@@ -282,49 +277,48 @@ class EnhancedSermonIndexer:
         """
         Extract preached date and location from document footer.
         
-        Uses pandoc to extract footer content and parses for date/location.
+        Uses python-docx to read footer content directly.
         
         Returns:
             Tuple of (date, location) or (None, None) if not found
         """
         try:
-            # Extract with pandoc - use markdown to preserve structure
-            result = subprocess.run(
-                [self.pandoc_dir, str(filepath)],
-                capture_output=True,
-                encoding='utf-8',
-                text=True,
-                check=True
-            )
+            from docx import Document
             
-            text = result.stdout
+            doc = Document(str(filepath))
             
-            # Look for "Preached" pattern in last portion of document
-            # Common patterns:
-            # "Preached: January 15, 2024 at First Baptist Church"
-            # "Preached January 15, 2024 - First Baptist"
-            # "Preached 1/15/2024 @ First Baptist Church"
+            # Extract footer text from all sections
+            footer_text = []
+            for section in doc.sections:
+                footer = section.footer
+                for paragraph in footer.paragraphs:
+                    if paragraph.text.strip():
+                        footer_text.append(paragraph.text)
             
-            lines = text.split('\n')
+            footer_full = '\n'.join(footer_text)
+            
             preached_date = None
             preached_location = None
             
-            # Search last 20 lines for footer
-            for line in reversed(lines[-20:]):
+            # Search footer for preached information
+            lines = footer_full.split('\n')
+            
+            for line in lines:
                 line_lower = line.lower()
                 
                 if 'preached' in line_lower:
                     # Extract date patterns
                     # ISO format: 2024-01-15
                     iso_match = re.search(r'(\d{4}-\d{2}-\d{2})', line)
+                    us_match = None
+                    long_match = None
+
                     if iso_match:
                         preached_date = iso_match.group(1)
                     else:
                         # US format: 1/15/2024 or 01/15/2024
                         us_match = re.search(r'(\d{1,2}/\d{1,2}/\d{4})', line)
                         if us_match:
-                            # Convert to ISO format
-                            from datetime import datetime
                             try:
                                 dt = datetime.strptime(us_match.group(1), '%m/%d/%Y')
                                 preached_date = dt.strftime('%Y-%m-%d')
@@ -345,7 +339,6 @@ class EnhancedSermonIndexer:
                                         pass
                     
                     # Extract location (text after date or after "at"/"@")
-                    # Remove the "Preached" part and date part
                     location_text = re.sub(r'preached:?\s*', '', line_lower)
                     if preached_date:
                         # Remove date portion
@@ -361,11 +354,10 @@ class EnhancedSermonIndexer:
                         # Take remaining text as location
                         preached_location = location_text.strip(' ,-:')
                     
-                    # Clean up location
+                    # Clean up location: remove special chars and whitespace, convert to upper case
                     if preached_location:
-                        preached_location = preached_location.strip()
-                        # Capitalize properly
-                        preached_location = ' '.join(word.capitalize() for word in preached_location.split())
+                        # Remove all non-alphanumeric characters and whitespace, then convert to upper case
+                        preached_location = re.sub(r'[^a-zA-Z0-9]', '', preached_location).upper()
                     
                     break
             
@@ -376,21 +368,20 @@ class EnhancedSermonIndexer:
             return (None, None)
     
     def _extract_text_from_docx(self, filepath: Path) -> str:
-        """Extract text from Word document using pandoc."""
-
-        # print(f"  Extracting text from {filepath}")
-
+        """Extract text from Word document body using python-docx."""
         try:
-            result = subprocess.run(
-                [self.pandoc_dir, str(filepath)],
-                capture_output=True,
-                encoding='utf-8',
-                text=True,
-                check=True
-            )
-
-            return result.stdout
-        except subprocess.CalledProcessError as e:
+            from docx import Document
+            
+            doc = Document(str(filepath))
+            
+            # Extract body text
+            body_text = []
+            for paragraph in doc.paragraphs:
+                if paragraph.text.strip():
+                    body_text.append(paragraph.text)
+            
+            return '\n'.join(body_text)
+        except Exception as e:
             print(f"  Error extracting text from {filepath}: {e}")
             return ""
     
@@ -412,6 +403,8 @@ class EnhancedSermonIndexer:
 
 3. **Scripture References**: List all Bible verses referenced, including:
    - The reference (e.g., "John 3:16", "Romans 8:28-30")
+   - If a reference goes across chapters, (e.g. John 3:23 - 4:3), break it down into multiple segments so that the exact start/end verse is known for each chapter listed. Use the NKJV translation
+   - If only a chapter is mentioned (e.g., "Psalm 23"), assume the entire chapter is referenced.
    - The book name (e.g., "John", "Romans")
    - Brief context of how it's used (1 sentence)
 
@@ -558,14 +551,15 @@ Return ONLY the JSON object, no other text."""
         if result:
             return result[0]
         
-        # Parse reference
-        pattern = r'^((?:\d\s)?[A-Za-z\s]+?)\s*(\d+):(\d+)(?:-(\d+))?$'
+        # Parse reference - verses are optional, only book and chapter required
+        # Matches: "Genesis 1", "John 3:16", "Romans 8:28-30", "1 Samuel 2:4-8"
+        pattern = r'^((?:\d\s)?[A-Za-z\s]+?)\s*(\d+)(?::(\d+)(?:-(\d+))?)?$'
         match = re.match(pattern, reference.strip())
         
         if match:
             book = match.group(1).strip()
             chapter = int(match.group(2))
-            verse_start = int(match.group(3))
+            verse_start = int(match.group(3)) if match.group(3) else None
             verse_end = int(match.group(4)) if match.group(4) else verse_start
         else:
             book = reference
