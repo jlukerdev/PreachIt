@@ -23,6 +23,23 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 import anthropic
 
+# Bible Books mapping to Testament (in biblical order)
+OLD_TESTAMENT_BOOKS = [
+    'Genesis', 'Exodus', 'Leviticus', 'Numbers', 'Deuteronomy', 'Joshua', 'Judges',
+    'Ruth', '1 Samuel', '2 Samuel', '1 Kings', '2 Kings', '1 Chronicles', '2 Chronicles',
+    'Ezra', 'Nehemiah', 'Esther', 'Job', 'Psalm', 'Psalms', 'Proverbs', 'Ecclesiastes',
+    'Isaiah', 'Jeremiah', 'Lamentations', 'Ezekiel', 'Daniel', 'Hosea', 'Joel', 'Amos',
+    'Obadiah', 'Jonah', 'Micah', 'Nahum', 'Habakkuk', 'Zephaniah', 'Haggai', 'Zechariah',
+    'Malachi'
+]
+
+NEW_TESTAMENT_BOOKS = [
+    'Matthew', 'Mark', 'Luke', 'John', 'Acts', 'Romans', '1 Corinthians', '2 Corinthians',
+    'Galatians', 'Ephesians', 'Philippians', 'Colossians', '1 Thessalonians', '2 Thessalonians',
+    '1 Timothy', '2 Timothy', 'Titus', 'Philemon', 'Hebrews', 'James', '1 Peter', '2 Peter',
+    '1 John', '2 John', '3 John', 'Jude', 'Revelation'
+]
+
 class EnhancedSermonIndexer:
    
     def __init__(self, documents_dir: str, db_path: str = "sermon_index.db"):
@@ -98,13 +115,21 @@ class EnhancedSermonIndexer:
         """)
         
         cursor.execute("""
+            CREATE TABLE IF NOT EXISTS categories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category_name TEXT NOT NULL UNIQUE COLLATE NOCASE
+            )
+        """)
+        
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS scriptures (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 reference TEXT NOT NULL UNIQUE,
                 book TEXT,
                 chapter INTEGER,
                 verse_start INTEGER,
-                verse_end INTEGER
+                verse_end INTEGER,
+                testament TEXT
             )
         """)
         
@@ -115,6 +140,16 @@ class EnhancedSermonIndexer:
                 PRIMARY KEY (sermon_id, theme_id),
                 FOREIGN KEY (sermon_id) REFERENCES sermons(id) ON DELETE CASCADE,
                 FOREIGN KEY (theme_id) REFERENCES themes(id) ON DELETE CASCADE
+            )
+        """)
+        
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sermon_categories (
+                sermon_id INTEGER,
+                category_id INTEGER,
+                PRIMARY KEY (sermon_id, category_id),
+                FOREIGN KEY (sermon_id) REFERENCES sermons(id) ON DELETE CASCADE,
+                FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
             )
         """)
         
@@ -136,6 +171,15 @@ class EnhancedSermonIndexer:
             )
         """)
         
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS bible_books (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                book_name TEXT NOT NULL UNIQUE,
+                testament TEXT NOT NULL,
+                sort_order INTEGER NOT NULL
+            )
+        """)
+        
         # Create indexes
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sermons_filename ON sermons(filename)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sermons_series ON sermons(series_id)")
@@ -143,6 +187,11 @@ class EnhancedSermonIndexer:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_series_name ON series(name)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_themes_name ON themes(theme_name)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_scriptures_book ON scriptures(book)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_scriptures_testament ON scriptures(testament)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_categories_name ON categories(category_name)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_bible_books_name ON bible_books(book_name)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_bible_books_testament ON bible_books(testament)")
+        # cursor.execute("CREATE INDEX IF NOT EXISTS idx_bible_books_order ON bible_books(sort_order)")
         
         # Full-text search
         cursor.execute("""
@@ -150,6 +199,41 @@ class EnhancedSermonIndexer:
                 filename, summary, content=sermons, content_rowid=id
             )
         """)
+        
+        self.conn.commit()
+        
+        # Populate bible_books table if empty
+        self._populate_bible_books()
+    
+    def _populate_bible_books(self):
+        """Populate bible_books table with master data if empty."""
+        cursor = self.conn.cursor()
+        
+        # Check if table is already populated
+        cursor.execute("SELECT COUNT(*) FROM bible_books")
+        if cursor.fetchone()[0] > 0:
+            return
+        
+        # Create list of books with their testament and sort order
+        books_data = []
+        sort_order = 1
+        
+        # Old Testament books (1-39)
+        for book in OLD_TESTAMENT_BOOKS:
+            books_data.append((book, 'Old Testament', sort_order))
+            sort_order += 1
+        
+        # New Testament books (40-66)
+        sort_order = 1
+        for book in NEW_TESTAMENT_BOOKS:
+            books_data.append((book, 'New Testament', sort_order))
+            sort_order += 1
+        
+        # Insert all books
+        cursor.executemany("""
+            INSERT INTO bible_books (book_name, testament, sort_order)
+            VALUES (?, ?, ?)
+        """, books_data)
         
         self.conn.commit()
     
@@ -322,19 +406,27 @@ class EnhancedSermonIndexer:
         """Use Claude to analyze sermon content."""
         prompt = f"""Analyze this sermon outline and extract the following information:
 
-1. **Key Themes**: Identify 3-7 major theological themes or topics covered
+1. **Category**: Identify a main-category theological theme (e.g., Salvation, Grace, Faith, Sin, Redemption).
 
-2. **Scripture References**: List all Bible verses referenced, including:
+2. **Key Themes**: Identify 2-3 major theological themes or topics covered. Keep the theme names concise (1-3 words each).
+
+3. **Scripture References**: List all Bible verses referenced, including:
    - The reference (e.g., "John 3:16", "Romans 8:28-30")
+   - The book name (e.g., "John", "Romans")
    - Brief context of how it's used (1 sentence)
 
-3. **Summary**: Provide a 2-3 sentence summary of the sermon's main message
+4. **Summary**: Provide a 2-3 sentence summary of the sermon's main message
 
 Format your response as JSON:
 {{
+  "category": "Main theological category",
   "themes": ["theme1", "theme2", ...],
   "scriptures": [
-    {{"reference": "Book Chapter:Verse", "context": "How it's used in the sermon"}},
+    {{
+      "reference": "Book Chapter:Verse",
+      "book": "Book Name",
+      "context": "How it's used in the sermon"
+    }},
     ...
   ],
   "summary": "Brief summary of main message"
@@ -368,7 +460,7 @@ Return ONLY the JSON object, no other text."""
             
         except Exception as e:
             print(f"  Error analyzing sermon: {e}")
-            return {"themes": [], "scriptures": [], "summary": ""}
+            return {"category": None, "themes": [], "scriptures": [], "summary": ""}
     
     def _determine_series_order(self, filepath: Path, series_folder: Path) -> Optional[int]:
         """
@@ -414,6 +506,37 @@ Return ONLY the JSON object, no other text."""
         
         return None
     
+    def _classify_testament(self, book_name: str) -> Optional[str]:
+        """
+        Classify a book name as Old Testament or New Testament using lookup table.
+        
+        Args:
+            book_name: Name of the biblical book
+            
+        Returns:
+            'Old Testament', 'New Testament', or None if not found
+        """
+        cursor = self.conn.cursor()
+        cursor.execute("SELECT testament FROM bible_books WHERE book_name = ? COLLATE NOCASE", (book_name,))
+        result = cursor.fetchone()
+        
+        if result:
+            return result[0]
+        
+        return None
+    
+    def _get_or_create_category(self, category_name: str) -> int:
+        """Get category ID or create if doesn't exist."""
+        cursor = self.conn.cursor()
+        cursor.execute("SELECT id FROM categories WHERE category_name = ? COLLATE NOCASE", (category_name,))
+        result = cursor.fetchone()
+        
+        if result:
+            return result[0]
+        
+        cursor.execute("INSERT INTO categories (category_name) VALUES (?)", (category_name,))
+        return cursor.lastrowid
+    
     def _get_or_create_theme(self, theme_name: str) -> int:
         """Get theme ID or create if doesn't exist."""
         cursor = self.conn.cursor()
@@ -450,10 +573,13 @@ Return ONLY the JSON object, no other text."""
             verse_start = None
             verse_end = None
         
+        # Classify testament
+        testament = self._classify_testament(book) if book else None
+        
         cursor.execute("""
-            INSERT INTO scriptures (reference, book, chapter, verse_start, verse_end)
-            VALUES (?, ?, ?, ?, ?)
-        """, (reference, book, chapter, verse_start, verse_end))
+            INSERT INTO scriptures (reference, book, chapter, verse_start, verse_end, testament)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (reference, book, chapter, verse_start, verse_end, testament))
         
         return cursor.lastrowid
     
@@ -549,7 +675,17 @@ Return ONLY the JSON object, no other text."""
                 
                 # Clear existing relationships
                 cursor.execute("DELETE FROM sermon_themes WHERE sermon_id = ?", (sermon_id,))
+                cursor.execute("DELETE FROM sermon_categories WHERE sermon_id = ?", (sermon_id,))
                 cursor.execute("DELETE FROM sermon_scriptures WHERE sermon_id = ?", (sermon_id,))
+                
+                # Add category
+                category = analysis.get('category')
+                if category:
+                    category_id = self._get_or_create_category(category)
+                    cursor.execute("""
+                        INSERT INTO sermon_categories (sermon_id, category_id)
+                        VALUES (?, ?)
+                    """, (sermon_id, category_id))
                 
                 # Add themes
                 for theme in analysis.get('themes', []):
@@ -597,6 +733,9 @@ Return ONLY the JSON object, no other text."""
         cursor.execute("SELECT COUNT(*) FROM series")
         print(f"Total series: {cursor.fetchone()[0]}")
         
+        cursor.execute("SELECT COUNT(*) FROM categories")
+        print(f"Unique categories: {cursor.fetchone()[0]}")
+
         cursor.execute("SELECT COUNT(*) FROM themes")
         print(f"Unique themes: {cursor.fetchone()[0]}")
         

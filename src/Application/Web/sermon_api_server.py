@@ -57,7 +57,7 @@ def get_statistics():
         FROM themes t
         JOIN sermon_themes st ON t.id = st.theme_id
         GROUP BY t.theme_name
-        ORDER BY count DESC
+        ORDER BY count DESC, t.theme_name
         LIMIT 10
     """)
     top_themes = [{"theme": row['theme_name'], "count": row['count']} for row in cursor.fetchall()]
@@ -68,7 +68,7 @@ def get_statistics():
         FROM scriptures sc
         JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
         GROUP BY sc.reference
-        ORDER BY count DESC
+        ORDER BY count DESC, sc.reference
         LIMIT 10
     """)
     top_scriptures = [{"scripture": row['reference'], "count": row['count']} for row in cursor.fetchall()]
@@ -293,7 +293,7 @@ def get_all_themes():
         FROM themes t
         JOIN sermon_themes st ON t.id = st.theme_id
         GROUP BY t.theme_name
-        ORDER BY count DESC
+        ORDER BY count DESC, t.theme_name
         LIMIT ?
     """, (limit,))
     
@@ -303,27 +303,132 @@ def get_all_themes():
     return jsonify(themes)
 
 
-@app.route('/api/scriptures', methods=['GET'])
-def get_all_scriptures():
-    """Get all scripture references with counts."""
-    limit = request.args.get('limit', 100, type=int)
-    
+@app.route('/api/categories', methods=['GET'])
+def get_all_categories():
+    """Get all categories with counts."""
     conn = get_db()
     cursor = conn.cursor()
     
     cursor.execute("""
-        SELECT sc.reference, COUNT(*) as count
-        FROM scriptures sc
-        JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-        GROUP BY sc.reference
-        ORDER BY count DESC
-        LIMIT ?
-    """, (limit,))
+        SELECT c.category_name, COUNT(*) as count
+        FROM categories c
+        JOIN sermon_categories sc ON c.id = sc.category_id
+        GROUP BY c.category_name
+        ORDER BY count DESC, c.category_name
+    """)
     
-    scriptures = [{"scripture": row['reference'], "count": row['count']} for row in cursor.fetchall()]
+    categories = [{"category": row['category_name'], "count": row['count']} for row in cursor.fetchall()]
     
     conn.close()
-    return jsonify(scriptures)
+    return jsonify(categories)
+
+
+@app.route('/api/categories/<category>', methods=['GET'])
+def get_category_details(category):
+    """Get all sermons and themes for a specific category."""
+    conn = get_db()
+    cursor = conn.cursor()
+    
+    cursor.execute("SELECT id FROM categories WHERE category_name = ? COLLATE NOCASE", (category,))
+    cat_result = cursor.fetchone()
+    
+    if not cat_result:
+        conn.close()
+        return jsonify({"error": "Category not found"}), 404
+    
+    category_id = cat_result[0]
+    
+    cursor.execute("""
+        SELECT s.id, s.filename, s.summary, s.series_id, s.series_order,
+               s.preached_date, s.preached_location, ser.name as series_name
+        FROM sermons s
+        LEFT JOIN series ser ON s.series_id = ser.id
+        JOIN sermon_categories sc ON s.id = sc.sermon_id
+        WHERE sc.category_id = ?
+        ORDER BY s.filename
+    """, (category_id,))
+    
+    sermons = []
+    for row in cursor.fetchall():
+        sermon_id = row['id']
+        
+        cursor.execute("""
+            SELECT t.theme_name
+            FROM themes t
+            JOIN sermon_themes st ON t.id = st.theme_id
+            WHERE st.sermon_id = ?
+        """, (sermon_id,))
+        themes = [r['theme_name'] for r in cursor.fetchall()]
+        
+        sermons.append({
+            "filename": row['filename'],
+            "summary": row['summary'],
+            "series": row['series_name'],
+            "series_order": row['series_order'],
+            "preached_date": row['preached_date'],
+            "preached_location": row['preached_location'],
+            "themes": themes
+        })
+    
+    cursor.execute("""
+        SELECT DISTINCT t.theme_name
+        FROM themes t
+        JOIN sermon_themes st ON t.id = st.theme_id
+        JOIN sermon_categories sc ON st.sermon_id = sc.sermon_id
+        WHERE sc.category_id = ?
+        ORDER BY t.theme_name
+    """, (category_id,))
+    all_themes = [r['theme_name'] for r in cursor.fetchall()]
+    
+    conn.close()
+    
+    return jsonify({
+        "category": category,
+        "sermons": sermons,
+        "themes": all_themes,
+        "sermon_count": len(sermons)
+    })
+
+
+@app.route('/api/scriptures', methods=['GET'])
+def get_all_scriptures():
+    """Get all scripture references organized by testament and book."""
+    conn = get_db()
+    cursor = conn.cursor()
+    
+    cursor.execute("""
+        SELECT sc.reference, sc.book, sc.testament, sc.chapter, sc.verse_start, sc.verse_end, bb.sort_order, COUNT(*) as count
+        FROM scriptures sc
+        JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
+        LEFT JOIN bible_books bb ON LOWER(sc.book) = LOWER(bb.book_name)
+        GROUP BY sc.reference, sc.book, sc.testament, sc.chapter, sc.verse_start, sc.verse_end, bb.sort_order
+        ORDER BY 
+            sc.testament,
+            COALESCE(bb.sort_order, 9999),
+            sc.reference
+    """)
+    
+    organized = {}
+    for row in cursor.fetchall():
+        testament = row['testament'] or 'Unknown Testament'
+        book = row['book'] or 'Unknown Book'
+        
+        if testament not in organized:
+            organized[testament] = {}
+        if book not in organized[testament]:
+            organized[testament][book] = []
+        
+        organized[testament][book].append({
+            "reference": row['reference'],
+            "count": row['count'],
+            "sort_order": row['sort_order'],
+            "chapter": row['chapter'],
+            "verse_start": row['verse_start'],
+            "verse_end": row['verse_end']
+        })
+    
+    conn.close()
+    return jsonify(organized)
 
 
 @app.route('/api/series', methods=['GET'])
@@ -445,8 +550,10 @@ def main():
     print(f"  GET  /api/search/scripture/<reference>")
     print(f"  GET  /api/search/book/<book>")
     print(f"  GET  /api/search/fulltext/<query>")
-    print(f"  GET  /api/themes?limit=100")
-    print(f"  GET  /api/scriptures?limit=100")
+    print(f"  GET  /api/themes")
+    print(f"  GET  /api/categories")
+    print(f"  GET  /api/categories/<category>")
+    print(f"  GET  /api/scriptures")
     print(f"  GET  /api/export/json")
     print(f"{'='*60}\n")
     
