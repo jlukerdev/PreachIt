@@ -1,0 +1,869 @@
+{
+  "last_updated": "2025-01-23T14:30:00.000Z",
+  "documents": {
+    "faith_that_moves_mountains.docx": {
+      "filename": "Faith That Moves Mountains.docx",
+      "filepath": "/sermons/faith_that_moves_mountains.docx",
+      "hash": "a1b2c3d4e5f6",
+      "last_modified": "2024-12-15T10:30:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "faith",
+        "prayer",
+        "trust in God",
+        "overcoming obstacles"
+      ],
+      "scriptures": [
+        {
+          "reference": "Matthew 17:20",
+          "context": "Jesus teaches that faith as small as a mustard seed can move mountains, emphasizing the power of genuine belief."
+        },
+        {
+          "reference": "Hebrews 11:1",
+          "context": "Used to define faith as confidence in what we hope for and assurance about what we do not see."
+        },
+        {
+          "reference": "2 Corinthians 5:7",
+          "context": "We are called to walk by faith, not by sight, trusting God even when the path is unclear."
+        }
+      ],
+      "summary": "This sermon explores the transformative power of faith in Christ. Even small faith can accomplish great things when placed in God. The message encourages believers to trust God's promises and step out in faith, knowing that He is faithful to complete what He begins."
+    },
+    "the_gift_of_grace.docx": {
+      "filename": "The Gift of Grace.docx",
+      "filepath": "/sermons/the_gift_of_grace.docx",
+      "hash": "b2c3d4e5f6a1",
+      "last_modified": "2024-11-20T09:15:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "grace",
+        "salvation",
+        "mercy",
+        "redemption"
+      ],
+      "scriptures": [
+        {
+          "reference": "Ephesians 2:8-9",
+          "context": "Central passage demonstrating that salvation comes by grace through faith, not by works, so that no one can boast."
+        },
+        {
+          "reference": "Titus 2:11-12",
+          "context": "Grace not only saves us but also teaches us to say no to ungodliness and live upright lives."
+        },
+        {
+          "reference": "Romans 5:8",
+          "context": "God demonstrates His love in that while we were still sinners, Christ died for us - the ultimate expression of grace."
+        },
+        {
+          "reference": "Colossians 3:13",
+          "context": "As we have received grace, we are called to extend it to others, forgiving as the Lord forgave us."
+        }
+      ],
+      "summary": "Grace is God's unmerited favor - a gift that cannot be earned or deserved. This sermon unpacks the beauty of salvation by grace through faith, exploring how grace not only saves us but transforms us. We are called to live as people who have experienced grace, extending it generously to others."
+    },
+    "love_one_another.docx": {
+      "filename": "Love One Another.docx",
+      "filepath": "/sermons/love_one_another.docx",
+      "hash": "c3d4e5f6a1b2",
+      "last_modified": "2024-10-05T11:45:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "love",
+        "compassion",
+        "community",
+        "unity"
+      ],
+      "scriptures": [
+        {
+          "reference": "John 13:34-35",
+          "context": "Jesus gives the new commandment to love one another as He loved us, which marks us as His disciples."
+        },
+        {
+          "reference": "1 John 4:18",
+          "context": "Perfect love drives out fear, showing the transformative power of God's love in our lives."
+        },
+        {
+          "reference": "Matthew 22:37-40",
+          "context": "The greatest commandments are to love God with all your heart and love your neighbor as yourself."
+        },
+        {
+          "reference": "1 Corinthians 13:4-7",
+          "context": "The famous love chapter describing what true love looks like in action and character."
+        },
+        {
+          "reference": "1 John 3:18",
+          "context": "We must love not just with words but with actions and in truth, demonstrating genuine care."
+        }
+      ],
+      "summary": "Jesus gave us a new commandment: to love one another as He loved us. This love is sacrificial, unconditional, and transformative. The sermon explores what biblical love looks like in practice and how it should characterize Christian community. True love is shown through actions, not just feelings or words."
+    },
+    "the_power_of_prayer.docx": {
+      "filename": "The Power of Prayer.docx",
+      "filepath": "/sermons/the_power_of_prayer.docx",
+      "hash": "d4e5f6a1b2c3",
+      "last_modified": "2024-09-12T14:20:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "prayer",
+        "faith",
+        "persistence",
+        "spiritual disciplines"
+      ],
+      "scriptures": [
+        {
+          "reference": "1 Thessalonians 5:16-18",
+          "context": "Paul instructs believers to pray without ceasing, maintaining a constant attitude of prayer throughout the day."
+        },
+        {
+          "reference": "James 5:16",
+          "context": "The prayer of a righteous person is powerful and effective, demonstrating the impact of faithful prayer."
+        },
+        {
+          "reference": "Matthew 7:7-8",
+          "context": "Jesus encourages persistent prayer with the promise that those who ask will receive, seek will find, and knock will have doors opened."
+        },
+        {
+          "reference": "Philippians 4:6-7",
+          "context": "Instead of worrying, we should bring everything to God in prayer, and His peace will guard our hearts."
+        },
+        {
+          "reference": "Luke 18:1-8",
+          "context": "The parable of the persistent widow teaching us to always pray and not give up."
+        }
+      ],
+      "summary": "Prayer is our direct line to God, the means by which we access His presence and power. This message explores the importance of developing a consistent prayer life, the power of praying in faith, and the need for persistence in prayer. God invites us to bring everything to Him in prayer, promising to hear and answer."
+    },
+    "finding_hope_in_trials.docx": {
+      "filename": "Finding Hope in Trials.docx",
+      "filepath": "/sermons/finding_hope_in_trials.docx",
+      "hash": "e5f6a1b2c3d4",
+      "last_modified": "2024-08-30T16:00:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "suffering",
+        "hope",
+        "perseverance",
+        "God's faithfulness"
+      ],
+      "scriptures": [
+        {
+          "reference": "Romans 5:3-5",
+          "context": "We rejoice in sufferings because they produce perseverance, character, and ultimately hope that does not disappoint."
+        },
+        {
+          "reference": "Romans 8:28",
+          "context": "In all things God works for the good of those who love Him, even using our trials for His purposes."
+        },
+        {
+          "reference": "James 1:2-4",
+          "context": "Consider it pure joy when facing trials, knowing that testing develops perseverance and maturity."
+        },
+        {
+          "reference": "2 Corinthians 4:16-18",
+          "context": "Our light and momentary troubles are achieving eternal glory that far outweighs them all."
+        },
+        {
+          "reference": "Romans 8:18",
+          "context": "Present sufferings are not worth comparing with the glory that will be revealed in us."
+        }
+      ],
+      "summary": "Life brings trials and tribulations, but believers have a hope that sustains us through every storm. This sermon addresses how God uses trials to develop our character, strengthen our faith, and prepare us for greater things. We can trust that God is working all things together for good, even when we can't see it."
+    },
+    "walking_in_the_spirit.docx": {
+      "filename": "Walking in the Spirit.docx",
+      "filepath": "/sermons/walking_in_the_spirit.docx",
+      "hash": "f6a1b2c3d4e5",
+      "last_modified": "2024-12-01T13:30:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "Holy Spirit",
+        "spiritual growth",
+        "sanctification",
+        "fruit of the Spirit"
+      ],
+      "scriptures": [
+        {
+          "reference": "Galatians 5:16-17",
+          "context": "Instructions to walk by the Spirit and not gratify the desires of the flesh, which are in conflict."
+        },
+        {
+          "reference": "Galatians 5:22-23",
+          "context": "The fruit of the Spirit - love, joy, peace, patience, kindness, goodness, faithfulness, gentleness, self-control."
+        },
+        {
+          "reference": "Romans 8:13-14",
+          "context": "Those led by the Spirit of God are the children of God, putting to death the misdeeds of the body."
+        },
+        {
+          "reference": "Ephesians 5:18",
+          "context": "Be filled with the Spirit instead of being drunk with wine, allowing the Spirit to control and empower."
+        },
+        {
+          "reference": "John 16:13",
+          "context": "The Spirit of truth guides us into all truth, speaking what He hears from the Father."
+        }
+      ],
+      "summary": "The Christian life is meant to be lived in the power of the Holy Spirit. This sermon explores what it means to walk by the Spirit, how to be filled with the Spirit, and the evidence of a Spirit-led life through the fruit of the Spirit. Living in step with the Spirit brings transformation and power."
+    },
+    "the_great_commission.docx": {
+      "filename": "The Great Commission.docx",
+      "filepath": "/sermons/the_great_commission.docx",
+      "hash": "a1b2c3d4e5f7",
+      "last_modified": "2024-07-15T10:00:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "evangelism",
+        "discipleship",
+        "missions",
+        "obedience"
+      ],
+      "scriptures": [
+        {
+          "reference": "Matthew 28:18-20",
+          "context": "Jesus' final command to go and make disciples of all nations, baptizing and teaching them to obey."
+        },
+        {
+          "reference": "Acts 1:8",
+          "context": "We will receive power when the Holy Spirit comes and be witnesses to the ends of the earth."
+        },
+        {
+          "reference": "Mark 16:15",
+          "context": "Go into all the world and preach the gospel to all creation - the urgency of the mission."
+        },
+        {
+          "reference": "Romans 10:14-15",
+          "context": "How can people believe without hearing? How can they hear without someone preaching? The necessity of messengers."
+        },
+        {
+          "reference": "2 Corinthians 5:20",
+          "context": "We are Christ's ambassadors, as though God were making His appeal through us."
+        }
+      ],
+      "summary": "Jesus gave His followers a clear mission: to make disciples of all nations. This sermon unpacks the Great Commission, exploring our responsibility to share the gospel, make disciples, and teach obedience to Christ. Every believer is called to participate in God's mission to reach the world with the good news."
+    },
+    "wisdom_from_above.docx": {
+      "filename": "Wisdom From Above.docx",
+      "filepath": "/sermons/wisdom_from_above.docx",
+      "hash": "b2c3d4e5f6a2",
+      "last_modified": "2024-11-08T09:45:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "wisdom",
+        "discernment",
+        "decision-making",
+        "fear of the Lord"
+      ],
+      "scriptures": [
+        {
+          "reference": "James 1:5",
+          "context": "If anyone lacks wisdom, they should ask God who gives generously without finding fault."
+        },
+        {
+          "reference": "Proverbs 9:10",
+          "context": "The fear of the Lord is the beginning of wisdom, and knowledge of the Holy One is understanding."
+        },
+        {
+          "reference": "Proverbs 3:5-6",
+          "context": "Trust in the Lord with all your heart and lean not on your own understanding; acknowledge Him and He will direct your paths."
+        },
+        {
+          "reference": "James 3:17",
+          "context": "Wisdom from above is pure, peace-loving, considerate, submissive, merciful, impartial and sincere."
+        },
+        {
+          "reference": "Colossians 2:3",
+          "context": "In Christ are hidden all the treasures of wisdom and knowledge."
+        }
+      ],
+      "summary": "True wisdom comes from God and is available to all who ask. This sermon contrasts worldly wisdom with godly wisdom, exploring how to seek and apply biblical wisdom in our daily lives. The fear of the Lord is the foundation of wisdom, and Christ Himself is the embodiment of God's wisdom."
+    },
+    "forgiveness_and_freedom.docx": {
+      "filename": "Forgiveness and Freedom.docx",
+      "filepath": "/sermons/forgiveness_and_freedom.docx",
+      "hash": "c3d4e5f6a1b3",
+      "last_modified": "2024-10-20T15:20:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "forgiveness",
+        "reconciliation",
+        "freedom",
+        "healing"
+      ],
+      "scriptures": [
+        {
+          "reference": "Matthew 6:14-15",
+          "context": "If we forgive others, our heavenly Father will forgive us, but if we don't forgive, neither will we be forgiven."
+        },
+        {
+          "reference": "Ephesians 4:31-32",
+          "context": "Get rid of bitterness and be kind to one another, forgiving each other as Christ forgave you."
+        },
+        {
+          "reference": "Colossians 3:13",
+          "context": "Bear with each other and forgive whatever grievances you have, just as the Lord forgave you."
+        },
+        {
+          "reference": "Matthew 18:21-22",
+          "context": "Peter asks how many times to forgive, and Jesus responds not seven times but seventy-seven times."
+        },
+        {
+          "reference": "Luke 23:34",
+          "context": "Jesus on the cross saying 'Father, forgive them, for they know not what they do' - the ultimate example."
+        }
+      ],
+      "summary": "Forgiveness is central to the Christian faith. This message explores the power of forgiveness to bring healing and freedom, both to those who forgive and those forgiven. Holding onto unforgiveness creates bondage, but choosing to forgive - as Christ forgave us - brings liberation and peace."
+    },
+    "the_armor_of_god.docx": {
+      "filename": "The Armor of God.docx",
+      "filepath": "/sermons/the_armor_of_god.docx",
+      "hash": "d4e5f6a1b2c4",
+      "last_modified": "2024-09-25T11:15:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "spiritual warfare",
+        "protection",
+        "victory",
+        "standing firm"
+      ],
+      "scriptures": [
+        {
+          "reference": "Ephesians 6:10-18",
+          "context": "The complete passage detailing the full armor of God and how to stand firm against spiritual forces."
+        },
+        {
+          "reference": "2 Corinthians 10:4",
+          "context": "Our weapons are not worldly but have divine power to demolish strongholds."
+        },
+        {
+          "reference": "1 Peter 5:8-9",
+          "context": "Be alert and sober-minded; the devil prowls like a roaring lion seeking someone to devour."
+        },
+        {
+          "reference": "James 4:7",
+          "context": "Submit to God, resist the devil, and he will flee from you - the promise of victory."
+        },
+        {
+          "reference": "Romans 8:37",
+          "context": "In all these things we are more than conquerors through Him who loved us."
+        }
+      ],
+      "summary": "Believers face a real spiritual battle, but God has equipped us with everything needed for victory. This sermon unpacks each piece of the armor of God, explaining how to put on truth, righteousness, the gospel, faith, salvation, the Word, and prayer. Standing firm in God's armor ensures victory over the enemy."
+    },
+    "stewardship_and_generosity.docx": {
+      "filename": "Stewardship and Generosity.docx",
+      "filepath": "/sermons/stewardship_and_generosity.docx",
+      "hash": "e5f6a1b2c3d5",
+      "last_modified": "2024-08-10T14:45:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "stewardship",
+        "generosity",
+        "tithing",
+        "treasure in heaven"
+      ],
+      "scriptures": [
+        {
+          "reference": "Malachi 3:10",
+          "context": "Bring the whole tithe into the storehouse and test God in this - He will pour out blessing."
+        },
+        {
+          "reference": "2 Corinthians 9:6-7",
+          "context": "Whoever sows sparingly reaps sparingly; God loves a cheerful giver."
+        },
+        {
+          "reference": "Matthew 6:19-21",
+          "context": "Store up treasures in heaven, not on earth, for where your treasure is, there your heart will be."
+        },
+        {
+          "reference": "Luke 12:48",
+          "context": "From everyone who has been given much, much will be demanded - the principle of stewardship."
+        },
+        {
+          "reference": "Acts 20:35",
+          "context": "It is more blessed to give than to receive - Jesus' words on generosity."
+        }
+      ],
+      "summary": "Everything we have belongs to God, and we are called to be faithful stewards. This sermon explores biblical principles of generosity, tithing, and managing resources for God's kingdom. True generosity flows from a heart transformed by grace, and giving is an act of worship that stores up treasure in heaven."
+    },
+    "the_resurrection_hope.docx": {
+      "filename": "The Resurrection Hope.docx",
+      "filepath": "/sermons/the_resurrection_hope.docx",
+      "hash": "f6a1b2c3d4e6",
+      "last_modified": "2024-03-31T08:00:00.000Z",
+      "indexed_at": "2025-01-23T14:30:00.000Z",
+      "themes": [
+        "resurrection",
+        "Easter",
+        "victory over death",
+        "eternal life"
+      ],
+      "scriptures": [
+        {
+          "reference": "1 Corinthians 15:3-4",
+          "context": "The gospel message: Christ died for our sins, was buried, and was raised on the third day."
+        },
+        {
+          "reference": "1 Corinthians 15:20-22",
+          "context": "Christ is the firstfruits of the resurrection; as in Adam all die, in Christ all will be made alive."
+        },
+        {
+          "reference": "Romans 6:4-5",
+          "context": "We were buried with Christ through baptism and raised to live a new life, united with Him in resurrection."
+        },
+        {
+          "reference": "John 11:25-26",
+          "context": "Jesus declares 'I am the resurrection and the life' - whoever believes in Him will live even though they die."
+        },
+        {
+          "reference": "1 Corinthians 15:55-57",
+          "context": "Death has been swallowed up in victory; thanks be to God who gives us victory through Christ."
+        }
+      ],
+      "summary": "The resurrection of Jesus Christ is the cornerstone of the Christian faith. This Easter message celebrates the victory of Christ over death and the hope of eternal life for all believers. Because He lives, we too will live. The resurrection proves Jesus is who He claimed to be and validates everything He taught."
+    }
+  },
+  "themes": {
+    "faith": {
+      "theme": "faith",
+      "count": 3,
+      "documents": [
+        "faith_that_moves_mountains.docx",
+        "the_power_of_prayer.docx",
+        "finding_hope_in_trials.docx"
+      ]
+    },
+    "prayer": {
+      "theme": "prayer",
+      "count": 2,
+      "documents": [
+        "faith_that_moves_mountains.docx",
+        "the_power_of_prayer.docx"
+      ]
+    },
+    "grace": {
+      "theme": "grace",
+      "count": 1,
+      "documents": [
+        "the_gift_of_grace.docx"
+      ]
+    },
+    "love": {
+      "theme": "love",
+      "count": 1,
+      "documents": [
+        "love_one_another.docx"
+      ]
+    },
+    "hope": {
+      "theme": "hope",
+      "count": 1,
+      "documents": [
+        "finding_hope_in_trials.docx"
+      ]
+    },
+    "suffering": {
+      "theme": "suffering",
+      "count": 1,
+      "documents": [
+        "finding_hope_in_trials.docx"
+      ]
+    },
+    "holy spirit": {
+      "theme": "Holy Spirit",
+      "count": 1,
+      "documents": [
+        "walking_in_the_spirit.docx"
+      ]
+    },
+    "evangelism": {
+      "theme": "evangelism",
+      "count": 1,
+      "documents": [
+        "the_great_commission.docx"
+      ]
+    },
+    "wisdom": {
+      "theme": "wisdom",
+      "count": 1,
+      "documents": [
+        "wisdom_from_above.docx"
+      ]
+    },
+    "forgiveness": {
+      "theme": "forgiveness",
+      "count": 1,
+      "documents": [
+        "forgiveness_and_freedom.docx"
+      ]
+    },
+    "spiritual warfare": {
+      "theme": "spiritual warfare",
+      "count": 1,
+      "documents": [
+        "the_armor_of_god.docx"
+      ]
+    },
+    "stewardship": {
+      "theme": "stewardship",
+      "count": 1,
+      "documents": [
+        "stewardship_and_generosity.docx"
+      ]
+    },
+    "resurrection": {
+      "theme": "resurrection",
+      "count": 1,
+      "documents": [
+        "the_resurrection_hope.docx"
+      ]
+    },
+    "trust in god": {
+      "theme": "trust in God",
+      "count": 1,
+      "documents": [
+        "faith_that_moves_mountains.docx"
+      ]
+    },
+    "salvation": {
+      "theme": "salvation",
+      "count": 1,
+      "documents": [
+        "the_gift_of_grace.docx"
+      ]
+    },
+    "compassion": {
+      "theme": "compassion",
+      "count": 1,
+      "documents": [
+        "love_one_another.docx"
+      ]
+    },
+    "perseverance": {
+      "theme": "perseverance",
+      "count": 1,
+      "documents": [
+        "finding_hope_in_trials.docx"
+      ]
+    },
+    "spiritual growth": {
+      "theme": "spiritual growth",
+      "count": 1,
+      "documents": [
+        "walking_in_the_spirit.docx"
+      ]
+    },
+    "discipleship": {
+      "theme": "discipleship",
+      "count": 1,
+      "documents": [
+        "the_great_commission.docx"
+      ]
+    },
+    "generosity": {
+      "theme": "generosity",
+      "count": 1,
+      "documents": [
+        "stewardship_and_generosity.docx"
+      ]
+    }
+  },
+  "scriptures": {
+    "Matthew 17:20": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "faith_that_moves_mountains.docx",
+          "context": "Jesus teaches that faith as small as a mustard seed can move mountains, emphasizing the power of genuine belief."
+        }
+      ]
+    },
+    "Hebrews 11:1": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "faith_that_moves_mountains.docx",
+          "context": "Used to define faith as confidence in what we hope for and assurance about what we do not see."
+        }
+      ]
+    },
+    "2 Corinthians 5:7": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "faith_that_moves_mountains.docx",
+          "context": "We are called to walk by faith, not by sight, trusting God even when the path is unclear."
+        }
+      ]
+    },
+    "Ephesians 2:8-9": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_gift_of_grace.docx",
+          "context": "Central passage demonstrating that salvation comes by grace through faith, not by works, so that no one can boast."
+        }
+      ]
+    },
+    "Titus 2:11-12": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_gift_of_grace.docx",
+          "context": "Grace not only saves us but also teaches us to say no to ungodliness and live upright lives."
+        }
+      ]
+    },
+    "Romans 5:8": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_gift_of_grace.docx",
+          "context": "God demonstrates His love in that while we were still sinners, Christ died for us - the ultimate expression of grace."
+        }
+      ]
+    },
+    "Colossians 3:13": {
+      "count": 3,
+      "documents": [
+        {
+          "document": "the_gift_of_grace.docx",
+          "context": "As we have received grace, we are called to extend it to others, forgiving as the Lord forgave us."
+        },
+        {
+          "document": "forgiveness_and_freedom.docx",
+          "context": "Bear with each other and forgive whatever grievances you have, just as the Lord forgave you."
+        }
+      ]
+    },
+    "John 13:34-35": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "love_one_another.docx",
+          "context": "Jesus gives the new commandment to love one another as He loved us, which marks us as His disciples."
+        }
+      ]
+    },
+    "1 John 4:18": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "love_one_another.docx",
+          "context": "Perfect love drives out fear, showing the transformative power of God's love in our lives."
+        }
+      ]
+    },
+    "Matthew 22:37-40": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "love_one_another.docx",
+          "context": "The greatest commandments are to love God with all your heart and love your neighbor as yourself."
+        }
+      ]
+    },
+    "1 Corinthians 13:4-7": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "love_one_another.docx",
+          "context": "The famous love chapter describing what true love looks like in action and character."
+        }
+      ]
+    },
+    "1 John 3:18": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "love_one_another.docx",
+          "context": "We must love not just with words but with actions and in truth, demonstrating genuine care."
+        }
+      ]
+    },
+    "1 Thessalonians 5:16-18": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_power_of_prayer.docx",
+          "context": "Paul instructs believers to pray without ceasing, maintaining a constant attitude of prayer throughout the day."
+        }
+      ]
+    },
+    "James 5:16": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_power_of_prayer.docx",
+          "context": "The prayer of a righteous person is powerful and effective, demonstrating the impact of faithful prayer."
+        }
+      ]
+    },
+    "Matthew 7:7-8": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_power_of_prayer.docx",
+          "context": "Jesus encourages persistent prayer with the promise that those who ask will receive, seek will find, and knock will have doors opened."
+        }
+      ]
+    },
+    "Philippians 4:6-7": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_power_of_prayer.docx",
+          "context": "Instead of worrying, we should bring everything to God in prayer, and His peace will guard our hearts."
+        }
+      ]
+    },
+    "Romans 5:3-5": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "finding_hope_in_trials.docx",
+          "context": "We rejoice in sufferings because they produce perseverance, character, and ultimately hope that does not disappoint."
+        }
+      ]
+    },
+    "Romans 8:28": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "finding_hope_in_trials.docx",
+          "context": "In all things God works for the good of those who love Him, even using our trials for His purposes."
+        }
+      ]
+    },
+    "Romans 8:18": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "finding_hope_in_trials.docx",
+          "context": "Present sufferings are not worth comparing with the glory that will be revealed in us."
+        }
+      ]
+    },
+    "Galatians 5:22-23": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "walking_in_the_spirit.docx",
+          "context": "The fruit of the Spirit - love, joy, peace, patience, kindness, goodness, faithfulness, gentleness, self-control."
+        }
+      ]
+    },
+    "Matthew 28:18-20": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_great_commission.docx",
+          "context": "Jesus' final command to go and make disciples of all nations, baptizing and teaching them to obey."
+        }
+      ]
+    },
+    "Acts 1:8": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_great_commission.docx",
+          "context": "We will receive power when the Holy Spirit comes and be witnesses to the ends of the earth."
+        }
+      ]
+    },
+    "James 1:5": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "wisdom_from_above.docx",
+          "context": "If anyone lacks wisdom, they should ask God who gives generously without finding fault."
+        }
+      ]
+    },
+    "Proverbs 9:10": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "wisdom_from_above.docx",
+          "context": "The fear of the Lord is the beginning of wisdom, and knowledge of the Holy One is understanding."
+        }
+      ]
+    },
+    "Proverbs 3:5-6": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "wisdom_from_above.docx",
+          "context": "Trust in the Lord with all your heart and lean not on your own understanding; acknowledge Him and He will direct your paths."
+        }
+      ]
+    },
+    "Matthew 6:14-15": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "forgiveness_and_freedom.docx",
+          "context": "If we forgive others, our heavenly Father will forgive us, but if we don't forgive, neither will we be forgiven."
+        }
+      ]
+    },
+    "Ephesians 6:10-18": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_armor_of_god.docx",
+          "context": "The complete passage detailing the full armor of God and how to stand firm against spiritual forces."
+        }
+      ]
+    },
+    "Malachi 3:10": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "stewardship_and_generosity.docx",
+          "context": "Bring the whole tithe into the storehouse and test God in this - He will pour out blessing."
+        }
+      ]
+    },
+    "2 Corinthians 9:6-7": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "stewardship_and_generosity.docx",
+          "context": "Whoever sows sparingly reaps sparingly; God loves a cheerful giver."
+        }
+      ]
+    },
+    "1 Corinthians 15:3-4": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_resurrection_hope.docx",
+          "context": "The gospel message: Christ died for our sins, was buried, and was raised on the third day."
+        }
+      ]
+    },
+    "1 Corinthians 15:20-22": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_resurrection_hope.docx",
+          "context": "Christ is the firstfruits of the resurrection; as in Adam all die, in Christ all will be made alive."
+        }
+      ]
+    },
+    "John 11:25-26": {
+      "count": 1,
+      "documents": [
+        {
+          "document": "the_resurrection_hope.docx",
+          "context": "Jesus declares 'I am the resurrection and the life' - whoever believes in Him will live even though they die."
+        }
+      ]
+    }
+  },
+  "metadata": {
+    "total_documents": 12,
+    "total_themes": 20,
+    "total_scriptures": 32
+  }
+}

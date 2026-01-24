@@ -1,0 +1,1318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sermon Index Manager - Interactive Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=Source+Sans+3:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --deep-navy: #0a1628;
+            --warm-gold: #d4a574;
+            --soft-cream: #f8f6f2;
+            --sage-green: #7a9b76;
+            --burnt-orange: #c85a3f;
+            --charcoal: #2c3540;
+            --light-sage: #b8d4b3;
+            --error-red: #c8543f;
+            --success-green: #5a9b76;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Source Sans 3', sans-serif;
+            background: var(--soft-cream);
+            color: var(--charcoal);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 0 30px;
+        }
+
+        /* Header */
+        header {
+            background: linear-gradient(135deg, var(--deep-navy) 0%, #1a2942 100%);
+            color: var(--soft-cream);
+            padding: 30px 0;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+        }
+
+        header h1 {
+            font-family: 'Playfair Display', serif;
+            font-size: 2.5rem;
+            font-weight: 700;
+        }
+
+        header p {
+            color: rgba(248, 246, 242, 0.8);
+            margin-top: 5px;
+        }
+
+        /* Main Layout */
+        .main-layout {
+            display: grid;
+            grid-template-columns: 280px 1fr;
+            gap: 30px;
+            padding: 40px 0;
+            min-height: calc(100vh - 200px);
+        }
+
+        /* Sidebar Navigation */
+        .sidebar {
+            position: sticky;
+            top: 20px;
+            height: fit-content;
+        }
+
+        .nav-menu {
+            background: white;
+            border-radius: 16px;
+            padding: 10px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+        }
+
+        .nav-item {
+            padding: 15px 20px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: 600;
+            color: var(--charcoal);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 5px 0;
+        }
+
+        .nav-item:hover {
+            background: var(--soft-cream);
+            transform: translateX(5px);
+        }
+
+        .nav-item.active {
+            background: linear-gradient(135deg, var(--sage-green), var(--light-sage));
+            color: white;
+        }
+
+        .nav-icon {
+            font-size: 1.3rem;
+        }
+
+        /* Content Area */
+        .content {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.08);
+            min-height: 500px;
+        }
+
+        .view {
+            display: none;
+            animation: fadeIn 0.4s ease-out;
+        }
+
+        .view.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .view-header {
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 2px solid var(--soft-cream);
+        }
+
+        .view-title {
+            font-family: 'Playfair Display', serif;
+            font-size: 2rem;
+            color: var(--deep-navy);
+            margin-bottom: 10px;
+        }
+
+        .view-subtitle {
+            color: var(--charcoal);
+            opacity: 0.8;
+        }
+
+        /* Forms */
+        .form-group {
+            margin-bottom: 25px;
+        }
+
+        label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: var(--charcoal);
+        }
+
+        input[type="text"],
+        input[type="file"],
+        select,
+        textarea {
+            width: 100%;
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 1rem;
+            transition: all 0.3s ease;
+            background: white;
+        }
+
+        input[type="text"]:focus,
+        select:focus,
+        textarea:focus {
+            outline: none;
+            border-color: var(--sage-green);
+            box-shadow: 0 0 0 3px rgba(122, 155, 118, 0.1);
+        }
+
+        textarea {
+            min-height: 120px;
+            resize: vertical;
+        }
+
+        .file-input-wrapper {
+            position: relative;
+        }
+
+        .file-input-label {
+            display: inline-block;
+            padding: 12px 24px;
+            background: var(--soft-cream);
+            border: 2px dashed var(--sage-green);
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-align: center;
+            width: 100%;
+        }
+
+        .file-input-label:hover {
+            background: var(--sage-green);
+            color: white;
+            border-style: solid;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        .file-name {
+            margin-top: 10px;
+            font-size: 0.9rem;
+            color: var(--sage-green);
+            font-weight: 600;
+        }
+
+        /* Buttons */
+        .btn {
+            padding: 14px 32px;
+            border: none;
+            border-radius: 50px;
+            font-family: 'Source Sans 3', sans-serif;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: inline-block;
+            text-decoration: none;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--sage-green), var(--light-sage));
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(122, 155, 118, 0.3);
+        }
+
+        .btn-secondary {
+            background: var(--soft-cream);
+            color: var(--charcoal);
+        }
+
+        .btn-secondary:hover {
+            background: var(--charcoal);
+            color: white;
+        }
+
+        .btn-danger {
+            background: linear-gradient(135deg, var(--burnt-orange), #d47359);
+            color: white;
+        }
+
+        .btn-danger:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(200, 90, 63, 0.3);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        /* Stats Cards */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 40px;
+        }
+
+        .stat-card {
+            background: linear-gradient(135deg, var(--soft-cream) 0%, #fff 100%);
+            border-radius: 16px;
+            padding: 25px;
+            text-align: center;
+            border: 2px solid var(--soft-cream);
+            transition: all 0.3s ease;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+            border-color: var(--sage-green);
+        }
+
+        .stat-number {
+            font-family: 'Playfair Display', serif;
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: var(--sage-green);
+            line-height: 1;
+            margin-bottom: 8px;
+        }
+
+        .stat-label {
+            font-size: 0.9rem;
+            color: var(--charcoal);
+            opacity: 0.8;
+        }
+
+        /* Search Interface */
+        .search-box {
+            position: relative;
+            margin-bottom: 30px;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 16px 50px 16px 20px;
+            border: 2px solid #e0e0e0;
+            border-radius: 50px;
+            font-size: 1.1rem;
+            transition: all 0.3s ease;
+        }
+
+        .search-input:focus {
+            border-color: var(--sage-green);
+            box-shadow: 0 4px 20px rgba(122, 155, 118, 0.15);
+        }
+
+        .search-icon {
+            position: absolute;
+            right: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 1.3rem;
+            color: var(--sage-green);
+        }
+
+        .search-filters {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+
+        .filter-btn {
+            padding: 10px 20px;
+            border: 2px solid var(--soft-cream);
+            border-radius: 25px;
+            background: white;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: 600;
+            color: var(--charcoal);
+        }
+
+        .filter-btn.active {
+            background: var(--sage-green);
+            color: white;
+            border-color: var(--sage-green);
+        }
+
+        .filter-btn:hover {
+            border-color: var(--sage-green);
+        }
+
+        /* Results */
+        .results-container {
+            max-height: 600px;
+            overflow-y: auto;
+            padding-right: 10px;
+        }
+
+        .results-container::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .results-container::-webkit-scrollbar-track {
+            background: var(--soft-cream);
+            border-radius: 10px;
+        }
+
+        .results-container::-webkit-scrollbar-thumb {
+            background: var(--sage-green);
+            border-radius: 10px;
+        }
+
+        .result-item {
+            background: var(--soft-cream);
+            border-radius: 12px;
+            padding: 25px;
+            margin-bottom: 20px;
+            border-left: 4px solid var(--sage-green);
+            transition: all 0.3s ease;
+        }
+
+        .result-item:hover {
+            transform: translateX(5px);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+        }
+
+        .result-title {
+            font-family: 'Playfair Display', serif;
+            font-size: 1.4rem;
+            color: var(--deep-navy);
+            margin-bottom: 10px;
+            font-weight: 700;
+        }
+
+        .result-meta {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+
+        .meta-tag {
+            padding: 5px 12px;
+            background: white;
+            border-radius: 15px;
+            font-size: 0.85rem;
+            color: var(--charcoal);
+        }
+
+        .result-summary {
+            color: var(--charcoal);
+            line-height: 1.7;
+            margin-bottom: 15px;
+        }
+
+        .result-themes,
+        .result-scriptures {
+            margin-top: 12px;
+        }
+
+        .tag-label {
+            font-weight: 600;
+            color: var(--sage-green);
+            font-size: 0.9rem;
+            margin-right: 8px;
+        }
+
+        .tag {
+            display: inline-block;
+            padding: 4px 12px;
+            background: rgba(122, 155, 118, 0.15);
+            border-radius: 12px;
+            font-size: 0.85rem;
+            margin: 4px 4px 4px 0;
+            color: var(--charcoal);
+        }
+
+        /* Lists */
+        .theme-list,
+        .scripture-list {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        .list-item {
+            background: var(--soft-cream);
+            padding: 15px 20px;
+            border-radius: 10px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+
+        .list-item:hover {
+            background: var(--sage-green);
+            color: white;
+            transform: scale(1.02);
+        }
+
+        .list-item-name {
+            font-weight: 600;
+        }
+
+        .list-item-count {
+            background: white;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: var(--sage-green);
+        }
+
+        .list-item:hover .list-item-count {
+            background: rgba(255, 255, 255, 0.3);
+            color: white;
+        }
+
+        /* Messages */
+        .message {
+            padding: 16px 20px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            animation: slideIn 0.4s ease-out;
+        }
+
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        .message-success {
+            background: rgba(90, 155, 118, 0.15);
+            border-left: 4px solid var(--success-green);
+            color: var(--success-green);
+        }
+
+        .message-error {
+            background: rgba(200, 84, 63, 0.15);
+            border-left: 4px solid var(--error-red);
+            color: var(--error-red);
+        }
+
+        .message-info {
+            background: rgba(212, 165, 116, 0.15);
+            border-left: 4px solid var(--warm-gold);
+            color: var(--charcoal);
+        }
+
+        .message-icon {
+            font-size: 1.5rem;
+        }
+
+        /* Loading Spinner */
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 40px;
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        .spinner {
+            border: 4px solid var(--soft-cream);
+            border-top: 4px solid var(--sage-green);
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--charcoal);
+            opacity: 0.6;
+        }
+
+        .empty-state-icon {
+            font-size: 4rem;
+            margin-bottom: 20px;
+        }
+
+        .empty-state-text {
+            font-size: 1.1rem;
+        }
+
+        /* Progress Bar */
+        .progress-container {
+            display: none;
+            margin: 20px 0;
+        }
+
+        .progress-container.active {
+            display: block;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: var(--soft-cream);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--sage-green), var(--light-sage));
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        .progress-text {
+            text-align: center;
+            margin-top: 10px;
+            font-size: 0.9rem;
+            color: var(--charcoal);
+        }
+
+        /* Responsive */
+        @media (max-width: 968px) {
+            .main-layout {
+                grid-template-columns: 1fr;
+            }
+
+            .sidebar {
+                position: static;
+            }
+
+            .nav-menu {
+                display: flex;
+                overflow-x: auto;
+                padding: 10px;
+            }
+
+            .nav-item {
+                white-space: nowrap;
+            }
+
+            .content {
+                padding: 25px;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .btn-group {
+                flex-direction: column;
+            }
+
+            .btn {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="container">
+            <h1>Sermon Index Manager</h1>
+            <p>Interactive dashboard for managing and searching your sermon library</p>
+        </div>
+    </header>
+
+    <div class="container">
+        <div class="main-layout">
+            
+            <!-- Sidebar Navigation -->
+            <aside class="sidebar">
+                <nav class="nav-menu">
+                    <div class="nav-item active" data-view="overview">
+                        <span class="nav-icon">📊</span>
+                        <span>Overview</span>
+                    </div>
+                    <div class="nav-item" data-view="index">
+                        <span class="nav-icon">🔄</span>
+                        <span>Index/Update</span>
+                    </div>
+                    <div class="nav-item" data-view="search">
+                        <span class="nav-icon">🔍</span>
+                        <span>Search</span>
+                    </div>
+                    <div class="nav-item" data-view="themes">
+                        <span class="nav-icon">📚</span>
+                        <span>Themes</span>
+                    </div>
+                    <div class="nav-item" data-view="scriptures">
+                        <span class="nav-icon">✝️</span>
+                        <span>Scriptures</span>
+                    </div>
+                </nav>
+            </aside>
+
+            <!-- Main Content Area -->
+            <main class="content">
+                
+                <!-- Overview View -->
+                <div class="view active" id="overview">
+                    <div class="view-header">
+                        <h2 class="view-title">Overview</h2>
+                        <p class="view-subtitle">Statistics and insights from your sermon library</p>
+                    </div>
+
+                    <div id="overview-content">
+                        <div class="message message-info">
+                            <span class="message-icon">ℹ️</span>
+                            <span>Load an index file or create a new index to view statistics</span>
+                        </div>
+
+                        <div class="form-group">
+                            <label>Load Existing Index</label>
+                            <input type="file" id="loadIndexFile" accept=".json">
+                            <label for="loadIndexFile" class="file-input-label">
+                                📂 Choose sermon_index.json file
+                            </label>
+                            <div class="file-name" id="loadedFileName"></div>
+                        </div>
+
+                        <div class="stats-grid" id="statsGrid" style="display: none;">
+                            <div class="stat-card">
+                                <div class="stat-number" id="totalSermons">0</div>
+                                <div class="stat-label">Total Sermons</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number" id="totalThemes">0</div>
+                                <div class="stat-label">Unique Themes</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number" id="totalScriptures">0</div>
+                                <div class="stat-label">Scripture References</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-number" id="lastUpdated">-</div>
+                                <div class="stat-label">Last Updated</div>
+                            </div>
+                        </div>
+
+                        <div id="topStats" style="display: none;">
+                            <h3 style="font-family: 'Playfair Display', serif; margin-top: 30px; margin-bottom: 20px;">Top Themes</h3>
+                            <div id="topThemesList"></div>
+
+                            <h3 style="font-family: 'Playfair Display', serif; margin-top: 30px; margin-bottom: 20px;">Most Cited Scriptures</h3>
+                            <div id="topScripturesList"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Index/Update View -->
+                <div class="view" id="index">
+                    <div class="view-header">
+                        <h2 class="view-title">Create or Update Index</h2>
+                        <p class="view-subtitle">Index your sermon documents for searching</p>
+                    </div>
+
+                    <div class="message message-info">
+                        <span class="message-icon">⚠️</span>
+                        <span>Note: This is a demonstration interface. In production, indexing would be done via the Python script with Claude API integration.</span>
+                    </div>
+
+                    <form id="indexForm">
+                        <div class="form-group">
+                            <label>Select Sermon Documents</label>
+                            <input type="file" id="sermonFiles" multiple accept=".docx">
+                            <label for="sermonFiles" class="file-input-label">
+                                📄 Choose .docx files (multiple)
+                            </label>
+                            <div class="file-name" id="selectedFilesCount"></div>
+                        </div>
+
+                        <div class="progress-container" id="indexProgress">
+                            <div class="progress-bar">
+                                <div class="progress-fill" id="indexProgressFill"></div>
+                            </div>
+                            <div class="progress-text" id="indexProgressText">Processing...</div>
+                        </div>
+
+                        <div class="btn-group">
+                            <button type="submit" class="btn btn-primary">
+                                🚀 Start Indexing (Simulated)
+                            </button>
+                            <button type="button" class="btn btn-secondary" onclick="document.getElementById('indexForm').reset(); document.getElementById('selectedFilesCount').textContent = '';">
+                                Clear
+                            </button>
+                        </div>
+                    </form>
+
+                    <div id="indexResults" style="margin-top: 30px;"></div>
+                </div>
+
+                <!-- Search View -->
+                <div class="view" id="search">
+                    <div class="view-header">
+                        <h2 class="view-title">Search Sermons</h2>
+                        <p class="view-subtitle">Find sermons by theme, scripture, or natural language</p>
+                    </div>
+
+                    <div class="search-box">
+                        <input type="text" class="search-input" id="searchInput" placeholder="Search by theme, scripture, or ask a question...">
+                        <span class="search-icon">🔍</span>
+                    </div>
+
+                    <div class="search-filters">
+                        <button class="filter-btn active" data-filter="all">All</button>
+                        <button class="filter-btn" data-filter="theme">By Theme</button>
+                        <button class="filter-btn" data-filter="scripture">By Scripture</button>
+                        <button class="filter-btn" data-filter="book">By Book</button>
+                    </div>
+
+                    <div class="loading" id="searchLoading">
+                        <div class="spinner"></div>
+                        <p>Searching...</p>
+                    </div>
+
+                    <div class="results-container" id="searchResults">
+                        <div class="empty-state">
+                            <div class="empty-state-icon">🔍</div>
+                            <div class="empty-state-text">Enter a search query to find sermons</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Themes View -->
+                <div class="view" id="themes">
+                    <div class="view-header">
+                        <h2 class="view-title">All Themes</h2>
+                        <p class="view-subtitle">Browse all theological themes in your library</p>
+                    </div>
+
+                    <div class="theme-list" id="themeList">
+                        <div class="empty-state">
+                            <div class="empty-state-icon">📚</div>
+                            <div class="empty-state-text">Load an index to view themes</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Scriptures View -->
+                <div class="view" id="scriptures">
+                    <div class="view-header">
+                        <h2 class="view-title">Scripture References</h2>
+                        <p class="view-subtitle">All Bible verses referenced in your sermons</p>
+                    </div>
+
+                    <div class="scripture-list" id="scriptureList">
+                        <div class="empty-state">
+                            <div class="empty-state-icon">✝️</div>
+                            <div class="empty-state-text">Load an index to view scriptures</div>
+                        </div>
+                    </div>
+                </div>
+
+            </main>
+        </div>
+    </div>
+
+    <script>
+        // Global state
+        let indexData = null;
+        let currentFilter = 'all';
+
+        // Navigation
+        document.querySelectorAll('.nav-item').forEach(item => {
+            item.addEventListener('click', () => {
+                // Update active nav item
+                document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+                item.classList.add('active');
+
+                // Show corresponding view
+                const viewId = item.dataset.view;
+                document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+                document.getElementById(viewId).classList.add('active');
+            });
+        });
+
+        // Load Index File
+        document.getElementById('loadIndexFile').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            document.getElementById('loadedFileName').textContent = `Loaded: ${file.name}`;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                try {
+                    indexData = JSON.parse(event.target.result);
+                    displayOverviewStats();
+                    populateThemesList();
+                    populateScripturesList();
+                    showMessage('success', 'Index loaded successfully!');
+                } catch (error) {
+                    showMessage('error', 'Error loading index file. Please check the file format.');
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        // Display Overview Stats
+        function displayOverviewStats() {
+            if (!indexData) return;
+
+            document.getElementById('statsGrid').style.display = 'grid';
+            document.getElementById('topStats').style.display = 'block';
+
+            document.getElementById('totalSermons').textContent = indexData.metadata.total_documents;
+            document.getElementById('totalThemes').textContent = indexData.metadata.total_themes;
+            document.getElementById('totalScriptures').textContent = indexData.metadata.total_scriptures;
+            
+            if (indexData.last_updated) {
+                const date = new Date(indexData.last_updated);
+                document.getElementById('lastUpdated').textContent = date.toLocaleDateString();
+            }
+
+            // Top themes
+            const topThemes = Object.values(indexData.themes)
+                .sort((a, b) => b.count - a.count)
+                .slice(0, 10);
+
+            const topThemesList = document.getElementById('topThemesList');
+            topThemesList.innerHTML = topThemes.map(theme => `
+                <div class="list-item">
+                    <span class="list-item-name">${theme.theme}</span>
+                    <span class="list-item-count">${theme.count}</span>
+                </div>
+            `).join('');
+
+            // Top scriptures
+            const topScriptures = Object.entries(indexData.scriptures)
+                .sort((a, b) => b[1].count - a[1].count)
+                .slice(0, 10);
+
+            const topScripturesList = document.getElementById('topScripturesList');
+            topScripturesList.innerHTML = topScriptures.map(([ref, data]) => `
+                <div class="list-item">
+                    <span class="list-item-name">${ref}</span>
+                    <span class="list-item-count">${data.count}</span>
+                </div>
+            `).join('');
+        }
+
+        // Populate Themes List
+        function populateThemesList() {
+            if (!indexData) return;
+
+            const themeList = document.getElementById('themeList');
+            const themes = Object.values(indexData.themes)
+                .sort((a, b) => b.count - a.count);
+
+            themeList.innerHTML = themes.map(theme => `
+                <div class="list-item" onclick="searchByTheme('${theme.theme}')">
+                    <span class="list-item-name">${theme.theme}</span>
+                    <span class="list-item-count">${theme.count}</span>
+                </div>
+            `).join('');
+        }
+
+        // Populate Scriptures List
+        function populateScripturesList() {
+            if (!indexData) return;
+
+            const scriptureList = document.getElementById('scriptureList');
+            const scriptures = Object.entries(indexData.scriptures)
+                .sort((a, b) => b[1].count - a[1].count);
+
+            scriptureList.innerHTML = scriptures.map(([ref, data]) => `
+                <div class="list-item" onclick="searchByScripture('${ref}')">
+                    <span class="list-item-name">${ref}</span>
+                    <span class="list-item-count">${data.count}</span>
+                </div>
+            `).join('');
+        }
+
+        // Search by Theme (called when clicking a theme)
+        function searchByTheme(theme) {
+            // Switch to search view
+            document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+            document.querySelector('[data-view="search"]').classList.add('active');
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.getElementById('search').classList.add('active');
+
+            // Set search input and perform search
+            document.getElementById('searchInput').value = theme;
+            performSearch(theme, 'theme');
+        }
+
+        // Search by Scripture (called when clicking a scripture)
+        function searchByScripture(scripture) {
+            // Switch to search view
+            document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+            document.querySelector('[data-view="search"]').classList.add('active');
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.getElementById('search').classList.add('active');
+
+            // Set search input and perform search
+            document.getElementById('searchInput').value = scripture;
+            performSearch(scripture, 'scripture');
+        }
+
+        // Search Filters
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                currentFilter = btn.dataset.filter;
+            });
+        });
+
+        // Search Input
+        let searchTimeout;
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+            clearTimeout(searchTimeout);
+            const query = e.target.value.trim();
+            
+            if (query.length > 0) {
+                searchTimeout = setTimeout(() => {
+                    performSearch(query, currentFilter);
+                }, 500);
+            } else {
+                displayEmptySearchState();
+            }
+        });
+
+        // Perform Search
+        function performSearch(query, filter) {
+            if (!indexData) {
+                displaySearchResults([]);
+                showMessage('error', 'Please load an index file first');
+                return;
+            }
+
+            const searchLoading = document.getElementById('searchLoading');
+            searchLoading.classList.add('active');
+
+            // Simulate API delay
+            setTimeout(() => {
+                let results = [];
+
+                if (filter === 'all' || filter === 'theme') {
+                    results = results.concat(searchByThemeHelper(query));
+                }
+                if (filter === 'all' || filter === 'scripture') {
+                    results = results.concat(searchByScriptureHelper(query));
+                }
+                if (filter === 'book') {
+                    results = searchByBookHelper(query);
+                }
+
+                // Remove duplicates
+                const seen = new Set();
+                results = results.filter(r => {
+                    if (seen.has(r.filename)) return false;
+                    seen.add(r.filename);
+                    return true;
+                });
+
+                searchLoading.classList.remove('active');
+                displaySearchResults(results);
+            }, 300);
+        }
+
+        // Search Helper Functions
+        function searchByThemeHelper(query) {
+            const results = [];
+            const queryLower = query.toLowerCase();
+
+            for (const [themeKey, themeData] of Object.entries(indexData.themes)) {
+                if (themeKey.includes(queryLower)) {
+                    themeData.documents.forEach(docKey => {
+                        const doc = indexData.documents[docKey];
+                        results.push({
+                            filename: doc.filename,
+                            matched_theme: themeData.theme,
+                            all_themes: doc.themes,
+                            summary: doc.summary,
+                            scriptures: doc.scriptures.map(s => s.reference)
+                        });
+                    });
+                }
+            }
+
+            return results;
+        }
+
+        function searchByScriptureHelper(query) {
+            const results = [];
+            const queryLower = query.toLowerCase();
+
+            for (const [scriptureRef, scriptureData] of Object.entries(indexData.scriptures)) {
+                if (scriptureRef.toLowerCase().includes(queryLower)) {
+                    scriptureData.documents.forEach(docUsage => {
+                        const doc = indexData.documents[docUsage.document];
+                        results.push({
+                            filename: doc.filename,
+                            scripture: scriptureRef,
+                            context: docUsage.context,
+                            summary: doc.summary,
+                            all_themes: doc.themes
+                        });
+                    });
+                }
+            }
+
+            return results;
+        }
+
+        function searchByBookHelper(query) {
+            const results = [];
+            const queryLower = query.toLowerCase();
+            const seen = new Set();
+
+            for (const scriptureRef of Object.keys(indexData.scriptures)) {
+                if (scriptureRef.toLowerCase().startsWith(queryLower)) {
+                    indexData.scriptures[scriptureRef].documents.forEach(docUsage => {
+                        const docKey = docUsage.document;
+                        if (!seen.has(docKey)) {
+                            seen.add(docKey);
+                            const doc = indexData.documents[docKey];
+                            results.push({
+                                filename: doc.filename,
+                                summary: doc.summary,
+                                all_themes: doc.themes,
+                                scriptures: doc.scriptures
+                                    .filter(s => s.reference.toLowerCase().startsWith(queryLower))
+                                    .map(s => s.reference)
+                            });
+                        }
+                    });
+                }
+            }
+
+            return results;
+        }
+
+        // Display Search Results
+        function displaySearchResults(results) {
+            const resultsContainer = document.getElementById('searchResults');
+
+            if (results.length === 0) {
+                resultsContainer.innerHTML = `
+                    <div class="empty-state">
+                        <div class="empty-state-icon">🔍</div>
+                        <div class="empty-state-text">No sermons found matching your search</div>
+                    </div>
+                `;
+                return;
+            }
+
+            resultsContainer.innerHTML = results.map(result => `
+                <div class="result-item">
+                    <div class="result-title">${result.filename}</div>
+                    <div class="result-meta">
+                        ${result.matched_theme ? `<span class="meta-tag">📚 Theme: ${result.matched_theme}</span>` : ''}
+                        ${result.scripture ? `<span class="meta-tag">✝️ ${result.scripture}</span>` : ''}
+                    </div>
+                    <div class="result-summary">${result.summary}</div>
+                    ${result.context ? `<div class="result-summary" style="font-style: italic; opacity: 0.8;">Context: ${result.context}</div>` : ''}
+                    ${result.all_themes && result.all_themes.length > 0 ? `
+                        <div class="result-themes">
+                            <span class="tag-label">Themes:</span>
+                            ${result.all_themes.map(t => `<span class="tag">${t}</span>`).join('')}
+                        </div>
+                    ` : ''}
+                    ${result.scriptures && result.scriptures.length > 0 ? `
+                        <div class="result-scriptures">
+                            <span class="tag-label">Scriptures:</span>
+                            ${result.scriptures.map(s => `<span class="tag">${s}</span>`).join('')}
+                        </div>
+                    ` : ''}
+                </div>
+            `).join('');
+        }
+
+        function displayEmptySearchState() {
+            const resultsContainer = document.getElementById('searchResults');
+            resultsContainer.innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon">🔍</div>
+                    <div class="empty-state-text">Enter a search query to find sermons</div>
+                </div>
+            `;
+        }
+
+        // Index Form (Simulation)
+        document.getElementById('sermonFiles').addEventListener('change', (e) => {
+            const fileCount = e.target.files.length;
+            document.getElementById('selectedFilesCount').textContent = 
+                fileCount > 0 ? `${fileCount} file(s) selected` : '';
+        });
+
+        document.getElementById('indexForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+
+            const files = document.getElementById('sermonFiles').files;
+            if (files.length === 0) {
+                showMessage('error', 'Please select at least one sermon file');
+                return;
+            }
+
+            simulateIndexing(files.length);
+        });
+
+        function simulateIndexing(fileCount) {
+            const progressContainer = document.getElementById('indexProgress');
+            const progressFill = document.getElementById('indexProgressFill');
+            const progressText = document.getElementById('indexProgressText');
+            const resultsDiv = document.getElementById('indexResults');
+
+            progressContainer.classList.add('active');
+            resultsDiv.innerHTML = '';
+
+            let progress = 0;
+            const interval = setInterval(() => {
+                progress += 10;
+                progressFill.style.width = progress + '%';
+                progressText.textContent = `Processing ${Math.floor((progress / 100) * fileCount)} of ${fileCount} files...`;
+
+                if (progress >= 100) {
+                    clearInterval(interval);
+                    progressContainer.classList.remove('active');
+                    
+                    resultsDiv.innerHTML = `
+                        <div class="message message-success">
+                            <span class="message-icon">✓</span>
+                            <span>Successfully indexed ${fileCount} sermon(s)! This is a simulation - in production, use the Python script with Claude API.</span>
+                        </div>
+                        <div class="message message-info">
+                            <span class="message-icon">ℹ️</span>
+                            <span>To actually index your sermons, run: <code>./sermon_indexer.py /path/to/sermons</code></span>
+                        </div>
+                    `;
+
+                    progressFill.style.width = '0%';
+                }
+            }, 200);
+        }
+
+        // Show Message Helper
+        function showMessage(type, text) {
+            // You can implement a toast notification system here
+            console.log(`${type}: ${text}`);
+        }
+
+        // Sample Data for Demo
+        function loadSampleData() {
+            indexData = {
+                "last_updated": new Date().toISOString(),
+                "metadata": {
+                    "total_documents": 5,
+                    "total_themes": 12,
+                    "total_scriptures": 15
+                },
+                "documents": {
+                    "sermon1.docx": {
+                        "filename": "Faith That Moves Mountains.docx",
+                        "themes": ["faith", "prayer", "trust in God"],
+                        "scriptures": [
+                            { "reference": "Matthew 17:20", "context": "Faith as small as a mustard seed" },
+                            { "reference": "Hebrews 11:1", "context": "Definition of faith" }
+                        ],
+                        "summary": "Exploring the power of faith and how even small faith can accomplish great things."
+                    },
+                    "sermon2.docx": {
+                        "filename": "The Gift of Grace.docx",
+                        "themes": ["grace", "salvation", "mercy"],
+                        "scriptures": [
+                            { "reference": "Ephesians 2:8-9", "context": "Saved by grace through faith" },
+                            { "reference": "Titus 2:11-12", "context": "Grace teaches us" }
+                        ],
+                        "summary": "Understanding God's grace as an unmerited gift that transforms our lives."
+                    },
+                    "sermon3.docx": {
+                        "filename": "Love One Another.docx",
+                        "themes": ["love", "compassion", "community"],
+                        "scriptures": [
+                            { "reference": "1 John 4:18", "context": "Perfect love drives out fear" },
+                            { "reference": "Matthew 22:37-40", "context": "The greatest commandment" }
+                        ],
+                        "summary": "Jesus' command to love one another as He loved us."
+                    }
+                },
+                "themes": {
+                    "faith": { "theme": "faith", "count": 3, "documents": ["sermon1.docx"] },
+                    "grace": { "theme": "grace", "count": 2, "documents": ["sermon2.docx"] },
+                    "love": { "theme": "love", "count": 2, "documents": ["sermon3.docx"] },
+                    "prayer": { "theme": "prayer", "count": 1, "documents": ["sermon1.docx"] },
+                    "salvation": { "theme": "salvation", "count": 1, "documents": ["sermon2.docx"] }
+                },
+                "scriptures": {
+                    "Matthew 17:20": { "count": 1, "documents": [{ "document": "sermon1.docx", "context": "Faith as small as a mustard seed" }] },
+                    "Hebrews 11:1": { "count": 1, "documents": [{ "document": "sermon1.docx", "context": "Definition of faith" }] },
+                    "Ephesians 2:8-9": { "count": 1, "documents": [{ "document": "sermon2.docx", "context": "Saved by grace through faith" }] },
+                    "1 John 4:18": { "count": 1, "documents": [{ "document": "sermon3.docx", "context": "Perfect love drives out fear" }] }
+                }
+            };
+
+            displayOverviewStats();
+            populateThemesList();
+            populateScripturesList();
+        }
+
+        // Load sample data on page load for demo purposes
+        // Comment this out in production
+        // loadSampleData();
+    </script>
+
+</body>
+</html>
