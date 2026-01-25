@@ -9,9 +9,6 @@ Features:
 - Full support for SQLite backend
 """
 
-from dotenv import load_dotenv
-load_dotenv()
-
 import os
 import sys
 import sqlite3
@@ -20,6 +17,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from dataclasses import dataclass
 import anthropic
 
 # Bible Books mapping to Testament (in biblical order)
@@ -39,35 +37,33 @@ NEW_TESTAMENT_BOOKS = [
     '1 John', '2 John', '3 John', 'Jude', 'Revelation'
 ]
 
+@dataclass
+class IndexerSettings:
+    """Configuration settings for the sermon indexer."""
+    documents_dir: str
+    db_path: str = "sermon_index.db"
+    is_running_as_app: bool = False
+    enable_claude_integration: bool = False
+    force_reindex: bool = False
+
 class EnhancedSermonIndexer:
    
-    def __init__(self, documents_dir: str, db_path: str = "sermon_index.db", isRunningAsApp: bool = False):
+    def __init__(self, settings: IndexerSettings):
         """
         Initialize the sermon indexer.
         
         Args:
-            documents_dir: Root path to directory containing sermon documents
-            db_path: Path to SQLite database file
-            isRunningAsApp: Flag indicating if running from a calling application (e.g., Electron)
+            settings: IndexerSettings object containing configuration
         """
-        self.documents_dir = Path(documents_dir)
-        self.db_path = Path(db_path)
+        self.settings = settings
         self.client = anthropic.Anthropic()
         self.conn = None
-
-        self.enable_claude = os.getenv('ENABLE_CLAUDE', 'true').lower() == 'true'
-        self.enable_sermon_preached_date = os.getenv('ENABLE_SERMON_PREACHED_DATE', 'true').lower() == 'true'
-
-        self.isRunningAsApp = isRunningAsApp
-
-        # print(f"Claude integration: {self.enable_claude}\n")
-        # print(f"Sermon preached date extraction: {self.enable_sermon_preached_date}\n")
 
         self._init_database()
         
     def _init_database(self):
         """Initialize database connection and schema."""
-        self.conn = sqlite3.connect(self.db_path)
+        self.conn = sqlite3.connect(Path(self.settings.db_path))
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.row_factory = sqlite3.Row
         
@@ -209,7 +205,7 @@ class EnhancedSermonIndexer:
         Otherwise: sends plain text output
         Always flushes stdout immediately.
         """
-        if self.isRunningAsApp:
+        if self.settings.is_running_as_app:
             import json
             output = json.dumps({
                 "type": output_type,
@@ -262,9 +258,9 @@ class EnhancedSermonIndexer:
         """
         series_folders = []
 
-        self.SendOutput(f"Searching {self.documents_dir} directory for sermons...")
+        self.SendOutput(f"Searching {Path(self.settings.documents_dir)} directory for sermons...")
         
-        for root, dirs, files in os.walk(self.documents_dir):
+        for root, dirs, files in os.walk(Path(self.settings.documents_dir)):
             # Check if this folder has a .library file
             scan_files = [f for f in files if f.endswith('.library')]
             
@@ -598,7 +594,7 @@ Return ONLY the JSON object, no other text."""
         
         return cursor.lastrowid
     
-    def index_documents(self, force_reindex: bool = False):
+    def index_documents(self):
         """Index all documents, respecting series structure."""
         # Find all series folders
         series_folders = self._find_series_folders()
@@ -611,7 +607,8 @@ Return ONLY the JSON object, no other text."""
         cursor = self.conn.cursor()
         
         for series_folder, series_name in series_folders:
-            self.SendOutput(f"{'='*10} Series: {series_name} {'='*10}")
+            self.SendOutput(f"")
+            self.SendOutput(f"{'='*15} Series: {series_name} {'='*15}")
 
             # Get or create series
             series_id = self._get_or_create_series(series_folder, series_name)
@@ -623,8 +620,10 @@ Return ONLY the JSON object, no other text."""
             self.SendOutput(f"Found {len(docx_files)} sermons in this series")
             
             for filepath in docx_files:
+                self.SendOutput(f"")
+
                 # Check if already indexed and unchanged
-                if not force_reindex:
+                if not self.settings.force_reindex:
                     sermon_id = self._sermon_exists(filepath)
                     if sermon_id:
                         self.SendOutput(f"Skipping {filepath.name} (unchanged)")
@@ -640,12 +639,9 @@ Return ONLY the JSON object, no other text."""
                     continue
                 
                 # Extract preached metadata
-                if self.enable_sermon_preached_date:
-                    preached_date, preached_location = self._extract_preached_metadata(filepath)
-                    if preached_date:
-                        self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""))
-                else:
-                    preached_date, preached_location = (None, None)
+                preached_date, preached_location = self._extract_preached_metadata(filepath)
+                if preached_date:
+                    self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""))
                 
                 # Determine series order
                 series_order = self._determine_series_order(filepath, series_folder)
@@ -653,7 +649,7 @@ Return ONLY the JSON object, no other text."""
                     self.SendOutput(f"Series Order: {series_order}")
                 
                 # Analyze with Claude
-                if self.enable_claude:  
+                if self.settings.enable_claude_integration:  
                     self.SendOutput(f"Analyzing with Claude...")
                     analysis = self._analyze_sermon_with_claude(text, filepath.name)
                 else:
@@ -734,7 +730,8 @@ Return ONLY the JSON object, no other text."""
         self.conn.commit()
         
         # Print final statistics
-        self.SendOutput(f"{'='*10} INDEXING COMPLETE {'='*10}")
+        self.SendOutput(f"")
+        self.SendOutput(f"{'='*15} INDEXING COMPLETE {'='*15}")
         self.SendOutput(f"Processed: {total_processed}  Skipped: {total_skipped}")
         
         cursor.execute("SELECT COUNT(*) FROM sermons")
@@ -762,8 +759,6 @@ def main():
     """Command-line interface supporting both argparse and JSON arguments."""
     import argparse
     import json
-    
-    isRunningAsApp = False
 
     # Check if first argument is JSON (from Electron) or standard CLI args
     options = None
@@ -780,12 +775,24 @@ def main():
         documents_dir = options.get('sermonFolder', '')
         database = options.get('databaseLocation', 'sermon_index.db')
         force_reindex = options.get('reindex', False)
+        api_key = options.get('anthropicApiKey', '')
+        enable_claude = options.get('enableClaudeIntegration', False)
         
-        isRunningAsApp = True
+        # Set Anthropic API key if provided
+        if enable_claude and api_key:
+            os.environ['ANTHROPIC_API_KEY'] = api_key
 
         if not documents_dir:
             print("Error: sermonFolder is required in options")
             sys.exit(1)
+        
+        settings = IndexerSettings(
+            documents_dir=documents_dir,
+            db_path=database,
+            is_running_as_app=True,
+            enable_claude_integration=enable_claude,
+            force_reindex=force_reindex
+        )
     else:
         # Standard CLI usage
         parser = argparse.ArgumentParser(description="Enhanced Sermon Indexer with Series Support")
@@ -794,16 +801,23 @@ def main():
                            help="SQLite database file (default: sermon_index.db)")
         parser.add_argument("--reindex", action="store_true",
                            help="Force reindex of all documents")
+        parser.add_argument("--claude", action="store_true",
+                           help="Enable Claude integration")
         
         args = parser.parse_args()
-        documents_dir = args.documents_dir
-        database = args.database
-        force_reindex = args.reindex
+        
+        settings = IndexerSettings(
+            documents_dir=args.documents_dir,
+            db_path=args.database,
+            is_running_as_app=False,
+            enable_claude_integration=args.claude,
+            force_reindex=args.reindex
+        )
     
-    indexer = EnhancedSermonIndexer(documents_dir, database, isRunningAsApp)
+    indexer = EnhancedSermonIndexer(settings)
 
     try:
-        indexer.index_documents(force_reindex=force_reindex)
+        indexer.index_documents()
     finally:
         indexer.close()
 

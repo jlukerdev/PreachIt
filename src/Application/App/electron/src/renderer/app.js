@@ -6,7 +6,9 @@ const app = {
         databaseLocation: '',
         serverPort: 5000,
         debugLogging: false,
-        autoStartServer: false
+        autoStartServer: false,
+        enableClaudeIntegration: false,
+        libraryFolders: []
     },
     state: {
         currentScreen: 'home',
@@ -48,6 +50,33 @@ const app = {
         document.querySelector(`[data-screen="${screenName}"]`).classList.add('active');
 
         this.state.currentScreen = screenName;
+
+        // Update Claude status if navigating to index screen
+        if (screenName === 'index') {
+            this.updateIndexStatusDisplay();
+        }
+    },
+
+    updateIndexStatusDisplay() {
+        const claudeCheckbox = document.getElementById('claude-status');
+        const claudeText = document.getElementById('claude-status-text');
+        
+        // Update folder info in index screen
+        document.getElementById('folder-info').textContent = this.config.sermonFolder || 'Not configured';
+
+        if (this.config.enableClaudeIntegration && this.config.apiKey) {
+            claudeCheckbox.checked = true;
+            claudeText.textContent = 'Claude integration enabled';
+            claudeText.style.color = 'var(--accent-green)';
+        } else if (this.config.enableClaudeIntegration) {
+            claudeCheckbox.checked = false;
+            claudeText.textContent = 'Claude enabled but API key not configured';
+            claudeText.style.color = '#f59e0b';
+        } else {
+            claudeCheckbox.checked = false;
+            claudeText.textContent = 'Claude integration not enabled';
+            claudeText.style.color = '#999';
+        }
     },
 
     // Setup IPC event listeners
@@ -104,6 +133,12 @@ const app = {
         document.getElementById('server-port').value = this.config.serverPort;
         document.getElementById('auto-start-server').checked = this.config.autoStartServer;
         document.getElementById('debug-logging').checked = this.config.debugLogging;
+        document.getElementById('enable-claude').checked = this.config.enableClaudeIntegration;
+        
+        // If sermon folder is configured, discover and restore library folders
+        if (this.config.sermonFolder) {
+            this.discoverLibraryFolders(this.config.sermonFolder);
+        }
     },
 
     async saveConfiguration() {
@@ -113,11 +148,13 @@ const app = {
         this.config.serverPort = parseInt(document.getElementById('server-port').value);
         this.config.autoStartServer = document.getElementById('auto-start-server').checked;
         this.config.debugLogging = document.getElementById('debug-logging').checked;
+        this.config.enableClaudeIntegration = document.getElementById('enable-claude').checked;
 
         try {
             if (window.electronAPI) {
                 await window.electronAPI.saveConfig(this.config);
             }
+
             alert('Configuration saved successfully!');
         } catch (error) {
             alert('Error saving configuration: ' + error.message);
@@ -132,10 +169,158 @@ const app = {
                 if (folder) {
                     this.config.sermonFolder = folder;
                     document.getElementById('sermon-folder').value = folder;
+                    // Discover subfolders
+                    await this.discoverLibraryFolders(folder);
                 }
             }
         } catch (error) {
             console.error('Error selecting folder:', error);
+        }
+    },
+
+    async discoverLibraryFolders(basePath) {
+        try {
+            if (window.electronAPI) {
+                const folders = await window.electronAPI.getSubfolders(basePath);
+                this.displayLibraryFolders(folders);
+            }
+        } catch (error) {
+            console.error('Error discovering folders:', error);
+        }
+    },
+
+    displayLibraryFolders(folders) {
+        const folderList = document.getElementById('library-folder-list');
+        const card = document.getElementById('library-folders-card');
+        
+        if (!folders || folders.length === 0) {
+            folderList.innerHTML = '<p style="color: #999; font-size: 13px;">No subfolders found</p>';
+            card.style.display = 'none';
+            return;
+        }
+        
+        card.style.display = 'block';
+        folderList.innerHTML = '';
+        
+        folders.forEach((folder, index) => {
+            const checked = this.config.libraryFolders.includes(folder.path);
+            const label = document.createElement('label');
+            label.style.display = 'flex';
+            label.style.alignItems = 'flex-start';
+            label.style.gap = '10px';
+            label.style.marginBottom = '8px';
+            label.style.paddingBottom = '8px';
+            label.style.borderBottom = '1px solid #f0f0f0';
+            label.style.marginLeft = (folder.depth * 24) + 'px';
+            
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.value = folder.path;
+            checkbox.checked = checked;
+            checkbox.className = 'library-folder-checkbox';
+            checkbox.dataset.depth = folder.depth;
+            checkbox.dataset.index = index;
+            checkbox.style.marginTop = '2px';
+            checkbox.style.flexShrink = '0';
+            
+            // Add change handler for nested folder logic
+            checkbox.addEventListener('change', () => {
+                this.handleFolderCheckboxChange(folders, index, checkbox);
+            });
+            
+            const labelContainer = document.createElement('div');
+            labelContainer.style.display = 'flex';
+            labelContainer.style.flexDirection = 'column';
+            labelContainer.style.gap = '2px';
+            
+            const folderName = document.createElement('span');
+            folderName.textContent = folder.name;
+            folderName.style.fontSize = '13px';
+            folderName.style.fontWeight = '500';
+            folderName.style.color = '#2a2a2a';
+            
+            labelContainer.appendChild(folderName);
+            
+            label.appendChild(checkbox);
+            label.appendChild(labelContainer);
+            folderList.appendChild(label);
+        });
+    },
+
+    handleFolderCheckboxChange(folders, currentIndex, checkbox) {
+        const currentDepth = parseInt(checkbox.dataset.depth);
+        const isChecked = checkbox.checked;
+        const allCheckboxes = document.querySelectorAll('.library-folder-checkbox');
+        const checkboxArray = Array.from(allCheckboxes);
+        
+        if (isChecked) {
+            // When checking a folder, auto-check all child folders
+            for (let i = currentIndex + 1; i < folders.length; i++) {
+                if (folders[i].depth > currentDepth) {
+                    const childCheckbox = checkboxArray[i];
+                    if (!childCheckbox.checked) {
+                        childCheckbox.checked = true;
+                    }
+                } else {
+                    break; // Stop when we reach a folder at same or lower depth
+                }
+            }
+        } else {
+            // When unchecking a folder, auto-uncheck all child folders
+            for (let i = currentIndex + 1; i < folders.length; i++) {
+                if (folders[i].depth > currentDepth) {
+                    const childCheckbox = checkboxArray[i];
+                    if (childCheckbox.checked) {
+                        childCheckbox.checked = false;
+                    }
+                } else {
+                    break;
+                }
+            }
+            
+            // When unchecking, also uncheck all parent folders
+            for (let i = currentIndex - 1; i >= 0; i--) {
+                if (folders[i].depth < currentDepth) {
+                    const parentCheckbox = checkboxArray[i];
+                    if (parentCheckbox.checked) {
+                        parentCheckbox.checked = false;
+                    }
+                }
+            }
+        }
+    },
+
+    async saveLibraryFolders() {
+        try {
+            const checkboxes = document.querySelectorAll('.library-folder-checkbox');
+            const selectedFolders = [];
+            
+            checkboxes.forEach(checkbox => {
+                if (checkbox.checked) {
+                    selectedFolders.push(checkbox.value);
+                }
+            });
+            
+            // Get previously selected folders
+            const previousFolders = this.config.libraryFolders;
+            
+            // Update config
+            this.config.libraryFolders = selectedFolders;
+            
+            // Call IPC to create/delete .library files
+            if (window.electronAPI) {
+                await window.electronAPI.updateLibraryMarkers({
+                    toAdd: selectedFolders.filter(f => !previousFolders.includes(f)),
+                    toRemove: previousFolders.filter(f => !selectedFolders.includes(f))
+                });
+                
+                // Save configuration to persist library folder selections
+                await window.electronAPI.saveConfig(this.config);
+            }
+            
+            alert('Library folders updated successfully!');
+        } catch (error) {
+            alert('Error updating library folders: ' + error.message);
         }
     },
 
@@ -173,14 +358,13 @@ const app = {
         try {
             if (window.electronAPI) {
                 const reindexMode = document.querySelector('#forceReindex:checked')?.value || false;
-                const extractMetadata = document.getElementById('extract-metadata').checked;
 
                 await window.electronAPI.startIndexer({
                     sermonFolder: this.config.sermonFolder,
                     databaseLocation: this.config.databaseLocation,
-                    apiKey: this.config.apiKey,
-                    reindex: reindexMode,
-                    extractMetadata: extractMetadata
+                    anthropicApiKey: this.config.apiKey,
+                    enableClaudeIntegration: this.config.enableClaudeIntegration,
+                    reindex: reindexMode
                 });
             }
         } catch (error) {
@@ -212,7 +396,7 @@ const app = {
             if (char === '}') braceCount--;
             
             // When brace count reaches 0, we have a complete JSON object
-            if (braceCount === 0 && current.trim().length > 0) {
+            if (braceCount === 0) {
                 jsonObjects.push(current.trim());
                 current = '';
             }
@@ -222,9 +406,7 @@ const app = {
         for (const jsonStr of jsonObjects) {
             try {
                 const logEntry = JSON.parse(jsonStr);
-                if (logEntry.payload) {
-                    this.addConsoleLog(logEntry.payload, `log-${logEntry.level || 'info'}`);
-                }
+                this.addConsoleLog(logEntry.payload, `${logEntry.level || 'info'}`);
             } catch (error) {
                 // If JSON parsing fails, treat as plain text
                 if (jsonStr.trim()) {
@@ -267,8 +449,15 @@ const app = {
     addConsoleLog(message, type = 'log') {
         const consoleEl = document.getElementById('console');
         const logEl = document.createElement('div');
-        logEl.className = 'log ' + (type ? 'log-' + type : '');
-        logEl.textContent = message;
+        
+        if (message) {
+            logEl.className = 'log ' + (type ? 'log-' + type : '');
+            logEl.innerHTML = message;
+        } else {
+            logEl.className = 'log log-empty';
+            logEl.innerHTML = '&nbsp;';
+        }
+        
         consoleEl.appendChild(logEl);
         consoleEl.scrollTop = consoleEl.scrollHeight;
     },

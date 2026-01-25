@@ -100,6 +100,77 @@ ipcMain.handle('select-folder', async (event, title) => {
   return result.filePaths[0] || null;
 });
 
+// Get subfolders in a directory (recursive)
+ipcMain.handle('get-subfolders', async (event, basePath) => {
+  const fs = require('fs');
+  const path = require('path');
+  
+  function getNestedFolders(dir, baseDir) {
+    try {
+      const items = fs.readdirSync(dir, { withFileTypes: true });
+      const folders = [];
+      
+      for (const item of items) {
+        if (item.isDirectory() && !item.name.startsWith('.')) {
+          const fullPath = path.join(dir, item.name);
+          const relativePath = path.relative(baseDir, fullPath);
+          
+          folders.push({
+            name: item.name,
+            path: fullPath,
+            relativePath: relativePath,
+            depth: relativePath.split(path.sep).length - 1
+          });
+          
+          // Recursively get nested folders
+          const nestedFolders = getNestedFolders(fullPath, baseDir);
+          folders.push(...nestedFolders);
+        }
+      }
+      
+      return folders;
+    } catch (error) {
+      console.error('Error reading directory:', error);
+      return [];
+    }
+  }
+  
+  try {
+    const folders = getNestedFolders(basePath, basePath);
+    return folders.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+  } catch (error) {
+    console.error('Error getting subfolders:', error);
+    return [];
+  }
+});
+
+// Update library markers (.library files)
+ipcMain.handle('update-library-markers', async (event, options) => {
+  const fs = require('fs');
+  const path = require('path');
+  
+  try {
+    // Add .library files
+    for (const folderPath of options.toAdd) {
+      const libraryFile = path.join(folderPath, '.library');
+      fs.writeFileSync(libraryFile, '', 'utf8');
+    }
+    
+    // Remove .library files
+    for (const folderPath of options.toRemove) {
+      const libraryFile = path.join(folderPath, '.library');
+      if (fs.existsSync(libraryFile)) {
+        fs.unlinkSync(libraryFile);
+      }
+    }
+    
+    return { success: true };
+  } catch (error) {
+    console.error('Error updating library markers:', error);
+    throw error;
+  }
+});
+
 // Dialog for selecting files
 ipcMain.handle('select-file', async (event, title, filters) => {
   const result = await dialog.showOpenDialog(mainWindow, {

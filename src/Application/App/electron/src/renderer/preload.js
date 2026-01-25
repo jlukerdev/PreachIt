@@ -6,6 +6,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveConfig: (config) => ipcRenderer.invoke('save-config', config),
   selectFolder: (title) => ipcRenderer.invoke('select-folder', title),
   selectFile: (title) => ipcRenderer.invoke('select-file', title),
+  
+  // Folder management
+  getSubfolders: (basePath) => ipcRenderer.invoke('get-subfolders', basePath),
+  updateLibraryMarkers: (options) => ipcRenderer.invoke('update-library-markers', options),
 
   // Indexer control
   startIndexer: (options) => ipcRenderer.invoke('start-indexer', options),

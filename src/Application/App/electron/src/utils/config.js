@@ -14,7 +14,9 @@ class ConfigManager {
       debugLogging: false,
       autoStartServer: false,
       lastIndexTime: null,
-      version: '1.0.0'
+      version: '1.0.0',
+      enableClaudeIntegration: false,
+      libraryFolders: []
     };
 
     this.ensureConfigDir();
