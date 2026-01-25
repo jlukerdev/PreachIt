@@ -609,11 +609,11 @@ Return ONLY the JSON object, no other text."""
                 if not force_reindex:
                     sermon_id = self._sermon_exists(filepath)
                     if sermon_id:
-                        print(f"  ⊘ Skipping {filepath.name} (unchanged)")
+                        print(f"  Skipping {filepath.name} (unchanged)")
                         total_skipped += 1
                         continue
                 
-                print(f"\n  ▶ Processing {filepath.name}...")
+                print(f"\nProcessing {filepath.name}...")
                 
                 # Extract text
                 text = self._extract_text_from_docx(filepath)
@@ -702,7 +702,7 @@ Return ONLY the JSON object, no other text."""
                 
                 self.conn.commit()
                 
-                print(f"    ✓ Found {len(analysis.get('themes', []))} themes, "
+                print(f"    Found {len(analysis.get('themes', []))} themes, "
                       f"{len(analysis.get('scriptures', []))} scriptures")
                 total_processed += 1
         
@@ -745,21 +745,47 @@ Return ONLY the JSON object, no other text."""
 
 
 def main():
-    """Command-line interface."""
+    """Command-line interface supporting both argparse and JSON arguments."""
     import argparse
+    import json
     
-    parser = argparse.ArgumentParser(description="Enhanced Sermon Indexer with Series Support")
-    parser.add_argument("documents_dir", help="Root directory containing sermon documents")
-    parser.add_argument("--database", "-d", default="sermon_index.db",
-                       help="SQLite database file (default: sermon_index.db)")
-    parser.add_argument("--reindex", action="store_true",
-                       help="Force reindex of all documents")
+    # Check if first argument is JSON (from Electron) or standard CLI args
+    options = None
+    if len(sys.argv) > 1:
+        try:
+            # Try to parse as JSON
+            options = json.loads(sys.argv[1])
+        except (json.JSONDecodeError, ValueError):
+            # Not JSON, use standard argparse
+            pass
     
-    args = parser.parse_args()
+    if options is not None:
+        # Called from Electron with JSON options
+        documents_dir = options.get('sermonFolder', '')
+        database = options.get('databaseLocation', 'sermon_index.db')
+        force_reindex = options.get('reindex', False)
+        
+        if not documents_dir:
+            print("Error: sermonFolder is required in options")
+            sys.exit(1)
+    else:
+        # Standard CLI usage
+        parser = argparse.ArgumentParser(description="Enhanced Sermon Indexer with Series Support")
+        parser.add_argument("documents_dir", help="Root directory containing sermon documents")
+        parser.add_argument("--database", "-d", default="sermon_index.db",
+                           help="SQLite database file (default: sermon_index.db)")
+        parser.add_argument("--reindex", action="store_true",
+                           help="Force reindex of all documents")
+        
+        args = parser.parse_args()
+        documents_dir = args.documents_dir
+        database = args.database
+        force_reindex = args.reindex
     
-    indexer = EnhancedSermonIndexer(args.documents_dir, args.database)
+    indexer = EnhancedSermonIndexer(documents_dir, database)
+
     try:
-        indexer.index_documents(force_reindex=args.reindex)
+        indexer.index_documents(force_reindex=force_reindex)
     finally:
         indexer.close()
 
