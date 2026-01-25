@@ -41,26 +41,27 @@ NEW_TESTAMENT_BOOKS = [
 
 class EnhancedSermonIndexer:
    
-    def __init__(self, documents_dir: str, db_path: str = "sermon_index.db"):
+    def __init__(self, documents_dir: str, db_path: str = "sermon_index.db", isRunningAsApp: bool = False):
         """
-        Initialize the enhanced sermon indexer.
+        Initialize the sermon indexer.
         
         Args:
             documents_dir: Root path to directory containing sermon documents
             db_path: Path to SQLite database file
+            isRunningAsApp: Flag indicating if running from a calling application (e.g., Electron)
         """
         self.documents_dir = Path(documents_dir)
         self.db_path = Path(db_path)
         self.client = anthropic.Anthropic()
         self.conn = None
 
-        # Check if Claude integration is enabled
         self.enable_claude = os.getenv('ENABLE_CLAUDE', 'true').lower() == 'true'
-
         self.enable_sermon_preached_date = os.getenv('ENABLE_SERMON_PREACHED_DATE', 'true').lower() == 'true'
 
-        print(f"Claude integration: {self.enable_claude}\n")
-        print(f"Sermon preached date extraction: {self.enable_sermon_preached_date}\n")
+        self.isRunningAsApp = isRunningAsApp
+
+        # print(f"Claude integration: {self.enable_claude}\n")
+        # print(f"Sermon preached date extraction: {self.enable_sermon_preached_date}\n")
 
         self._init_database()
         
@@ -200,6 +201,26 @@ class EnhancedSermonIndexer:
         # Populate bible_books table if empty
         self._populate_bible_books()
     
+    def SendOutput(self, message: str, output_type: str = "log", level: str = "trace"):
+        """
+        Send output message, formatted appropriately based on whether running as app.
+        
+        When running as Electron app: sends JSON formatted message with "log" type "info"
+        Otherwise: sends plain text output
+        Always flushes stdout immediately.
+        """
+        if self.isRunningAsApp:
+            import json
+            output = json.dumps({
+                "type": output_type,
+                "level": level,
+                "payload": message
+            })
+            print(output)
+            sys.stdout.flush()
+        else:
+            print(message)
+    
     def _populate_bible_books(self):
         """Populate bible_books table with master data if empty."""
         cursor = self.conn.cursor()
@@ -241,7 +262,7 @@ class EnhancedSermonIndexer:
         """
         series_folders = []
 
-        print(f"Searching {self.documents_dir} directory for sermons...")
+        self.SendOutput(f"Searching {self.documents_dir} directory for sermons...")
         
         for root, dirs, files in os.walk(self.documents_dir):
             # Check if this folder has a .library file
@@ -364,7 +385,7 @@ class EnhancedSermonIndexer:
             return (preached_date, preached_location)
             
         except Exception as e:
-            print(f"  Warning: Could not extract preached metadata: {e}")
+            self.SendOutput(f"Warning: Could not extract preached metadata: {e}", level="error")
             return (None, None)
     
     def _extract_text_from_docx(self, filepath: Path) -> str:
@@ -382,7 +403,7 @@ class EnhancedSermonIndexer:
             
             return '\n'.join(body_text)
         except Exception as e:
-            print(f"  Error extracting text from {filepath}: {e}")
+            self.SendOutput(f"Error extracting text from {filepath}: {e}", level="error")
             return ""
     
     def _get_file_hash(self, filepath: Path) -> str:
@@ -452,7 +473,7 @@ Return ONLY the JSON object, no other text."""
             return json.loads(response_text.strip())
             
         except Exception as e:
-            print(f"  Error analyzing sermon: {e}")
+            self.SendOutput(f"Error analyzing sermon: {e}", level="error")
             return {"category": None, "themes": [], "scriptures": [], "summary": ""}
     
     def _determine_series_order(self, filepath: Path, series_folder: Path) -> Optional[int]:
@@ -582,7 +603,7 @@ Return ONLY the JSON object, no other text."""
         # Find all series folders
         series_folders = self._find_series_folders()
         
-        print(f"Found {len(series_folders)} sermon series")
+        self.SendOutput(f"Found {len(series_folders)} sermon folders to process")
         
         total_processed = 0
         total_skipped = 0
@@ -590,11 +611,8 @@ Return ONLY the JSON object, no other text."""
         cursor = self.conn.cursor()
         
         for series_folder, series_name in series_folders:
-            print(f"\n{'='*60}")
-            print(f"Series: {series_name}")
-            print(f"Folder: {series_folder}")
-            print(f"{'='*60}")
-            
+            self.SendOutput(f"{'='*10} Series: {series_name} {'='*10}")
+
             # Get or create series
             series_id = self._get_or_create_series(series_folder, series_name)
             
@@ -602,44 +620,45 @@ Return ONLY the JSON object, no other text."""
             docx_files = list(series_folder.glob("*.docx"))
             docx_files = [f for f in docx_files if not f.name.startswith("~$")]
             
-            print(f"Found {len(docx_files)} sermons in this series")
+            self.SendOutput(f"Found {len(docx_files)} sermons in this series")
             
             for filepath in docx_files:
                 # Check if already indexed and unchanged
                 if not force_reindex:
                     sermon_id = self._sermon_exists(filepath)
                     if sermon_id:
-                        print(f"  Skipping {filepath.name} (unchanged)")
+                        self.SendOutput(f"Skipping {filepath.name} (unchanged)")
                         total_skipped += 1
                         continue
                 
-                print(f"\nProcessing {filepath.name}...")
+                self.SendOutput(f"Processing {filepath.name}...")
                 
                 # Extract text
                 text = self._extract_text_from_docx(filepath)
                 if not text:
-                    print(f"    Warning: No text extracted")
+                    self.SendOutput(f"Warning: No text extracted", level="error")
                     continue
                 
                 # Extract preached metadata
                 if self.enable_sermon_preached_date:
                     preached_date, preached_location = self._extract_preached_metadata(filepath)
                     if preached_date:
-                        print(f"    Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""))
+                        self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""))
                 else:
                     preached_date, preached_location = (None, None)
                 
                 # Determine series order
                 series_order = self._determine_series_order(filepath, series_folder)
                 if series_order:
-                    print(f"    Series Order: {series_order}")
+                    self.SendOutput(f"Series Order: {series_order}")
                 
                 # Analyze with Claude
                 if self.enable_claude:  
-                    print(f"    Analyzing with Claude...")
+                    self.SendOutput(f"Analyzing with Claude...")
                     analysis = self._analyze_sermon_with_claude(text, filepath.name)
                 else:
-                    print(f"    Analyzing with Claude is disabled")
+                    self.SendOutput(f"Analyzing with Claude is disabled")
+
                     analysis = {
                         "summary": "",
                         "themes": [],
@@ -702,7 +721,7 @@ Return ONLY the JSON object, no other text."""
                 
                 self.conn.commit()
                 
-                print(f"    Found {len(analysis.get('themes', []))} themes, "
+                self.SendOutput(f"Found {len(analysis.get('themes', []))} themes, "
                       f"{len(analysis.get('scriptures', []))} scriptures")
                 total_processed += 1
         
@@ -715,28 +734,23 @@ Return ONLY the JSON object, no other text."""
         self.conn.commit()
         
         # Print final statistics
-        print(f"\n{'='*60}")
-        print(f"INDEXING COMPLETE")
-        print(f"{'='*60}")
-        print(f"Processed: {total_processed}")
-        print(f"Skipped: {total_skipped}")
+        self.SendOutput(f"{'='*10} INDEXING COMPLETE {'='*10}")
+        self.SendOutput(f"Processed: {total_processed}  Skipped: {total_skipped}")
         
         cursor.execute("SELECT COUNT(*) FROM sermons")
-        print(f"Total sermons: {cursor.fetchone()[0]}")
+        self.SendOutput(f"Total sermons: {cursor.fetchone()[0]}")
         
         cursor.execute("SELECT COUNT(*) FROM series")
-        print(f"Total series: {cursor.fetchone()[0]}")
+        self.SendOutput(f"Total series: {cursor.fetchone()[0]}")
         
         cursor.execute("SELECT COUNT(*) FROM categories")
-        print(f"Unique categories: {cursor.fetchone()[0]}")
+        self.SendOutput(f"Unique categories: {cursor.fetchone()[0]}")
 
         cursor.execute("SELECT COUNT(*) FROM themes")
-        print(f"Unique themes: {cursor.fetchone()[0]}")
+        self.SendOutput(f"Unique themes: {cursor.fetchone()[0]}")
         
         cursor.execute("SELECT COUNT(*) FROM scriptures")
-        print(f"Unique scriptures: {cursor.fetchone()[0]}")
-        
-        print(f"{'='*60}")
+        self.SendOutput(f"Unique scriptures: {cursor.fetchone()[0]}")
     
     def close(self):
         """Close database connection."""
@@ -749,6 +763,8 @@ def main():
     import argparse
     import json
     
+    isRunningAsApp = False
+
     # Check if first argument is JSON (from Electron) or standard CLI args
     options = None
     if len(sys.argv) > 1:
@@ -765,6 +781,8 @@ def main():
         database = options.get('databaseLocation', 'sermon_index.db')
         force_reindex = options.get('reindex', False)
         
+        isRunningAsApp = True
+
         if not documents_dir:
             print("Error: sermonFolder is required in options")
             sys.exit(1)
@@ -782,7 +800,7 @@ def main():
         database = args.database
         force_reindex = args.reindex
     
-    indexer = EnhancedSermonIndexer(documents_dir, database)
+    indexer = EnhancedSermonIndexer(documents_dir, database, isRunningAsApp)
 
     try:
         indexer.index_documents(force_reindex=force_reindex)

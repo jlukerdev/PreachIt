@@ -56,7 +56,7 @@ const app = {
 
         // Indexer output
         window.electronAPI.onIndexerOutput((data) => {
-            this.addConsoleLog(data, 'log');
+            // this.addConsoleLog(data, 'log');
             this.parseIndexerOutput(data);
         });
 
@@ -201,37 +201,36 @@ const app = {
     },
 
     parseIndexerOutput(data) {
-        // Parse progress percentage if available
-        const percentMatch = data.match(/(\d+)%/);
-        if (percentMatch) {
-            this.state.indexProgress = parseInt(percentMatch[1]);
-            document.getElementById('progress-fill').style.width = this.state.indexProgress + '%';
-            document.getElementById('progress-text').textContent = this.state.indexProgress + '%';
+        // Extract individual JSON objects by tracking brace count
+        const jsonObjects = [];
+        let current = '';
+        let braceCount = 0;
+
+        for (const char of data) {
+            current += char;
+            if (char === '{') braceCount++;
+            if (char === '}') braceCount--;
+            
+            // When brace count reaches 0, we have a complete JSON object
+            if (braceCount === 0 && current.trim().length > 0) {
+                jsonObjects.push(current.trim());
+                current = '';
+            }
         }
 
-        // Parse file count
-        const fileMatch = data.match(/\((\d+)\/(\d+)\)/);
-        if (fileMatch) {
-            const current = fileMatch[1];
-            const total = fileMatch[2];
-            document.getElementById('progress-text').textContent = `${this.state.indexProgress}% (${current}/${total})`;
-        }
-
-        // Parse current file
-        const fileNameMatch = data.match(/"([^"]+)"/);
-        if (fileNameMatch) {
-            document.getElementById('current-file').textContent = fileNameMatch[1];
-        }
-
-        // Parse themes and scriptures
-        const themesMatch = data.match(/(\d+) themes/);
-        if (themesMatch) {
-            document.getElementById('found-themes').textContent = themesMatch[1];
-        }
-
-        const scripturesMatch = data.match(/(\d+) scriptures/);
-        if (scripturesMatch) {
-            document.getElementById('found-scriptures').textContent = scripturesMatch[1];
+        // Parse each JSON object
+        for (const jsonStr of jsonObjects) {
+            try {
+                const logEntry = JSON.parse(jsonStr);
+                if (logEntry.payload) {
+                    this.addConsoleLog(logEntry.payload, `log-${logEntry.level || 'info'}`);
+                }
+            } catch (error) {
+                // If JSON parsing fails, treat as plain text
+                if (jsonStr.trim()) {
+                    this.addConsoleLog(jsonStr, 'log-info');
+                }
+            }
         }
     },
 
@@ -247,20 +246,20 @@ const app = {
 
         if (status === 'running') {
             statusDot.className = 'status-dot running';
-            statusEl.textContent = '● Indexing in progress...';
+            statusEl.textContent = 'Indexing in progress...';
             statusEl.prepend(statusDot);
         } else if (status === 'complete') {
             statusDot.className = 'status-dot';
-            statusEl.textContent = '✓ Indexing complete';
+            statusEl.textContent = 'Indexing complete';
             statusEl.prepend(statusDot);
             this.state.lastIndexTime = new Date();
         } else if (status === 'error') {
             statusDot.className = 'status-dot stopped';
-            statusEl.textContent = '✗ Error during indexing';
+            statusEl.textContent = 'Error during indexing';
             statusEl.prepend(statusDot);
         } else {
             statusDot.className = 'status-dot stopped';
-            statusEl.textContent = '○ Ready to index';
+            statusEl.textContent = 'Ready to index';
             statusEl.prepend(statusDot);
         }
     },
@@ -377,7 +376,7 @@ const app = {
 
     // Utilities
     openBrowserExternal() {
-        alert('Opening browser at http://localhost:' + this.config.serverPort);
+        alert('TODO - Open browser at http://localhost:' + this.config.serverPort);
     }
 };
 
