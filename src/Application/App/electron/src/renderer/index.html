@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sermon Index System</title>
+    <link rel="stylesheet" href="sermon-browser.css">
     <style>
         * {
             margin: 0;
@@ -450,9 +451,9 @@
             </div>
             <ul class="nav-items">
                 <li class="nav-item">
-                    <a class="nav-link active" data-screen="home">
-                        <span class="nav-icon">🏠</span>
-                        <span>Home</span>
+                    <a class="nav-link active" data-screen="browse">
+                        <span class="nav-icon">🔍</span>
+                        <span>Browse</span>
                     </a>
                 </li>
                 <li class="nav-item">
@@ -473,60 +474,11 @@
                         <span>Server</span>
                     </a>
                 </li>
-                <li class="nav-item">
-                    <a class="nav-link" data-screen="browse">
-                        <span class="nav-icon">🔍</span>
-                        <span>Browse</span>
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" data-screen="stats">
-                        <span class="nav-icon">📊</span>
-                        <span>Statistics</span>
-                    </a>
-                </li>
             </ul>
         </aside>
 
         <!-- Main Content -->
         <main class="main-content">
-            <!-- HOME SCREEN -->
-            <div id="home" class="content-area active">
-                <h1 class="content-title">🏠 Welcome</h1>
-                <p class="content-subtitle">Sermon Index System Dashboard</p>
-
-                <div class="stat-grid">
-                    <div class="stat-box">
-                        <div class="stat-number" id="stat-sermons">0</div>
-                        <div class="stat-label">Sermons</div>
-                    </div>
-                    <div class="stat-box">
-                        <div class="stat-number" id="stat-themes">0</div>
-                        <div class="stat-label">Themes</div>
-                    </div>
-                    <div class="stat-box">
-                        <div class="stat-number" id="stat-series">0</div>
-                        <div class="stat-label">Series</div>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-header">Recent Activity</div>
-                    <div id="activity-feed">
-                        <p style="color: #999; font-size: 13px;">Last indexed: Not yet</p>
-                    </div>
-                </div>
-
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
-                    <button class="button button-primary button-large" onclick="app.navigate('index')">
-                        <span>▶️</span> Index Sermons
-                    </button>
-                    <button class="button button-success button-large" onclick="app.navigate('browse')">
-                        <span>🌐</span> Browse Library
-                    </button>
-                </div>
-            </div>
-
             <!-- SETUP SCREEN -->
             <div id="setup" class="content-area">
                 <h1 class="content-title">⚙️ Configuration</h1>
@@ -716,62 +668,13 @@
             </div>
 
             <!-- BROWSE SCREEN -->
-            <div id="browse" class="content-area">
-                <h1 class="content-title">🔍 Browse Sermons</h1>
-                <p class="content-subtitle">Search and View Your Library</p>
-
-                <div style="background: white; border-radius: 12px; padding: 20px; height: calc(100% - 80px); display: flex; align-items: center; justify-content: center; color: #999;">
-                    <div style="text-align: center;">
-                        <p style="font-size: 48px; margin-bottom: 20px;">🌐</p>
-                        <p>Web interface will be embedded here</p>
-                        <p style="font-size: 12px; margin-top: 10px;">
-                            <a href="#" onclick="openBrowserExternal()" style="color: var(--accent-gold);">Open in Browser →</a>
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            <!-- STATS SCREEN -->
-            <div id="stats" class="content-area">
-                <h1 class="content-title">📊 Statistics</h1>
-                <p class="content-subtitle">Library Analytics and Insights</p>
-
-                <div class="stat-grid">
-                    <div class="stat-box">
-                        <div class="stat-number" id="total-sermons">0</div>
-                        <div class="stat-label">Total Sermons</div>
-                    </div>
-                    <div class="stat-box">
-                        <div class="stat-number" id="total-themes">0</div>
-                        <div class="stat-label">Total Themes</div>
-                    </div>
-                    <div class="stat-box">
-                        <div class="stat-number" id="total-series">0</div>
-                        <div class="stat-label">Total Series</div>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-header">Most Common Themes</div>
-                    <div id="themes-list" style="font-size: 13px;">
-                        <p style="color: #999;">No data available</p>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-header">Most Cited Scriptures</div>
-                    <div id="scriptures-list" style="font-size: 13px;">
-                        <p style="color: #999;">No data available</p>
-                    </div>
-                </div>
-
-                <button class="button button-primary button-large" onclick="exportReport()">
-                    📥 Export Report
-                </button>
+            <div id="browse" class="content-area active">
+                <div id="sermon-browser-container"></div>
             </div>
         </main>
     </div>
 
+    <script src="sermon-browser.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

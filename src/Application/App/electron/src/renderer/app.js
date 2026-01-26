@@ -6,12 +6,12 @@ const app = {
         databaseLocation: '',
         serverPort: 5000,
         debugLogging: false,
-        autoStartServer: false,
+        autoStartServer: true,
         enableClaudeIntegration: false,
         libraryFolders: []
     },
     state: {
-        currentScreen: 'home',
+        currentScreen: 'browse',
         indexing: false,
         serverRunning: false,
         indexProgress: 0,
@@ -24,7 +24,7 @@ const app = {
         await this.loadConfiguration();
         await this.updateServerStatus();
         this.setupIPCListeners();
-        this.loadStatistics();
+        this.initSermonBrowser();
     },
 
     // Setup navigation and event listeners
@@ -50,6 +50,11 @@ const app = {
         document.querySelector(`[data-screen="${screenName}"]`).classList.add('active');
 
         this.state.currentScreen = screenName;
+
+        // Initialize sermon browser when navigating to browse
+        if (screenName === 'browse') {
+            this.initSermonBrowser();
+        }
 
         // Update Claude status if navigating to index screen
         if (screenName === 'index') {
@@ -566,21 +571,23 @@ const app = {
         consoleEl.scrollTop = consoleEl.scrollHeight;
     },
 
-    // Statistics and Reports
-    async loadStatistics() {
-        // TODO: Load from API
-        document.getElementById('stat-sermons').textContent = '0';
-        document.getElementById('stat-themes').textContent = '0';
-        document.getElementById('stat-series').textContent = '0';
-    },
+    // Initialize the Sermon Browser module
+    initSermonBrowser() {
+        const container = document.getElementById('sermon-browser-container');
+        
+        // Only initialize once
+        if (window.sermonBrowser && window.sermonBrowser.container === container) {
+            // Update API URL in case server port changed
+            window.sermonBrowser.updateConfig({
+                apiUrl: `http://localhost:${this.config.serverPort}`
+            });
+            return;
+        }
 
-    exportReport() {
-        alert('Export feature coming soon!');
-    },
-
-    // Utilities
-    openBrowserExternal() {
-        alert('TODO - Open browser at http://localhost:' + this.config.serverPort);
+        // Initialize new browser instance
+        window.sermonBrowser = new SermonBrowser('sermon-browser-container', {
+            apiUrl: `http://localhost:${this.config.serverPort}`
+        });
     }
 };
 
