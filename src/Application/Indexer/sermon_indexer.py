@@ -19,6 +19,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 import anthropic
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from output_handler import OutputHandler
 
 # Bible Books mapping to Testament (in biblical order)
 OLD_TESTAMENT_BOOKS = [
@@ -58,15 +60,19 @@ class EnhancedSermonIndexer:
         self.settings = settings
         self.client = anthropic.Anthropic()
         self.conn = None
+        self.output_handler = OutputHandler(is_running_as_app=settings.is_running_as_app)
 
         self._init_database()
+        self._init_database_schema()
         
     def _init_database(self):
-        """Initialize database connection and schema."""
+        """Initialize database connection."""
         self.conn = sqlite3.connect(Path(self.settings.db_path))
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.row_factory = sqlite3.Row
         
+    def _init_database_schema(self):
+        """Initialize database schema."""
         cursor = self.conn.cursor()
         
         # Create series table
@@ -197,25 +203,6 @@ class EnhancedSermonIndexer:
         # Populate bible_books table if empty
         self._populate_bible_books()
     
-    def SendOutput(self, message: str, output_type: str = "log", level: str = "trace"):
-        """
-        Send output message, formatted appropriately based on whether running as app.
-        
-        When running as Electron app: sends JSON formatted message with "log" type "info"
-        Otherwise: sends plain text output
-        Always flushes stdout immediately.
-        """
-        if self.settings.is_running_as_app:
-            import json
-            output = json.dumps({
-                "type": output_type,
-                "level": level,
-                "payload": message
-            })
-            print(output)
-            sys.stdout.flush()
-        else:
-            print(message)
     
     def _populate_bible_books(self):
         """Populate bible_books table with master data if empty."""
@@ -249,28 +236,37 @@ class EnhancedSermonIndexer:
         
         self.conn.commit()
     
-    def _find_series_folders(self) -> List[Tuple[Path, str]]:
+    def _find_sermon_folders(self) -> List[Tuple[Path, str]]:
         """
-        Find all folders containing .library files (sermon series).
+        Find all folders containing .library files (or the main documents directory)
         
         Returns:
             List of tuples: (folder_path, series_name)
         """
-        series_folders = []
+        sermon_folders = []
 
-        self.SendOutput(f"Searching {Path(self.settings.documents_dir)} directory for sermons...")
+        self.SendOutput(f"Searching {Path(self.settings.documents_dir)} directory for sermon files...")
         
-        for root, dirs, files in os.walk(Path(self.settings.documents_dir)):
-            # Check if this folder has a .library file
+        # Always include the main documents directory
+        main_path = Path(self.settings.documents_dir)
+        sermon_folders.append((main_path, main_path.name))
+        
+        for root, dirs, files in os.walk(main_path):
+            folder_path = Path(root)
+            
+            # Skip the main directory, it's already added
+            if folder_path == main_path:
+                continue
+            
+            # Check if this subfolder has a .library file
             scan_files = [f for f in files if f.endswith('.library')]
             
             if scan_files:
-                folder_path = Path(root)
                 # Use folder name as series name
                 series_name = folder_path.name
-                series_folders.append((folder_path, series_name))
+                sermon_folders.append((folder_path, series_name))
         
-        return series_folders
+        return sermon_folders
     
     def _get_or_create_series(self, folder_path: Path, series_name: str) -> int:
         """Get series ID or create if doesn't exist."""
@@ -449,7 +445,7 @@ Return ONLY the JSON object, no other text."""
 
         try:
             message = self.client.messages.create(
-                model="claude-sonnet-4-20250514",
+                model="claude-haiku-4-5",
                 max_tokens=2000,
                 messages=[{"role": "user", "content": prompt}]
             )
@@ -594,69 +590,100 @@ Return ONLY the JSON object, no other text."""
         
         return cursor.lastrowid
     
+    def _backup_database(self):
+        """Create a backup copy of the database with a standard name."""
+        try:
+            import shutil
+            
+            db_path = Path(self.settings.db_path)
+            backup_path = db_path.parent / f"{db_path.stem}.backup{db_path.suffix}"
+            
+            if db_path.exists():
+                shutil.copy2(db_path, backup_path)
+                self.SendOutput(f"Database backed up to {backup_path.name}")
+            else:
+                self.SendOutput(f"Database file does not exist yet, skipping backup", level="trace")
+        except Exception as e:
+            self.SendOutput(f"Warning: Could not create database backup: {e}", level="warning")
+    
+    def SendOutput(self, message: str, output_type: str = "log", level: str = "info"):
+        """Wrapper to send output using instance output handler."""
+        self.output_handler.send(message, output_type, level)
+    
     def index_documents(self):
         """Index all documents, respecting series structure."""
-        # Find all series folders
-        series_folders = self._find_series_folders()
+        # Create backup of database
+        self._backup_database()
         
-        self.SendOutput(f"Found {len(series_folders)} sermon folders to process")
+        # Find all series folders
+        sermon_folders = self._find_sermon_folders()
+        
+        self.SendOutput(f"Found {len(sermon_folders)} folders to process")
         
         total_processed = 0
         total_skipped = 0
         
         cursor = self.conn.cursor()
         
-        for series_folder, series_name in series_folders:
-            self.SendOutput(f"")
-            self.SendOutput(f"{'='*15} Series: {series_name} {'='*15}")
+        for sFolder, sName in sermon_folders:
+            # self.SendOutput(f"")
+            self.SendOutput(f"{'='*15} Folder: {sName} {'='*15}")
 
-            # Get or create series
-            series_id = self._get_or_create_series(series_folder, series_name)
+            # Skip series classification if this is the main documents directory
+            processAsSeries = False
+            series_id = None
+
+            if sFolder != Path(self.settings.documents_dir):
+                # Get or create series
+                processAsSeries = True
+                series_id = self._get_or_create_series(sFolder, sName)
             
             # Find all .docx files in this series folder
-            docx_files = list(series_folder.glob("*.docx"))
+            docx_files = list(sFolder.glob("*.docx"))
             docx_files = [f for f in docx_files if not f.name.startswith("~$")]
             
-            self.SendOutput(f"Found {len(docx_files)} sermons in this series")
+            fileCount = len(docx_files)
+
+            self.SendOutput(f"Found {fileCount} files in this folder", level="trace")
             
-            for filepath in docx_files:
-                self.SendOutput(f"")
+            for i, filepath in enumerate(docx_files, 1):
+                # self.SendOutput(f"")
+                self.SendOutput(f"Processing {filepath.name} ({i} of {fileCount})...")
 
                 # Check if already indexed and unchanged
                 if not self.settings.force_reindex:
                     sermon_id = self._sermon_exists(filepath)
                     if sermon_id:
-                        self.SendOutput(f"Skipping {filepath.name} (unchanged)")
+                        self.SendOutput(f"Skipping file (unchanged)", level="trace")
                         total_skipped += 1
                         continue
-                
-                self.SendOutput(f"Processing {filepath.name}...")
                 
                 # Extract text
                 text = self._extract_text_from_docx(filepath)
                 if not text:
-                    self.SendOutput(f"Warning: No text extracted", level="error")
+                    self.SendOutput(f"Warning: No text extracted", level="warning")
                     continue
                 
                 # Extract preached metadata
                 preached_date, preached_location = self._extract_preached_metadata(filepath)
                 if preached_date:
-                    self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""))
+                    self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""), level="trace")
                 
                 # Determine series order
-                series_order = self._determine_series_order(filepath, series_folder)
-                if series_order:
-                    self.SendOutput(f"Series Order: {series_order}")
+                series_order = None
+                if processAsSeries:
+                    series_order = self._determine_series_order(filepath, sFolder)
                 
                 # Analyze with Claude
                 if self.settings.enable_claude_integration:  
-                    self.SendOutput(f"Analyzing with Claude...")
+                    self.SendOutput(f"Analyzing with Claude...", level="trace")
                     analysis = self._analyze_sermon_with_claude(text, filepath.name)
                 else:
-                    self.SendOutput(f"Analyzing with Claude is disabled")
+                    self.SendOutput(f"Analyzing with Claude is disabled", level="trace")
 
                     analysis = {
                         "summary": "",
+                        "category": None,
                         "themes": [],
                         "scriptures": []
                     }
@@ -717,8 +744,7 @@ Return ONLY the JSON object, no other text."""
                 
                 self.conn.commit()
                 
-                self.SendOutput(f"Found {len(analysis.get('themes', []))} themes, "
-                      f"{len(analysis.get('scriptures', []))} scriptures")
+                self.SendOutput(f"Found {len(analysis.get('themes', []))} themes, {len(analysis.get('scriptures', []))} scriptures", level="trace")
                 total_processed += 1
         
         # Update metadata
@@ -730,7 +756,7 @@ Return ONLY the JSON object, no other text."""
         self.conn.commit()
         
         # Print final statistics
-        self.SendOutput(f"")
+        # self.SendOutput(f"")
         self.SendOutput(f"{'='*15} INDEXING COMPLETE {'='*15}")
         self.SendOutput(f"Processed: {total_processed}  Skipped: {total_skipped}")
         

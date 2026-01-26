@@ -24,14 +24,10 @@ function createWindow() {
     icon: path.join(__dirname, '../../build/icon.png')
   });
 
-  const startUrl = isDev 
-    ? 'http://localhost:3000'
-    : `file://${path.join(__dirname, '../renderer/index.html')}`;
-
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
   if (isDev) {
-    mainWindow.webContents.openDevTools();
+    // mainWindow.webContents.openDevTools();
   }
 
   mainWindow.on('closed', () => {
@@ -58,32 +54,10 @@ app.on('window-all-closed', () => {
 function createMenu() {
   const template = [
     {
-      label: 'File',
-      submenu: [
-        { label: 'Exit', accelerator: 'CmdOrCtrl+Q', click: () => app.quit() }
-      ]
-    },
-    {
-      label: 'Edit',
-      submenu: [
-        { label: 'Undo', accelerator: 'CmdOrCtrl+Z', role: 'undo' },
-        { label: 'Redo', accelerator: 'CmdOrCtrl+Y', role: 'redo' },
-        { type: 'separator' },
-        { label: 'Cut', accelerator: 'CmdOrCtrl+X', role: 'cut' },
-        { label: 'Copy', accelerator: 'CmdOrCtrl+C', role: 'copy' },
-        { label: 'Paste', accelerator: 'CmdOrCtrl+V', role: 'paste' }
-      ]
-    },
-    {
       label: 'Tools',
       submenu: [
-        { label: 'Settings', accelerator: 'CmdOrCtrl+,', click: () => mainWindow.webContents.send('navigate', 'setup') }
-      ]
-    },
-    {
-      label: 'Help',
-      submenu: [
-        { label: 'About', click: () => showAboutDialog() }
+        { label: 'Reload', accelerator: 'CmdOrCtrl+R', role: 'reload' },
+        { label: 'Toggle Dev Tools', accelerator: 'CmdOrCtrl+Shift+I', role: 'toggleDevTools' }
       ]
     }
   ];
@@ -230,13 +204,13 @@ ipcMain.handle('stop-indexer', async (event) => {
 });
 
 // Start API server
-ipcMain.handle('start-server', async (event, port) => {
+ipcMain.handle('start-server', async (event, options) => {
   const { spawn } = require('child_process');
   
   try {
     const pythonScript = path.join(__dirname, '../../../..', 'Web/sermon_api_server.py');
     
-    pythonProcesses.server = spawn('python', [pythonScript, '--port', port.toString()]);
+    pythonProcesses.server = spawn('python', [pythonScript, JSON.stringify(options)]);
 
     pythonProcesses.server.stdout.on('data', (data) => {
       mainWindow.webContents.send('server-output', data.toString());

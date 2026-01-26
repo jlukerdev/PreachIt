@@ -9,8 +9,12 @@ Enables the web app to work with SQLite databases through HTTP requests.
 from flask import Flask, jsonify, request, send_file
 from flask_cors import CORS
 import sqlite3
+import sys
+import json
 from pathlib import Path
 from typing import Dict, List, Optional
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from output_handler import OutputHandler
 
 
 app = Flask(__name__)
@@ -283,8 +287,6 @@ def fulltext_search(query):
 @app.route('/api/themes', methods=['GET'])
 def get_all_themes():
     """Get all themes with counts."""
-    limit = request.args.get('limit', 100, type=int)
-    
     conn = get_db()
     cursor = conn.cursor()
     
@@ -294,8 +296,7 @@ def get_all_themes():
         JOIN sermon_themes st ON t.id = st.theme_id
         GROUP BY t.theme_name
         ORDER BY count DESC, t.theme_name
-        LIMIT ?
-    """, (limit,))
+    """)
     
     themes = [{"theme": row['theme_name'], "count": row['count']} for row in cursor.fetchall()]
     
@@ -488,26 +489,6 @@ def get_series_sermons(series_id):
     return jsonify(sermons)
 
 
-@app.route('/api/export/json', methods=['GET'])
-def export_to_json():
-    """Export entire database as JSON (for compatibility with web app)."""
-    from sqlite_to_json_exporter import SQLiteToJSONExporter
-    import tempfile
-    
-    # Export to temporary file
-    exporter = SQLiteToJSONExporter(DB_PATH)
-    temp_file = tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False)
-    temp_path = temp_file.name
-    temp_file.close()
-    
-    try:
-        exporter.export_to_json(temp_path)
-        exporter.close()
-        return send_file(temp_path, as_attachment=True, download_name='sermon_index.json')
-    finally:
-        # Cleanup handled by send_file
-        pass
-
 
 @app.route('/api/health', methods=['GET'])
 def health_check():
@@ -516,48 +497,75 @@ def health_check():
 
 
 def main():
-    """Run the API server."""
+    """Run the API server - supports both command-line and JSON arguments."""
     import argparse
     
-    parser = argparse.ArgumentParser(description="Sermon Index API Server")
-    parser.add_argument("--database", "-d", default="sermon_index.db",
-                       help="SQLite database file (default: sermon_index.db)")
-    parser.add_argument("--host", default="127.0.0.1",
-                       help="Host to bind to (default: 127.0.0.1)")
-    parser.add_argument("--port", "-p", type=int, default=5000,
-                       help="Port to listen on (default: 5000)")
-    parser.add_argument("--debug", action="store_true",
-                       help="Run in debug mode")
+    isRunningAsApp = False
+
+    # Check if first argument is JSON (from Electron) or standard CLI args
+    options = None
+    if len(sys.argv) > 1:
+        try:
+            # Try to parse as JSON
+            options = json.loads(sys.argv[1])
+        except (json.JSONDecodeError, ValueError):
+            # Not JSON, use standard argparse
+            pass
     
-    args = parser.parse_args()
+    if options is not None:
+        # Called from Electron with JSON options
+        database = options.get('databaseLocation', 'sermon_index.db')
+        host = options.get('host', '127.0.0.1')
+        port = options.get('port', 5000)
+        debug = options.get('debug', False)
+
+        isRunningAsApp = True
+    else:
+        # Standard CLI usage
+        parser = argparse.ArgumentParser(description="Sermon Index API Server")
+        parser.add_argument("--database", "-d", default="sermon_index.db",
+                           help="SQLite database file (default: sermon_index.db)")
+        parser.add_argument("--host", default="127.0.0.1",
+                           help="Host to bind to (default: 127.0.0.1)")
+        parser.add_argument("--port", "-p", type=int, default=5000,
+                           help="Port to listen on (default: 5000)")
+        parser.add_argument("--debug", action="store_true",
+                           help="Run in debug mode")
+        
+        args = parser.parse_args()
+        
+        database = args.database
+        host = args.host
+        port = args.port
+        debug = args.debug
     
+    output_handler = OutputHandler(is_running_as_app=isRunningAsApp)
+
     global DB_PATH
-    DB_PATH = args.database
+    DB_PATH = database
     
     if not Path(DB_PATH).exists():
-        print(f"Error: Database not found: {DB_PATH}")
-        print("Please create a database first using sermon_indexer_sqlite.py")
+        output_handler.send(f"Error: Database not found: {DB_PATH}", level="error")
+        output_handler.send("Please create a database first using sermon_indexer.py", level="info")
         return
     
-    print(f"\n{'='*60}")
-    print("Sermon Index API Server")
-    print(f"{'='*60}")
-    print(f"Database: {DB_PATH}")
-    print(f"Server: http://{args.host}:{args.port}")
-    print(f"\nAPI Endpoints:")
-    print(f"  GET  /api/statistics")
-    print(f"  GET  /api/search/theme/<theme>")
-    print(f"  GET  /api/search/scripture/<reference>")
-    print(f"  GET  /api/search/book/<book>")
-    print(f"  GET  /api/search/fulltext/<query>")
-    print(f"  GET  /api/themes")
-    print(f"  GET  /api/categories")
-    print(f"  GET  /api/categories/<category>")
-    print(f"  GET  /api/scriptures")
-    print(f"  GET  /api/export/json")
-    print(f"{'='*60}\n")
+    output_handler.send(f"{'='*15}")
+    output_handler.send("Sermon Index API Server")
+    output_handler.send(f"Database: {DB_PATH}")
+    output_handler.send(f"Server: http://{host}:{port}")
+    output_handler.send(f"API Endpoints:", level="trace")
+    output_handler.send(f"GET  /api/statistics", level="trace")
+    output_handler.send(f"GET  /api/search/theme/<theme>", level="trace")
+    output_handler.send(f"GET  /api/search/scripture/<reference>", level="trace")
+    output_handler.send(f"GET  /api/search/book/<book>", level="trace")
+    output_handler.send(f"GET  /api/search/fulltext/<query>", level="trace")
+    output_handler.send(f"GET  /api/themes", level="trace")
+    output_handler.send(f"GET  /api/categories", level="trace")
+    output_handler.send(f"GET  /api/categories/<category>", level="trace")
+    output_handler.send(f"GET  /api/scriptures", level="trace")
+    output_handler.send(f"{'='*15}")
     
-    app.run(host=args.host, port=args.port, debug=args.debug)
+    app.run(host=host, port=port, debug=debug)
 
 
 if __name__ == "__main__":

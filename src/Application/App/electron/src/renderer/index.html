@@ -320,7 +320,7 @@
             border-radius: 8px;
             font-family: 'SF Mono', 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
             font-size: 13px;
-            line-height: 1.6;
+            line-height: 1.4;
             height: 300px;
             overflow-y: auto;
             margin-bottom: 20px;
@@ -333,7 +333,11 @@
         }
 
         .console-output .log-info {
-            color: #b0b0b0;
+            color: #64c6ff;
+        }
+
+        .console-output .log-trace {
+            color: #b7b7b7;
         }
 
         .console-output .log-error {
@@ -569,12 +573,12 @@
                     <div class="card" id="library-folders-card" style="display: none;">
                         <div class="card-header">Sermon Series</div>
                         <p style="font-size: 12px; color: #666; margin-bottom: 16px;">
-                            Select which sermon series folders to include in the index.
+                            Select which subfolders to include in the index.
                         </p>
                         <div id="library-folder-list" style="max-height: 400px; overflow-y: auto; margin-bottom: 16px; padding: 12px; background-color: #fafafa; border-radius: 6px; border: 1px solid #eee;">
                         </div>
                         <button class="button button-primary" onclick="app.saveLibraryFolders()" style="width: 100%;">
-                            ✓ Save Folder Selections
+                            ✓ Add to Library
                         </button>
                     </div>
 

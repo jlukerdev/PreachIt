@@ -85,27 +85,26 @@ const app = {
 
         // Indexer output
         window.electronAPI.onIndexerOutput((data) => {
-            // this.addConsoleLog(data, 'log');
-            this.parseIndexerOutput(data);
+            this.logIndexServerOutput(data);
         });
 
         window.electronAPI.onIndexerError((data) => {
-            this.addConsoleLog(data, 'log-error');
+            this.logIndexServerOutput(data);
         });
 
         window.electronAPI.onIndexerComplete((data) => {
             this.state.indexing = false;
             this.updateIndexStatus('complete');
-            this.addConsoleLog(`Indexing complete (exit code: ${data.code})`, 'log-success');
+            this.logIndexServerOutput(`Indexing complete (exit code: ${data.code})`);
         });
 
         // Server output
         window.electronAPI.onServerOutput((data) => {
-            this.addServerLog(data);
+            this.logApiServerOutput(data);
         });
 
         window.electronAPI.onServerError((data) => {
-            this.addServerLog(data, 'error');
+            this.logApiServerOutput(data);
         });
 
         window.electronAPI.onServerStopped(() => {
@@ -384,38 +383,6 @@ const app = {
         }
     },
 
-    parseIndexerOutput(data) {
-        // Extract individual JSON objects by tracking brace count
-        const jsonObjects = [];
-        let current = '';
-        let braceCount = 0;
-
-        for (const char of data) {
-            current += char;
-            if (char === '{') braceCount++;
-            if (char === '}') braceCount--;
-            
-            // When brace count reaches 0, we have a complete JSON object
-            if (braceCount === 0) {
-                jsonObjects.push(current.trim());
-                current = '';
-            }
-        }
-
-        // Parse each JSON object
-        for (const jsonStr of jsonObjects) {
-            try {
-                const logEntry = JSON.parse(jsonStr);
-                this.addConsoleLog(logEntry.payload, `${logEntry.level || 'info'}`);
-            } catch (error) {
-                // If JSON parsing fails, treat as plain text
-                if (jsonStr.trim()) {
-                    this.addConsoleLog(jsonStr, 'log-info');
-                }
-            }
-        }
-    },
-
     showIndexProgress() {
         document.getElementById('progress-card').style.display = 'block';
         document.getElementById('console-card').style.display = 'block';
@@ -446,27 +413,19 @@ const app = {
         }
     },
 
-    addConsoleLog(message, type = 'log') {
-        const consoleEl = document.getElementById('console');
-        const logEl = document.createElement('div');
-        
-        if (message) {
-            logEl.className = 'log ' + (type ? 'log-' + type : '');
-            logEl.innerHTML = message;
-        } else {
-            logEl.className = 'log log-empty';
-            logEl.innerHTML = '&nbsp;';
-        }
-        
-        consoleEl.appendChild(logEl);
-        consoleEl.scrollTop = consoleEl.scrollHeight;
-    },
-
     // Server Management
     async startServer() {
+        document.getElementById('server-console').innerHTML = '';
+
         try {
             if (window.electronAPI) {
-                await window.electronAPI.startServer(this.config.serverPort);
+                await window.electronAPI.startServer({
+                    databaseLocation: this.config.databaseLocation,
+                    host: '127.0.0.1',
+                    port: this.config.serverPort,
+                    debug: this.config.debugLogging
+                });
+
                 this.state.serverRunning = true;
                 this.updateServerStatusUI();
             }
@@ -531,10 +490,10 @@ const app = {
 
                 if (result.success) {
                     resultEl.className = 'log-success';
-                    resultEl.textContent = '✓ Connection successful';
+                    resultEl.textContent = 'Connection successful';
                 } else {
                     resultEl.className = 'log-error';
-                    resultEl.textContent = '✗ Connection failed: ' + result.error;
+                    resultEl.textContent = 'Connection failed: ' + result.error;
                 }
             }
         } catch (error) {
@@ -542,11 +501,67 @@ const app = {
         }
     },
 
-    addServerLog(message, type = 'log') {
-        const consoleEl = document.getElementById('server-console');
+    logIndexServerOutput(data) {
+        this.parseServiceOutput(data, 'console');
+    },
+
+    logApiServerOutput(data) {
+        this.parseServiceOutput(data, 'server-console');
+    },
+
+    parseServiceOutput(data, consoleElementId) {
+        // Check if data appears to be JSON (starts with {)
+        if (!data.trim().startsWith('{')) {
+            // Not JSON, treat as plain text
+            if (data.trim()) {
+                this.addConsoleLog(consoleElementId, data, 'log-info');
+            }
+            return;
+        }
+
+        // Extract individual JSON objects by tracking brace count
+        const jsonObjects = [];
+        let current = '';
+        let braceCount = 0;
+
+        for (const char of data) {
+            current += char;
+            if (char === '{') braceCount++;
+            if (char === '}') braceCount--;
+            
+            // When brace count reaches 0, we have a complete JSON object
+            if (braceCount === 0 && current.trim()) {
+                jsonObjects.push(current.trim());
+                current = '';
+            }
+        }
+
+        // Parse each JSON object
+        for (const jsonStr of jsonObjects) {
+            try {
+                const logEntry = JSON.parse(jsonStr);
+                this.addConsoleLog(consoleElementId, logEntry.payload, `${logEntry.level || 'info'}`);
+            } catch (error) {
+                // If JSON parsing fails, treat as plain text
+                if (jsonStr.trim()) {
+                    this.addConsoleLog(consoleElementId, jsonStr, 'log-info');
+                }
+            }
+        }
+    },
+
+    addConsoleLog(consoleElementId, message, type = 'log') {
+        const consoleEl = document.getElementById(consoleElementId);
         const logEl = document.createElement('div');
-        logEl.className = 'log ' + (type ? 'log-' + type : '');
-        logEl.textContent = message;
+        
+        if (message) {
+            logEl.className = 'log ' + (type ? 'log-' + type : '');
+            logEl.innerHTML = message;
+        } else {
+            logEl.className = 'log log-empty';
+            logEl.innerHTML = '&nbsp;';
+        }
+        
         consoleEl.appendChild(logEl);
         consoleEl.scrollTop = consoleEl.scrollHeight;
     },
