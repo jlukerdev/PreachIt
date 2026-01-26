@@ -41,11 +41,14 @@ def get_statistics():
     cursor.execute("SELECT COUNT(*) FROM sermons")
     total_sermons = cursor.fetchone()[0]
     
-    cursor.execute("SELECT COUNT(*) FROM series")
+    cursor.execute("SELECT COUNT(DISTINCT s.id) FROM series s INNER JOIN sermons ser ON s.id = ser.series_id")
     total_series = cursor.fetchone()[0]
     
     cursor.execute("SELECT COUNT(*) FROM themes")
     total_themes = cursor.fetchone()[0]
+    
+    cursor.execute("SELECT COUNT(*) FROM categories")
+    total_categories = cursor.fetchone()[0]
     
     cursor.execute("SELECT COUNT(*) FROM scriptures")
     total_scriptures = cursor.fetchone()[0]
@@ -62,9 +65,20 @@ def get_statistics():
         JOIN sermon_themes st ON t.id = st.theme_id
         GROUP BY t.theme_name
         ORDER BY count DESC, t.theme_name
-        LIMIT 10
+        LIMIT 5
     """)
     top_themes = [{"theme": row['theme_name'], "count": row['count']} for row in cursor.fetchall()]
+    
+    # Get top categories
+    cursor.execute("""
+        SELECT c.category_name, COUNT(*) as count
+        FROM categories c
+        JOIN sermon_categories sc ON c.id = sc.category_id
+        GROUP BY c.category_name
+        ORDER BY count DESC, c.category_name
+        LIMIT 5
+    """)
+    top_categories = [{"category": row['category_name'], "count": row['count']} for row in cursor.fetchall()]
     
     # Get most cited scriptures
     cursor.execute("""
@@ -73,7 +87,7 @@ def get_statistics():
         JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
         GROUP BY sc.reference
         ORDER BY count DESC, sc.reference
-        LIMIT 10
+        LIMIT 5
     """)
     top_scriptures = [{"scripture": row['reference'], "count": row['count']} for row in cursor.fetchall()]
     
@@ -83,9 +97,11 @@ def get_statistics():
         "total_documents": total_sermons,
         "total_series": total_series,
         "total_themes": total_themes,
+        "total_categories": total_categories,
         "total_scriptures": total_scriptures,
         "last_updated": last_updated,
         "top_themes": top_themes,
+        "top_categories": top_categories,
         "most_cited_scriptures": top_scriptures
     })
 
@@ -442,7 +458,7 @@ def get_all_series():
         SELECT s.id, s.name, s.folder_path, s.description, s.created_at,
                COUNT(ser.id) as sermon_count
         FROM series s
-        LEFT JOIN sermons ser ON s.id = ser.series_id
+        INNER JOIN sermons ser ON s.id = ser.series_id
         GROUP BY s.id
         ORDER BY s.name
     """)

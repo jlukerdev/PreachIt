@@ -43,6 +43,10 @@ class SermonBrowser {
                                 <span class="sermon-browser-nav-icon">🔍</span>
                                 Search
                             </button>
+                            <button class="sermon-browser-nav-item" data-view="categories">
+                                <span class="sermon-browser-nav-icon">📂</span>
+                                Categories
+                            </button>
                             <button class="sermon-browser-nav-item" data-view="themes">
                                 <span class="sermon-browser-nav-icon">💡</span>
                                 Themes
@@ -78,6 +82,7 @@ class SermonBrowser {
                             <div class="sermon-browser-search-container">
                                 <select id="searchType" class="sermon-browser-search-input" style="flex: 0 0 150px;">
                                     <option value="theme">By Theme</option>
+                                    <option value="category">By Category</option>
                                     <option value="scripture">By Scripture</option>
                                     <option value="book">By Book</option>
                                     <option value="fulltext">Full Text</option>
@@ -96,6 +101,17 @@ class SermonBrowser {
                             </div>
                             <div class="sermon-browser-card">
                                 <div id="themesList"></div>
+                            </div>
+                        </div>
+
+                        <!-- Categories View -->
+                        <div class="sermon-browser-view" id="categories">
+                            <div class="sermon-browser-view-header">
+                                <h3 class="sermon-browser-view-title">Categories</h3>
+                                <p class="sermon-browser-view-subtitle">All categories in your sermon library</p>
+                            </div>
+                            <div class="sermon-browser-card">
+                                <div id="categoriesList"></div>
                             </div>
                         </div>
 
@@ -153,6 +169,8 @@ class SermonBrowser {
         // Load view-specific data
         if (viewName === 'themes') {
             this.loadThemes();
+        } else if (viewName === 'categories') {
+            this.loadCategories();
         } else if (viewName === 'scriptures') {
             this.loadScriptures();
         } else if (viewName === 'search') {
@@ -202,6 +220,10 @@ class SermonBrowser {
                         <div class="stat-label">Series</div>
                     </div>
                     <div class="stat-card">
+                        <div class="stat-number">${stats.total_categories || 0}</div>
+                        <div class="stat-label">Categories</div>
+                    </div>
+                    <div class="stat-card">
                         <div class="stat-number">${stats.total_themes || 0}</div>
                         <div class="stat-label">Themes</div>
                     </div>
@@ -210,6 +232,18 @@ class SermonBrowser {
                         <div class="stat-label">Scriptures</div>
                     </div>
                 </div>
+
+                ${stats.top_categories && stats.top_categories.length > 0 ? `
+                    <div class="sermon-browser-card">
+                        <div class="sermon-browser-card-header">Top Categories</div>
+                        ${stats.top_categories.map(c => `
+                            <div class="theme-item">
+                                <span class="item-name">${c.category}</span>
+                                <span class="item-count">${c.count}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                ` : ''}
 
                 ${stats.top_themes && stats.top_themes.length > 0 ? `
                     <div class="sermon-browser-card">
@@ -261,6 +295,9 @@ class SermonBrowser {
                 case 'theme':
                     url = `${this.apiUrl}/api/search/theme/${encodeURIComponent(searchQuery)}`;
                     break;
+                case 'category':
+                    url = `${this.apiUrl}/api/categories/${encodeURIComponent(searchQuery)}`;
+                    break;
                 case 'scripture':
                     url = `${this.apiUrl}/api/search/scripture/${encodeURIComponent(searchQuery)}`;
                     break;
@@ -275,7 +312,14 @@ class SermonBrowser {
             const response = await fetch(url);
             const results = await response.json();
 
-            this.displaySearchResults(results);
+            // Handle category response format (which returns an object, not an array)
+            if (searchType === 'category' && results.sermons) {
+                this.displaySearchResults(results.sermons);
+            } else if (Array.isArray(results)) {
+                this.displaySearchResults(results);
+            } else {
+                this.displaySearchResults([]);
+            }
         } catch (error) {
             const resultsContainer = this.container.querySelector('#searchResults');
             resultsContainer.innerHTML = `
@@ -362,6 +406,31 @@ class SermonBrowser {
         } catch (error) {
             const themesList = this.container.querySelector('#themesList');
             themesList.innerHTML = `<p style="color: #c85a3f;">Error loading themes: ${error.message}</p>`;
+        }
+    }
+
+    async loadCategories() {
+        try {
+            const response = await fetch(`${this.apiUrl}/api/categories`);
+            const categories = await response.json();
+
+            const categoriesList = this.container.querySelector('#categoriesList');
+            if (categories.length === 0) {
+                categoriesList.innerHTML = '<p style="color: #999;">No categories available</p>';
+                return;
+            }
+
+            categoriesList.innerHTML = categories.map(c => `
+                <div class="theme-item">
+                    <span class="item-name" onclick="window.sermonBrowser.container.querySelector('#searchType').value='category'; window.sermonBrowser.container.querySelector('#searchQuery').value='${c.category}'; window.sermonBrowser.performSearch(); window.sermonBrowser.switchView('search');" style="cursor: pointer; color: #d4a574;">
+                        ${c.category}
+                    </span>
+                    <span class="item-count">${c.count}</span>
+                </div>
+            `).join('');
+        } catch (error) {
+            const categoriesList = this.container.querySelector('#categoriesList');
+            categoriesList.innerHTML = `<p style="color: #c85a3f;">Error loading categories: ${error.message}</p>`;
         }
     }
 
