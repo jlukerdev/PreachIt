@@ -248,6 +248,15 @@ ipcMain.handle('db-statistics', async (event) => {
   }
 });
 
+// Search by category
+ipcMain.handle('db-search-category', async (event, category) => {
+  try {
+    return { success: true, data: databaseService.searchByCategory(category) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 // Search by theme
 ipcMain.handle('db-search-theme', async (event, theme) => {
   try {
@@ -302,15 +311,6 @@ ipcMain.handle('db-categories', async (event) => {
   }
 });
 
-// Get category details
-ipcMain.handle('db-category-details', async (event, category) => {
-  try {
-    return { success: true, data: databaseService.getCategoryDetails(category) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
 // Get all scriptures
 ipcMain.handle('db-scriptures', async (event) => {
   try {
@@ -333,6 +333,15 @@ ipcMain.handle('db-series', async (event) => {
 ipcMain.handle('db-series-sermons', async (event, seriesId) => {
   try {
     return { success: true, data: databaseService.getSeriesSermons(seriesId) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Get all sermons grouped by series
+ipcMain.handle('db-sermons-grouped', async (event, mode) => {
+  try {
+    return { success: true, data: databaseService.getAllSermonsGrouped(mode) };
   } catch (error) {
     return { success: false, error: error.message };
   }

@@ -37,15 +37,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     isConnected: () => ipcRenderer.invoke('db-is-connected'),
     health: () => ipcRenderer.invoke('db-health'),
     statistics: () => ipcRenderer.invoke('db-statistics'),
+    searchCategory: (category) => ipcRenderer.invoke('db-search-category', category),
     searchTheme: (theme) => ipcRenderer.invoke('db-search-theme', theme),
     searchScripture: (reference) => ipcRenderer.invoke('db-search-scripture', reference),
     searchBook: (book) => ipcRenderer.invoke('db-search-book', book),
     searchFulltext: (query) => ipcRenderer.invoke('db-search-fulltext', query),
     themes: () => ipcRenderer.invoke('db-themes'),
     categories: () => ipcRenderer.invoke('db-categories'),
-    categoryDetails: (category) => ipcRenderer.invoke('db-category-details', category),
     scriptures: () => ipcRenderer.invoke('db-scriptures'),
     series: () => ipcRenderer.invoke('db-series'),
-    seriesSermons: (seriesId) => ipcRenderer.invoke('db-series-sermons', seriesId)
+    seriesSermons: (seriesId) => ipcRenderer.invoke('db-series-sermons', seriesId),
+    sermonsGrouped: (mode) => ipcRenderer.invoke('db-sermons-grouped', mode)
   }
 });
