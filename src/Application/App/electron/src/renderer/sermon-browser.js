@@ -12,6 +12,9 @@ class SermonBrowser {
         this.serverConnected = false;
         this.dbPath = config.dbPath || null;
         
+        // Constant for general/uncategorized series group name
+        this.GENERAL_GROUP_NAME = 'General';
+        
         // Pagination state for 'all' sermons mode
         this.sermonsLoading = false;
         this.sermonsHasMore = true;
@@ -544,13 +547,13 @@ class SermonBrowser {
             if (toggleButton) toggleButton.textContent = 'View All Sermons';
         }
         
+        // Reset pagination state
+        this.sermonsLoading = false;
+        this.sermonsHasMore = false;
+        this.sermonsOffset = 0;
+
         try {
             if (mode === 'all') {
-                // Reset pagination state
-                this.sermonsLoading = false;
-                this.sermonsHasMore = true;
-                this.sermonsOffset = 0;
-                
                 sermonsContainer.innerHTML = '<div class="message message-info"><span class="message-icon">⏳</span><span>Loading sermons...</span></div>';
                 
                 // Load first page
@@ -588,26 +591,86 @@ class SermonBrowser {
                 if (seriesList.length === 0) {
                     sermonsContainer.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">No sermon series found</div></div>';
                 } else {
-                    let html = '';
+                    // Group series by top-level name (text before colon)
+                    const seriesGroups = new Map();
+                    
                     seriesList.forEach(series => {
-                        const seriesId = `series-${series.id}`;
+                        if (series.name.includes(':')) {
+                            const [topLevel, ...rest] = series.name.split(':');
+                            const topLevelTrimmed = topLevel.trim();
+                            const subName = rest.join(':').trim();
+                            
+                            if (!seriesGroups.has(topLevelTrimmed)) {
+                                seriesGroups.set(topLevelTrimmed, []);
+                            }
+                            seriesGroups.get(topLevelTrimmed).push({ ...series, subName });
+                        } else {
+                            // Add standalone series to "General" group
+                            if (!seriesGroups.has(this.GENERAL_GROUP_NAME)) {
+                                seriesGroups.set(this.GENERAL_GROUP_NAME, []);
+                            }
+                            seriesGroups.get(this.GENERAL_GROUP_NAME).push({ ...series, subName: series.name });
+                        }
+                    });
+                    
+                    let html = '';
+                    
+                    // Render grouped series (General first, then alphabetically)
+                    const sortedGroups = Array.from(seriesGroups.entries()).sort((a, b) => {
+                        const [nameA] = a;
+                        const [nameB] = b;
+                        if (nameA === this.GENERAL_GROUP_NAME) return -1;
+                        if (nameB === this.GENERAL_GROUP_NAME) return 1;
+                        return nameA.localeCompare(nameB);
+                    });
+                    
+                    sortedGroups.forEach(([groupName, groupSeries]) => {
+                        const groupId = `group-${groupName.replace(/[^a-zA-Z0-9]/g, '-')}`;
+                        const totalSermons = groupSeries.reduce((sum, s) => sum + s.sermon_count, 0);
+                        
                         html += `
-                            <div class="sermon-browser-card" style="margin-bottom: 16px;">
-                                <div class="sermon-browser-card-header" 
-                                     onclick="window.sermonBrowser.toggleSeries('${seriesId}', ${series.id})" 
-                                     style="cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
-                                    <div>
-                                        <span id="${seriesId}-icon">▶</span> 
-                                        <strong>${series.name}</strong>
-                                        <span style="color: #999; margin-left: 10px;">${series.sermon_count} sermon${series.sermon_count !== 1 ? 's' : ''}</span>
+                            <div style="margin-bottom: 24px;">
+                                <div onclick="window.sermonBrowser.toggleGroup('${groupId}')" 
+                                     style="cursor: pointer; padding: 12px 0; border-bottom: 2px solid #e0e0e0;">
+                                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                                        <div>
+                                            <span id="${groupId}-icon" style="display: inline-block; transition: transform 0.3s ease; margin-right: 8px; font-size: 12px;">▶</span>
+                                            <strong style="font-size: 18px; color: #2a2a2a;">${groupName}</strong>
+                                        </div>
+                                        <span style="color: #999; font-size: 13px;">Click to view ${groupSeries.length} series</span>
                                     </div>
                                 </div>
-                                <div id="${seriesId}-content" class="series-content" style="display: none">
-                                    <div class="message message-info" style="margin: 12px;"><span class="message-icon">⏳</span><span>Loading sermons...</span></div>
+                                <div id="${groupId}-content" style="display: none; overflow: hidden;">
+                                    <div style="padding: 16px 0;">
+                        `;
+                        
+                        groupSeries.forEach(series => {
+                            const seriesId = `series-${series.id}`;
+                            html += `
+                                <div class="sermon-browser-card" style="margin-bottom: 12px;">
+                                    <div class="sermon-browser-card-header" 
+                                         onclick="window.sermonBrowser.toggleSeries('${seriesId}', ${series.id})" 
+                                         style="cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
+                                        <div>
+                                            <span id="${seriesId}-icon">▶</span> 
+                                            <strong>${series.subName}</strong>
+                                            <span style="color: #999; margin-left: 10px;">${series.sermon_count} sermon${series.sermon_count !== 1 ? 's' : ''}</span>
+                                        </div>
+                                    </div>
+                                    <div id="${seriesId}-content" class="series-content" style="display: none">
+                                        <div class="message message-info" style="margin: 12px;"><span class="message-icon">⏳</span><span>Loading sermons...</span></div>
+                                    </div>
+                                </div>
+                            `;
+                        });
+                        
+                        html += `
+                                    </div>
                                 </div>
                             </div>
                         `;
                     });
+                    
                     sermonsContainer.innerHTML = html;
                 }
             }
@@ -705,6 +768,19 @@ class SermonBrowser {
         this.loadSermons(newMode);
     }
 
+    toggleGroup(groupId) {
+        const content = this.container.querySelector(`#${groupId}-content`);
+        const icon = this.container.querySelector(`#${groupId}-icon`);
+        
+        if (content.style.display === 'none') {
+            content.style.display = 'block';
+            icon.style.transform = 'rotate(90deg)';
+        } else {
+            icon.style.transform = 'rotate(0deg)';
+            content.style.display = 'none';
+        }
+    }
+
     toggleSeries(seriesId, seriesDbId = null) {
         const content = this.container.querySelector(`#${seriesId}-content`);
         const icon = this.container.querySelector(`#${seriesId}-icon`);
@@ -768,6 +844,18 @@ class SermonBrowser {
             this.dbPath = newConfig.dbPath;
         }
         this.checkConnection();
+    }
+
+    destroy() {
+        // Remove scroll listener if it exists
+        const sermonsContainer = this.container?.querySelector('#sermonsContainer');
+        if (sermonsContainer && this.handleSermonsScroll) {
+            sermonsContainer.removeEventListener('scroll', this.handleSermonsScroll);
+        }
+        
+        // Clear all references
+        this.container = null;
+        this.loadedSeries.clear();
     }
 }
 

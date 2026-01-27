@@ -98,8 +98,13 @@ class EnhancedSermonIndexer:
         self.conn = None
         self.output_handler = OutputHandler(is_running_as_app=settings.is_running_as_app)
 
+        self._backup_database()
         self._init_database()
         self._init_database_schema()
+        
+        # Clear all data if force reindex is enabled
+        if settings.force_reindex:
+            self._clear_database()
         
     def _init_database(self):
         """Initialize database connection."""
@@ -272,6 +277,32 @@ class EnhancedSermonIndexer:
         
         self.conn.commit()
     
+    def _clear_database(self):
+        """Clear all sermon data from the database (keeps bible_books master data)."""
+        cursor = self.conn.cursor()
+        
+        self.SendOutput("Force reindex enabled: Clearing all existing data...")
+        
+        # Delete all data from tables (in correct order to respect foreign keys)
+        cursor.execute("DELETE FROM sermon_scriptures")
+        cursor.execute("DELETE FROM sermon_categories")
+        cursor.execute("DELETE FROM sermon_themes")
+        cursor.execute("DELETE FROM sermons")
+        cursor.execute("DELETE FROM series")
+        cursor.execute("DELETE FROM scriptures")
+        cursor.execute("DELETE FROM categories")
+        cursor.execute("DELETE FROM themes")
+        cursor.execute("DELETE FROM index_metadata")
+        
+        # Clear FTS table
+        cursor.execute("DELETE FROM sermons_fts")
+        
+        # Reset autoincrement counters
+        cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('series', 'sermons', 'themes', 'categories', 'scriptures')")
+        
+        self.conn.commit()
+        self.SendOutput("Database cleared successfully", level="trace")
+    
     def _find_sermon_folders(self) -> List[Tuple[Path, str]]:
         """
         Find all folders containing .library files (or the main documents directory)
@@ -298,8 +329,9 @@ class EnhancedSermonIndexer:
             scan_files = [f for f in files if f.endswith('.library')]
             
             if scan_files:
-                # Use folder name as series name
-                series_name = folder_path.name
+                # Build series name from relative path (parent folders + current folder)
+                relative_path = folder_path.relative_to(main_path)
+                series_name = ": ".join(relative_path.parts[-2:] if len(relative_path.parts) > 2 else relative_path.parts)
                 sermon_folders.append((folder_path, series_name))
         
         return sermon_folders
@@ -403,10 +435,10 @@ class EnhancedSermonIndexer:
                         # Take remaining text as location
                         preached_location = location_text.strip(' ,-:')
                     
-                    # Clean up location: remove special chars and whitespace, convert to upper case
+                    # Clean up location: remove special chars but preserve internal whitespace, convert to upper case
                     if preached_location:
-                        # Remove all non-alphanumeric characters and whitespace, then convert to upper case
-                        preached_location = re.sub(r'[^a-zA-Z0-9]', '', preached_location).upper()
+                        # Remove all non-alphanumeric characters except spaces, strip leading/trailing whitespace, then convert to upper case
+                        preached_location = re.sub(r'[^a-zA-Z0-9\s]', '', preached_location).strip().upper()
                     
                     break
             
@@ -638,7 +670,7 @@ Return ONLY the JSON object, no other text."""
             
             if db_path.exists():
                 shutil.copy2(db_path, backup_path)
-                self.SendOutput(f"Database backed up to {backup_path.name}")
+                self.SendOutput(f"Database backed up to {backup_path.name}", level="trace")
             else:
                 self.SendOutput(f"Database file does not exist yet, skipping backup", level="trace")
         except Exception as e:
@@ -650,9 +682,6 @@ Return ONLY the JSON object, no other text."""
     
     def index_documents(self):
         """Index all documents, respecting series structure."""
-        # Create backup of database
-        self._backup_database()
-        
         # Find all series folders
         sermon_folders = self._find_sermon_folders()
         

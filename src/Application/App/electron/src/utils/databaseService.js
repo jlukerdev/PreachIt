@@ -613,7 +613,7 @@ class DatabaseService {
                    s.preached_date, s.preached_location,
                    ser.name as series_name
             FROM sermons s
-            LEFT JOIN series ser ON s.series_id = ser.id
+            INNER JOIN series ser ON s.series_id = ser.id
             WHERE s.series_id = ?
             ORDER BY 
                 CASE WHEN s.series_order IS NOT NULL THEN 0 ELSE 1 END,

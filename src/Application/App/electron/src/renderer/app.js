@@ -96,6 +96,9 @@ const app = {
             this.state.indexing = false;
             this.updateIndexStatus('complete');
             this.logIndexServerOutput(`Indexing complete (exit code: ${data.code})`);
+            
+            // Reload sermon browser to reflect updated data
+            this.reloadSermonBrowser();
         });
     },
 
@@ -136,6 +139,9 @@ const app = {
 
             // Reinitialize sermon browser with new settings
             this.initSermonBrowser();
+            
+            // Reload sermon browser to reflect new database
+            this.reloadSermonBrowser();
 
             alert('Configuration saved successfully!');
         } catch (error) {
@@ -474,6 +480,24 @@ const app = {
         window.sermonBrowser = new SermonBrowser('sermon-browser-container', {
             dbPath: this.config.databaseLocation
         });
+    },
+
+    // Reload sermon browser data
+    async reloadSermonBrowser() {
+        // Clean up existing instance to prevent memory leaks
+        if (window.sermonBrowser && typeof window.sermonBrowser.destroy === 'function') {
+            window.sermonBrowser.destroy();
+        }
+        window.sermonBrowser = null;
+        
+        // Clear existing HTML
+        const container = document.getElementById('sermon-browser-container');
+        if (container) {
+            container.innerHTML = '';
+        }
+        
+        // Reinitialize with fresh UI and data
+        this.initSermonBrowser();
     }
 };
 
