@@ -16,10 +16,13 @@ class SermonBrowser {
         this.sermonsLoading = false;
         this.sermonsHasMore = true;
         this.sermonsOffset = 0;
-        this.sermonsLimit = 6;
+        this.sermonsLimit = 10;
         
         // Lazy loading state for series
         this.loadedSeries = new Set(); // Track which series have loaded their sermons
+        
+        // Current sermons view mode
+        this.currentSermonsMode = 'all'; // 'all' or 'series'
         
         this.init();
     }
@@ -97,9 +100,14 @@ class SermonBrowser {
 
                         <!-- Sermons View -->
                         <div class="sermon-browser-view" id="sermons">
-                            <h1 class="content-title">📖 Sermons</h1>
-                            <p class="content-subtitle">Browse all sermons</p>
-                            <div id="sermonsContainer" style="max-height: calc(100vh - 200px); overflow-y: auto;"></div>
+                            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px;">
+                                <div>
+                                    <h1 class="content-title" id="sermonsTitle">📖 Sermons</h1>
+                                    <p class="content-subtitle" id="sermonsSubtitle">Browse all sermons</p>
+                                </div>
+                                <button id="toggleSermonsMode" class="sermon-browser-button" style="margin-top: 8px;">View Series</button>
+                            </div>
+                            <div id="sermonsContainer" style="max-height: calc(100vh - 250px); overflow-y: auto;"></div>
                         </div>
 
                         <!-- Themes View -->
@@ -150,6 +158,14 @@ class SermonBrowser {
                 if (e.key === 'Enter') {
                     this.performSearch();
                 }
+            });
+        }
+        
+        // Toggle sermons mode button
+        const toggleButton = this.container.querySelector('#toggleSermonsMode');
+        if (toggleButton) {
+            toggleButton.addEventListener('click', () => {
+                this.toggleSermonsMode();
             });
         }
     }
@@ -369,7 +385,7 @@ class SermonBrowser {
             <div class="result-item" onclick="window.sermonBrowser.toggleSermonCard('${cardId}')" style="cursor: pointer;">
                 <div class="result-title">${sermon.filename}</div>
                 <div class="result-meta">
-                    ${sermon.series ? `<span class="meta-tag">📚 ${sermon.series} - Part ${sermon.series_order}</span>` : ''}
+                    ${sermon.series ? `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>` : ''}
                     ${sermon.preached_date ? `<span class="meta-tag">📅 ${new Date(sermon.preached_date).toLocaleDateString()} @ ${sermon.preached_location}</span>` : ''}
                     ${sermon.categories && sermon.categories.length > 0 ? sermon.categories.map(c => `<span class="meta-tag">📂 ${c}</span>`).join('') : ''}
                 </div>
@@ -510,7 +526,23 @@ class SermonBrowser {
     }
 
     async loadSermons(mode = 'all') {
+        this.currentSermonsMode = mode;
         const sermonsContainer = this.container.querySelector('#sermonsContainer');
+        
+        // Update header and button
+        const title = this.container.querySelector('#sermonsTitle');
+        const subtitle = this.container.querySelector('#sermonsSubtitle');
+        const toggleButton = this.container.querySelector('#toggleSermonsMode');
+        
+        if (mode === 'all') {
+            if (title) title.textContent = '📖 Sermons';
+            if (subtitle) subtitle.textContent = 'Browse all sermons';
+            if (toggleButton) toggleButton.textContent = 'View Series';
+        } else {
+            if (title) title.textContent = '📚 Sermon Series';
+            if (subtitle) subtitle.textContent = 'Browse sermons by series';
+            if (toggleButton) toggleButton.textContent = 'View All Sermons';
+        }
         
         try {
             if (mode === 'all') {
@@ -666,6 +698,11 @@ class SermonBrowser {
         } finally {
             this.sermonsLoading = false;
         }
+    }
+
+    toggleSermonsMode() {
+        const newMode = this.currentSermonsMode === 'all' ? 'series' : 'all';
+        this.loadSermons(newMode);
     }
 
     toggleSeries(seriesId, seriesDbId = null) {

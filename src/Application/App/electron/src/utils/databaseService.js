@@ -541,14 +541,14 @@ class DatabaseService {
      * @param {number} limit - Number of sermons to fetch
      * @param {number} offset - Starting position
      */
-    getSermonsPage(limit = 50, offset = 0) {
+    getSermonsPage(limit = 25, offset = 0) {
         const sermons = this.queryAll(`
             SELECT s.id, s.filename, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location,
                    ser.name as series_name
             FROM sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
-            ORDER BY s.preached_date DESC, s.filename
+            ORDER BY s.preached_date, s.filename
             LIMIT ? OFFSET ?
         `, [limit, offset]);
 

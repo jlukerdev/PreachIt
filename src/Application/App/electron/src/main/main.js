@@ -12,9 +12,20 @@ let databaseService = new DatabaseService();
 
 // Create main window
 function createWindow() {
-  mainWindow = new BrowserWindow({
+  // Load saved window bounds or use defaults
+  const config = configManager.load();
+  const windowBounds = config.windowBounds || {
     width: 1400,
     height: 900,
+    x: undefined,
+    y: undefined
+  };
+
+  mainWindow = new BrowserWindow({
+    width: windowBounds.width,
+    height: windowBounds.height,
+    x: windowBounds.x,
+    y: windowBounds.y,
     minWidth: 800,
     minHeight: 600,
     webPreferences: {
@@ -30,6 +41,21 @@ function createWindow() {
   if (isDev) {
     // mainWindow.webContents.openDevTools();
   }
+
+  // Save window bounds when resized or moved (debounced)
+  let saveBoundsTimeout;
+  const saveWindowBounds = () => {
+    clearTimeout(saveBoundsTimeout);
+    saveBoundsTimeout = setTimeout(() => {
+      const bounds = mainWindow.getBounds();
+      const currentConfig = configManager.load();
+      currentConfig.windowBounds = bounds;
+      configManager.save(currentConfig);
+    }, 500); // Save 500ms after last resize/move
+  };
+
+  mainWindow.on('resize', saveWindowBounds);
+  mainWindow.on('move', saveWindowBounds);
 
   mainWindow.on('closed', () => {
     mainWindow = null;
