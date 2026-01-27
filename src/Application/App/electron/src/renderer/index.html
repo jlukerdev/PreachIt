@@ -457,15 +457,15 @@
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link" data-screen="setup">
-                        <span class="nav-icon">⚙️</span>
-                        <span>Setup</span>
+                    <a class="nav-link" data-screen="index">
+                        <span class="nav-icon">📚</span>
+                        <span>Library</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link" data-screen="index">
-                        <span class="nav-icon">📚</span>
-                        <span>Index</span>
+                    <a class="nav-link" data-screen="setup">
+                        <span class="nav-icon">⚙️</span>
+                        <span>Setup</span>
                     </a>
                 </li>
                 <li class="nav-item">
@@ -542,6 +542,15 @@
                                 <input type="text" class="form-input" id="db-location" placeholder="C:\\ProgramData\\..." disabled>
                                 <button class="button button-secondary" onclick="selectDatabaseLocation()">📁</button>
                             </div>
+                        </div>
+                        <div class="form-group" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #eee;">
+                            <label style="display: flex; align-items: center; gap: 8px;">
+                                <input type="checkbox" id="use-integrated-db">
+                                Use integrated database (no Python server required)
+                            </label>
+                            <p style="font-size: 11px; color: #999; margin-top: 8px; margin-left: 24px;">
+                                When enabled, accesses database directly via Node.js instead of requiring the Python API server
+                            </p>
                         </div>
                     </div>
 

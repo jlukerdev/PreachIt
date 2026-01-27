@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, ipcMain, dialog } = require('electron');
 const path = require('path');
 const configManager = require('../utils/config');
+const DatabaseService = require('../utils/databaseService');
 const isDev = process.argv.includes('--dev');
 
 let mainWindow;
@@ -8,6 +9,7 @@ let pythonProcesses = {
   indexer: null,
   server: null
 };
+let databaseService = new DatabaseService();
 
 // Create main window
 function createWindow() {
@@ -255,6 +257,141 @@ ipcMain.handle('test-api', async (event, url) => {
     const axios = require('axios');
     const response = await axios.get(`${url}/api/health`);
     return { success: true, status: response.data };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// ===== Database Service IPC Handlers =====
+
+// Open database connection
+ipcMain.handle('db-open', async (event, dbPath) => {
+  try {
+    await databaseService.open(dbPath);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Close database connection
+ipcMain.handle('db-close', async (event) => {
+  try {
+    databaseService.close();
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Check database connection status
+ipcMain.handle('db-is-connected', async (event) => {
+  return databaseService.isConnected();
+});
+
+// Health check
+ipcMain.handle('db-health', async (event) => {
+  try {
+    return { success: true, data: databaseService.healthCheck() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Get statistics
+ipcMain.handle('db-statistics', async (event) => {
+  try {
+    return { success: true, data: databaseService.getStatistics() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Search by theme
+ipcMain.handle('db-search-theme', async (event, theme) => {
+  try {
+    return { success: true, data: databaseService.searchByTheme(theme) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Search by scripture
+ipcMain.handle('db-search-scripture', async (event, reference) => {
+  try {
+    return { success: true, data: databaseService.searchByScripture(reference) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Search by book
+ipcMain.handle('db-search-book', async (event, book) => {
+  try {
+    return { success: true, data: databaseService.searchByBook(book) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Full-text search
+ipcMain.handle('db-search-fulltext', async (event, query) => {
+  try {
+    return { success: true, data: databaseService.fulltextSearch(query) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Get all themes
+ipcMain.handle('db-themes', async (event) => {
+  try {
+    return { success: true, data: databaseService.getAllThemes() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Get all categories
+ipcMain.handle('db-categories', async (event) => {
+  try {
+    return { success: true, data: databaseService.getAllCategories() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Get category details
+ipcMain.handle('db-category-details', async (event, category) => {
+  try {
+    return { success: true, data: databaseService.getCategoryDetails(category) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Get all scriptures
+ipcMain.handle('db-scriptures', async (event) => {
+  try {
+    return { success: true, data: databaseService.getAllScriptures() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Get all series
+ipcMain.handle('db-series', async (event) => {
+  try {
+    return { success: true, data: databaseService.getAllSeries() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Get series sermons
+ipcMain.handle('db-series-sermons', async (event, seriesId) => {
+  try {
+    return { success: true, data: databaseService.getSeriesSermons(seriesId) };
   } catch (error) {
     return { success: false, error: error.message };
   }

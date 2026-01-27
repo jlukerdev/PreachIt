@@ -8,7 +8,8 @@ const app = {
         debugLogging: false,
         autoStartServer: true,
         enableClaudeIntegration: false,
-        libraryFolders: []
+        libraryFolders: [],
+        useIntegratedDatabase: true  // New: Use integrated Node.js database instead of Python API
     },
     state: {
         currentScreen: 'browse',
@@ -138,6 +139,7 @@ const app = {
         document.getElementById('auto-start-server').checked = this.config.autoStartServer;
         document.getElementById('debug-logging').checked = this.config.debugLogging;
         document.getElementById('enable-claude').checked = this.config.enableClaudeIntegration;
+        document.getElementById('use-integrated-db').checked = this.config.useIntegratedDatabase || false;
         
         // If sermon folder is configured, discover and restore library folders
         if (this.config.sermonFolder) {
@@ -153,11 +155,15 @@ const app = {
         this.config.autoStartServer = document.getElementById('auto-start-server').checked;
         this.config.debugLogging = document.getElementById('debug-logging').checked;
         this.config.enableClaudeIntegration = document.getElementById('enable-claude').checked;
+        this.config.useIntegratedDatabase = document.getElementById('use-integrated-db').checked;
 
         try {
             if (window.electronAPI) {
                 await window.electronAPI.saveConfig(this.config);
             }
+
+            // Reinitialize sermon browser with new settings
+            this.initSermonBrowser();
 
             alert('Configuration saved successfully!');
         } catch (error) {
@@ -577,17 +583,33 @@ const app = {
         
         // Only initialize once
         if (window.sermonBrowser && window.sermonBrowser.container === container) {
-            // Update API URL in case server port changed
-            window.sermonBrowser.updateConfig({
-                apiUrl: `http://localhost:${this.config.serverPort}`
-            });
+            // Update configuration in case settings changed
+            if (this.config.useIntegratedDatabase) {
+                window.sermonBrowser.updateConfig({
+                    mode: 'integrated',
+                    dbPath: this.config.databaseLocation
+                });
+            } else {
+                window.sermonBrowser.updateConfig({
+                    mode: 'api',
+                    apiUrl: `http://localhost:${this.config.serverPort}`
+                });
+            }
             return;
         }
 
-        // Initialize new browser instance
-        window.sermonBrowser = new SermonBrowser('sermon-browser-container', {
-            apiUrl: `http://localhost:${this.config.serverPort}`
-        });
+        // Initialize new browser instance based on configuration
+        if (this.config.useIntegratedDatabase) {
+            window.sermonBrowser = new SermonBrowser('sermon-browser-container', {
+                mode: 'integrated',
+                dbPath: this.config.databaseLocation
+            });
+        } else {
+            window.sermonBrowser = new SermonBrowser('sermon-browser-container', {
+                mode: 'api',
+                apiUrl: `http://localhost:${this.config.serverPort}`
+            });
+        }
     }
 };
 

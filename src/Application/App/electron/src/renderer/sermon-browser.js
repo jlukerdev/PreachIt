@@ -1,6 +1,7 @@
 /**
  * Sermon Browser Module
- * Provides search and browsing functionality for sermon library via API
+ * Provides search and browsing functionality for sermon library
+ * Supports two modes: Python HTTP API or integrated Node.js database
  */
 
 class SermonBrowser {
@@ -11,13 +12,17 @@ class SermonBrowser {
         this.currentView = 'overview';
         this.serverConnected = false;
         
+        // Mode: 'api' (Python HTTP API) or 'integrated' (Node.js database)
+        this.mode = config.mode || 'integrated';
+        this.dbPath = config.dbPath || null;
+        
         this.init();
     }
 
-    init() {
+    async init() {
         this.renderHTML();
         this.attachEventListeners();
-        this.checkConnection();
+        await this.checkConnection();  // Wait for connection before loading data
         this.loadOverview();
     }
 
@@ -179,34 +184,66 @@ class SermonBrowser {
     }
 
     async checkConnection() {
-        try {
-            const response = await fetch(`${this.apiUrl}/api/health`);
-            if (response.ok) {
-                this.serverConnected = true;
-                this.updateConnectionStatus(true);
+        if (this.mode === 'integrated') {
+            // Check integrated database connection
+            try {
+                if (this.dbPath) {
+                    const result = await window.electronAPI.database.open(this.dbPath);
+                    if (result.success) {
+                        const healthResult = await window.electronAPI.database.health();
+                        if (healthResult.success && healthResult.data.status === 'ok') {
+                            this.serverConnected = true;
+                            this.updateConnectionStatus(true, 'Database');
+                            return;
+                        }
+                    }
+                }
+                this.updateConnectionStatus(false, 'Database');
+            } catch (error) {
+                console.error('Database connection error:', error);
+                this.updateConnectionStatus(false, 'Database');
             }
-        } catch (error) {
-            this.updateConnectionStatus(false);
+        } else {
+            // Check HTTP API connection
+            try {
+                const response = await fetch(`${this.apiUrl}/api/health`);
+                if (response.ok) {
+                    this.serverConnected = true;
+                    this.updateConnectionStatus(true, 'API');
+                }
+            } catch (error) {
+                this.updateConnectionStatus(false, 'API');
+            }
         }
     }
 
-    updateConnectionStatus(connected) {
+    updateConnectionStatus(connected, label = 'Server') {
         const statusEl = this.container.querySelector('#connectionStatus');
         const statusText = this.container.querySelector('#statusText');
         
         if (connected) {
             statusEl.className = 'connection-status status-connected';
-            statusText.textContent = '⊙ Connected';
+            statusText.textContent = `⊙ ${label} Connected`;
         } else {
             statusEl.className = 'connection-status status-disconnected';
-            statusText.textContent = '⊗ Disconnected';
+            statusText.textContent = `⊗ ${label} Disconnected`;
         }
     }
 
     async loadOverview() {
         try {
-            const response = await fetch(`${this.apiUrl}/api/statistics`);
-            const stats = await response.json();
+            let stats;
+            
+            if (this.mode === 'integrated') {
+                const result = await window.electronAPI.database.statistics();
+                if (!result.success) {
+                    throw new Error(result.error);
+                }
+                stats = result.data;
+            } else {
+                const response = await fetch(`${this.apiUrl}/api/statistics`);
+                stats = await response.json();
+            }
 
             const overviewContent = this.container.querySelector('#overviewContent');
             overviewContent.innerHTML = `
@@ -290,36 +327,76 @@ class SermonBrowser {
         }
 
         try {
-            let url;
-            switch (searchType) {
-                case 'theme':
-                    url = `${this.apiUrl}/api/search/theme/${encodeURIComponent(searchQuery)}`;
-                    break;
-                case 'category':
-                    url = `${this.apiUrl}/api/categories/${encodeURIComponent(searchQuery)}`;
-                    break;
-                case 'scripture':
-                    url = `${this.apiUrl}/api/search/scripture/${encodeURIComponent(searchQuery)}`;
-                    break;
-                case 'book':
-                    url = `${this.apiUrl}/api/search/book/${encodeURIComponent(searchQuery)}`;
-                    break;
-                case 'fulltext':
-                    url = `${this.apiUrl}/api/search/fulltext/${encodeURIComponent(searchQuery)}`;
-                    break;
-            }
+            let results;
 
-            const response = await fetch(url);
-            const results = await response.json();
+            if (this.mode === 'integrated') {
+                // Use integrated database
+                let result;
+                switch (searchType) {
+                    case 'theme':
+                        result = await window.electronAPI.database.searchTheme(searchQuery);
+                        break;
+                    case 'category':
+                        result = await window.electronAPI.database.categoryDetails(searchQuery);
+                        break;
+                    case 'scripture':
+                        result = await window.electronAPI.database.searchScripture(searchQuery);
+                        break;
+                    case 'book':
+                        result = await window.electronAPI.database.searchBook(searchQuery);
+                        break;
+                    case 'fulltext':
+                        result = await window.electronAPI.database.searchFulltext(searchQuery);
+                        break;
+                }
 
-            // Handle category response format (which returns an object, not an array)
-            if (searchType === 'category' && results.sermons) {
-                this.displaySearchResults(results.sermons);
-            } else if (Array.isArray(results)) {
-                this.displaySearchResults(results);
+                if (!result.success) {
+                    throw new Error(result.error);
+                }
+
+                // Handle category response format (which returns an object, not an array)
+                if (searchType === 'category' && result.data.sermons) {
+                    results = result.data.sermons;
+                } else if (Array.isArray(result.data)) {
+                    results = result.data;
+                } else {
+                    results = [];
+                }
             } else {
-                this.displaySearchResults([]);
+                // Use HTTP API
+                let url;
+                switch (searchType) {
+                    case 'theme':
+                        url = `${this.apiUrl}/api/search/theme/${encodeURIComponent(searchQuery)}`;
+                        break;
+                    case 'category':
+                        url = `${this.apiUrl}/api/categories/${encodeURIComponent(searchQuery)}`;
+                        break;
+                    case 'scripture':
+                        url = `${this.apiUrl}/api/search/scripture/${encodeURIComponent(searchQuery)}`;
+                        break;
+                    case 'book':
+                        url = `${this.apiUrl}/api/search/book/${encodeURIComponent(searchQuery)}`;
+                        break;
+                    case 'fulltext':
+                        url = `${this.apiUrl}/api/search/fulltext/${encodeURIComponent(searchQuery)}`;
+                        break;
+                }
+
+                const response = await fetch(url);
+                const data = await response.json();
+
+                // Handle category response format (which returns an object, not an array)
+                if (searchType === 'category' && data.sermons) {
+                    results = data.sermons;
+                } else if (Array.isArray(data)) {
+                    results = data;
+                } else {
+                    results = [];
+                }
             }
+
+            this.displaySearchResults(results);
         } catch (error) {
             const resultsContainer = this.container.querySelector('#searchResults');
             resultsContainer.innerHTML = `
@@ -386,8 +463,18 @@ class SermonBrowser {
 
     async loadThemes() {
         try {
-            const response = await fetch(`${this.apiUrl}/api/themes`);
-            const themes = await response.json();
+            let themes;
+
+            if (this.mode === 'integrated') {
+                const result = await window.electronAPI.database.themes();
+                if (!result.success) {
+                    throw new Error(result.error);
+                }
+                themes = result.data;
+            } else {
+                const response = await fetch(`${this.apiUrl}/api/themes`);
+                themes = await response.json();
+            }
 
             const themesList = this.container.querySelector('#themesList');
             if (themes.length === 0) {
@@ -411,8 +498,18 @@ class SermonBrowser {
 
     async loadCategories() {
         try {
-            const response = await fetch(`${this.apiUrl}/api/categories`);
-            const categories = await response.json();
+            let categories;
+
+            if (this.mode === 'integrated') {
+                const result = await window.electronAPI.database.categories();
+                if (!result.success) {
+                    throw new Error(result.error);
+                }
+                categories = result.data;
+            } else {
+                const response = await fetch(`${this.apiUrl}/api/categories`);
+                categories = await response.json();
+            }
 
             const categoriesList = this.container.querySelector('#categoriesList');
             if (categories.length === 0) {
@@ -436,8 +533,18 @@ class SermonBrowser {
 
     async loadScriptures() {
         try {
-            const response = await fetch(`${this.apiUrl}/api/scriptures`);
-            const scriptures = await response.json();
+            let scriptures;
+
+            if (this.mode === 'integrated') {
+                const result = await window.electronAPI.database.scriptures();
+                if (!result.success) {
+                    throw new Error(result.error);
+                }
+                scriptures = result.data;
+            } else {
+                const response = await fetch(`${this.apiUrl}/api/scriptures`);
+                scriptures = await response.json();
+            }
 
             const scripturesList = this.container.querySelector('#scripturesList');
             if (Object.keys(scriptures).length === 0) {
@@ -483,7 +590,25 @@ class SermonBrowser {
         if (newConfig.apiUrl) {
             this.apiUrl = newConfig.apiUrl;
         }
+        if (newConfig.mode) {
+            this.mode = newConfig.mode;
+        }
+        if (newConfig.dbPath) {
+            this.dbPath = newConfig.dbPath;
+        }
         this.checkConnection();
+    }
+
+    /**
+     * Set the mode (api or integrated) and optionally the database path
+     */
+    setMode(mode, dbPath = null) {
+        this.mode = mode;
+        if (dbPath) {
+            this.dbPath = dbPath;
+        }
+        this.checkConnection();
+        this.loadOverview();
     }
 }
 

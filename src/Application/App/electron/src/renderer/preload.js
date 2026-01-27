@@ -38,5 +38,24 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setItem: (key, value) => localStorage.setItem(key, value),
     removeItem: (key) => localStorage.removeItem(key),
     clear: () => localStorage.clear()
+  },
+
+  // Database operations (direct SQLite access)
+  database: {
+    open: (dbPath) => ipcRenderer.invoke('db-open', dbPath),
+    close: () => ipcRenderer.invoke('db-close'),
+    isConnected: () => ipcRenderer.invoke('db-is-connected'),
+    health: () => ipcRenderer.invoke('db-health'),
+    statistics: () => ipcRenderer.invoke('db-statistics'),
+    searchTheme: (theme) => ipcRenderer.invoke('db-search-theme', theme),
+    searchScripture: (reference) => ipcRenderer.invoke('db-search-scripture', reference),
+    searchBook: (book) => ipcRenderer.invoke('db-search-book', book),
+    searchFulltext: (query) => ipcRenderer.invoke('db-search-fulltext', query),
+    themes: () => ipcRenderer.invoke('db-themes'),
+    categories: () => ipcRenderer.invoke('db-categories'),
+    categoryDetails: (category) => ipcRenderer.invoke('db-category-details', category),
+    scriptures: () => ipcRenderer.invoke('db-scriptures'),
+    series: () => ipcRenderer.invoke('db-series'),
+    seriesSermons: (seriesId) => ipcRenderer.invoke('db-series-sermons', seriesId)
   }
 });
