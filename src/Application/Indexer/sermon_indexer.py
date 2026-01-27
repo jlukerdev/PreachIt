@@ -595,8 +595,10 @@ Return ONLY the JSON object, no other text."""
         try:
             import shutil
             
+            self.SendOutput(f"Creating database backup...")
+
             db_path = Path(self.settings.db_path)
-            backup_path = db_path.parent / f"{db_path.stem}.backup{db_path.suffix}"
+            backup_path = db_path.parent / f"{db_path.stem}{db_path.suffix}.backup"
             
             if db_path.exists():
                 shutil.copy2(db_path, backup_path)

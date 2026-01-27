@@ -6,8 +6,7 @@ const isDev = process.argv.includes('--dev');
 
 let mainWindow;
 let pythonProcesses = {
-  indexer: null,
-  server: null
+  indexer: null
 };
 let databaseService = new DatabaseService();
 
@@ -36,7 +35,6 @@ function createWindow() {
     mainWindow = null;
     // Clean up processes
     if (pythonProcesses.indexer) pythonProcesses.indexer.kill();
-    if (pythonProcesses.server) pythonProcesses.server.kill();
   });
 }
 
@@ -203,63 +201,6 @@ ipcMain.handle('stop-indexer', async (event) => {
     return { success: true };
   }
   return { success: false, error: 'No indexer running' };
-});
-
-// Start API server
-ipcMain.handle('start-server', async (event, options) => {
-  const { spawn } = require('child_process');
-  
-  try {
-    const pythonScript = path.join(__dirname, '../../../..', 'Web/sermon_api_server.py');
-    
-    pythonProcesses.server = spawn('python', [pythonScript, JSON.stringify(options)]);
-
-    pythonProcesses.server.stdout.on('data', (data) => {
-      mainWindow.webContents.send('server-output', data.toString());
-    });
-
-    pythonProcesses.server.stderr.on('data', (data) => {
-      mainWindow.webContents.send('server-error', data.toString());
-    });
-
-    pythonProcesses.server.on('close', (code) => {
-      mainWindow.webContents.send('server-stopped', { code });
-      pythonProcesses.server = null;
-    });
-
-    return { success: true };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Stop server
-ipcMain.handle('stop-server', async (event) => {
-  if (pythonProcesses.server) {
-    pythonProcesses.server.kill();
-    pythonProcesses.server = null;
-    return { success: true };
-  }
-  return { success: false, error: 'No server running' };
-});
-
-// Get server status
-ipcMain.handle('get-server-status', async (event) => {
-  return {
-    indexer: pythonProcesses.indexer ? 'running' : 'stopped',
-    server: pythonProcesses.server ? 'running' : 'stopped'
-  };
-});
-
-// Test API connection
-ipcMain.handle('test-api', async (event, url) => {
-  try {
-    const axios = require('axios');
-    const response = await axios.get(`${url}/api/health`);
-    return { success: true, status: response.data };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
 });
 
 // ===== Database Service IPC Handlers =====

@@ -447,31 +447,25 @@
         <aside class="sidebar">
             <div class="logo">
                 <div class="logo-icon">📚</div>
-                <span>Sermon Index</span>
+                <span>Sermon Library</span>
             </div>
             <ul class="nav-items">
                 <li class="nav-item">
                     <a class="nav-link active" data-screen="browse">
-                        <span class="nav-icon">🔍</span>
+                        <span class="nav-icon">📖</span>
                         <span>Browse</span>
                     </a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link" data-screen="index">
                         <span class="nav-icon">📚</span>
-                        <span>Library</span>
+                        <span>Index</span>
                     </a>
                 </li>
                 <li class="nav-item">
                     <a class="nav-link" data-screen="setup">
                         <span class="nav-icon">⚙️</span>
                         <span>Setup</span>
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" data-screen="server">
-                        <span class="nav-icon">🌐</span>
-                        <span>Server</span>
                     </a>
                 </li>
             </ul>
@@ -482,7 +476,7 @@
             <!-- SETUP SCREEN -->
             <div id="setup" class="content-area">
                 <h1 class="content-title">⚙️ Configuration</h1>
-                <p class="content-subtitle">API Settings and Paths</p>
+                <p class="content-subtitle">Settings and Paths</p>
 
                 <div style="max-width: 600px;">
                     <div class="card">
@@ -512,7 +506,7 @@
                     </div>
 
                     <div class="card">
-                        <div class="card-header">Sermon Library</div>
+                        <div class="card-header">Sermon Index</div>
                         <div class="form-group">
                             <label class="form-label">Main Folder</label>
                             <div style="display: flex; gap: 10px;">
@@ -542,35 +536,6 @@
                                 <input type="text" class="form-input" id="db-location" placeholder="C:\\ProgramData\\..." disabled>
                                 <button class="button button-secondary" onclick="selectDatabaseLocation()">📁</button>
                             </div>
-                        </div>
-                        <div class="form-group" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #eee;">
-                            <label style="display: flex; align-items: center; gap: 8px;">
-                                <input type="checkbox" id="use-integrated-db">
-                                Use integrated database (no Python server required)
-                            </label>
-                            <p style="font-size: 11px; color: #999; margin-top: 8px; margin-left: 24px;">
-                                When enabled, accesses database directly via Node.js instead of requiring the Python API server
-                            </p>
-                        </div>
-                    </div>
-
-                    <div class="card">
-                        <div class="card-header">Advanced Options</div>
-                        <div class="form-group">
-                            <label style="display: flex; align-items: center; gap: 8px;">
-                                <input type="checkbox" id="debug-logging">
-                                Enable debug logging
-                            </label>
-                        </div>
-                        <div class="form-group">
-                            <label style="display: flex; align-items: center; gap: 8px;">
-                                <input type="checkbox" id="auto-start-server">
-                                Auto-start server on launch
-                            </label>
-                        </div>
-                        <div class="form-group">
-                            <label class="form-label">Server Port</label>
-                            <input type="number" class="form-input" id="server-port" value="5000" min="1024" max="65535">
                         </div>
                     </div>
 
@@ -637,42 +602,6 @@
                 <div class="card" id="console-card" style="display: none;">
                     <div class="card-header">Console Output</div>
                     <div class="console-output" id="console"></div>
-                </div>
-            </div>
-
-            <!-- SERVER SCREEN -->
-            <div id="server" class="content-area">
-                <h1 class="content-title">🌐 API Server</h1>
-                <p class="content-subtitle">Server Management and Logs</p>
-
-                <div class="card">
-                    <div class="card-header">Server Status</div>
-                    <div id="server-status" class="status-indicator">
-                        <span class="status-dot stopped"></span>
-                        <span>Stopped</span>
-                    </div>
-                    <div style="margin-top: 20px; display: flex; gap: 10px;">
-                        <button class="button button-success" onclick="startServer()">▶️ START</button>
-                        <button class="button button-danger" onclick="stopServer()">⏹️ STOP</button>
-                        <button class="button button-secondary" onclick="restartServer()">🔄 RESTART</button>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-header">Connection Info</div>
-                    <p style="font-size: 13px; margin-bottom: 12px;">
-                        URL: <strong id="server-url">http://localhost:5000</strong>
-                    </p>
-                    <p style="font-size: 13px; margin-bottom: 12px;">
-                        Uptime: <strong id="server-uptime">-</strong>
-                    </p>
-                    <button class="button button-secondary" onclick="testConnection()">🧪 Test Connection</button>
-                    <div id="connection-result" style="margin-top: 10px; font-size: 13px; display: none;"></div>
-                </div>
-
-                <div class="card" id="server-console-card">
-                    <div class="card-header">Server Logs</div>
-                    <div class="console-output" id="server-console"></div>
                 </div>
             </div>
 

@@ -4,17 +4,12 @@ const app = {
         apiKey: '',
         sermonFolder: '',
         databaseLocation: '',
-        serverPort: 5000,
-        debugLogging: false,
-        autoStartServer: true,
         enableClaudeIntegration: false,
-        libraryFolders: [],
-        useIntegratedDatabase: true  // New: Use integrated Node.js database instead of Python API
+        libraryFolders: []
     },
     state: {
         currentScreen: 'browse',
         indexing: false,
-        serverRunning: false,
         indexProgress: 0,
         lastIndexTime: null
     },
@@ -23,7 +18,6 @@ const app = {
     async init() {
         this.setupEventListeners();
         await this.loadConfiguration();
-        await this.updateServerStatus();
         this.setupIPCListeners();
         this.initSermonBrowser();
     },
@@ -103,20 +97,6 @@ const app = {
             this.updateIndexStatus('complete');
             this.logIndexServerOutput(`Indexing complete (exit code: ${data.code})`);
         });
-
-        // Server output
-        window.electronAPI.onServerOutput((data) => {
-            this.logApiServerOutput(data);
-        });
-
-        window.electronAPI.onServerError((data) => {
-            this.logApiServerOutput(data);
-        });
-
-        window.electronAPI.onServerStopped(() => {
-            this.state.serverRunning = false;
-            this.updateServerStatusUI();
-        });
     },
 
     // Configuration Management
@@ -135,11 +115,7 @@ const app = {
         document.getElementById('api-key').value = this.config.apiKey;
         document.getElementById('sermon-folder').value = this.config.sermonFolder;
         document.getElementById('db-location').value = this.config.databaseLocation;
-        document.getElementById('server-port').value = this.config.serverPort;
-        document.getElementById('auto-start-server').checked = this.config.autoStartServer;
-        document.getElementById('debug-logging').checked = this.config.debugLogging;
         document.getElementById('enable-claude').checked = this.config.enableClaudeIntegration;
-        document.getElementById('use-integrated-db').checked = this.config.useIntegratedDatabase || false;
         
         // If sermon folder is configured, discover and restore library folders
         if (this.config.sermonFolder) {
@@ -151,11 +127,7 @@ const app = {
         this.config.apiKey = document.getElementById('api-key').value;
         this.config.sermonFolder = document.getElementById('sermon-folder').value;
         this.config.databaseLocation = document.getElementById('db-location').value;
-        this.config.serverPort = parseInt(document.getElementById('server-port').value);
-        this.config.autoStartServer = document.getElementById('auto-start-server').checked;
-        this.config.debugLogging = document.getElementById('debug-logging').checked;
         this.config.enableClaudeIntegration = document.getElementById('enable-claude').checked;
-        this.config.useIntegratedDatabase = document.getElementById('use-integrated-db').checked;
 
         try {
             if (window.electronAPI) {
@@ -424,100 +396,8 @@ const app = {
         }
     },
 
-    // Server Management
-    async startServer() {
-        document.getElementById('server-console').innerHTML = '';
-
-        try {
-            if (window.electronAPI) {
-                await window.electronAPI.startServer({
-                    databaseLocation: this.config.databaseLocation,
-                    host: '127.0.0.1',
-                    port: this.config.serverPort,
-                    debug: this.config.debugLogging
-                });
-
-                this.state.serverRunning = true;
-                this.updateServerStatusUI();
-            }
-        } catch (error) {
-            alert('Error starting server: ' + error.message);
-        }
-    },
-
-    async stopServer() {
-        try {
-            if (window.electronAPI) {
-                await window.electronAPI.stopServer();
-                this.state.serverRunning = false;
-                this.updateServerStatusUI();
-            }
-        } catch (error) {
-            alert('Error stopping server: ' + error.message);
-        }
-    },
-
-    async restartServer() {
-        await this.stopServer();
-        setTimeout(() => this.startServer(), 1000);
-    },
-
-    async updateServerStatus() {
-        try {
-            if (window.electronAPI) {
-                const status = await window.electronAPI.getServerStatus();
-                this.state.serverRunning = status.server === 'running';
-                this.updateServerStatusUI();
-            }
-        } catch (error) {
-            console.error('Error getting server status:', error);
-        }
-    },
-
-    updateServerStatusUI() {
-        const statusEl = document.getElementById('server-status');
-        const statusDot = statusEl.querySelector('.status-dot');
-
-        if (this.state.serverRunning) {
-            statusDot.className = 'status-dot running';
-            statusEl.innerHTML = '<span class="status-dot running"></span><span>Running on ' + 
-                'http://localhost:' + this.config.serverPort + '</span>';
-        } else {
-            statusDot.className = 'status-dot stopped';
-            statusEl.innerHTML = '<span class="status-dot stopped"></span><span>Stopped</span>';
-        }
-
-        document.getElementById('server-url').textContent = 'http://localhost:' + this.config.serverPort;
-    },
-
-    async testConnection() {
-        try {
-            if (window.electronAPI) {
-                const url = 'http://localhost:' + this.config.serverPort;
-                const result = await window.electronAPI.testAPI(url);
-
-                const resultEl = document.getElementById('connection-result');
-                resultEl.style.display = 'block';
-
-                if (result.success) {
-                    resultEl.className = 'log-success';
-                    resultEl.textContent = 'Connection successful';
-                } else {
-                    resultEl.className = 'log-error';
-                    resultEl.textContent = 'Connection failed: ' + result.error;
-                }
-            }
-        } catch (error) {
-            document.getElementById('connection-result').textContent = 'Error: ' + error.message;
-        }
-    },
-
     logIndexServerOutput(data) {
         this.parseServiceOutput(data, 'console');
-    },
-
-    logApiServerOutput(data) {
-        this.parseServiceOutput(data, 'server-console');
     },
 
     parseServiceOutput(data, consoleElementId) {
@@ -583,33 +463,17 @@ const app = {
         
         // Only initialize once
         if (window.sermonBrowser && window.sermonBrowser.container === container) {
-            // Update configuration in case settings changed
-            if (this.config.useIntegratedDatabase) {
-                window.sermonBrowser.updateConfig({
-                    mode: 'integrated',
-                    dbPath: this.config.databaseLocation
-                });
-            } else {
-                window.sermonBrowser.updateConfig({
-                    mode: 'api',
-                    apiUrl: `http://localhost:${this.config.serverPort}`
-                });
-            }
+            // Update database path in case settings changed
+            window.sermonBrowser.updateConfig({
+                dbPath: this.config.databaseLocation
+            });
             return;
         }
 
-        // Initialize new browser instance based on configuration
-        if (this.config.useIntegratedDatabase) {
-            window.sermonBrowser = new SermonBrowser('sermon-browser-container', {
-                mode: 'integrated',
-                dbPath: this.config.databaseLocation
-            });
-        } else {
-            window.sermonBrowser = new SermonBrowser('sermon-browser-container', {
-                mode: 'api',
-                apiUrl: `http://localhost:${this.config.serverPort}`
-            });
-        }
+        // Initialize new browser instance
+        window.sermonBrowser = new SermonBrowser('sermon-browser-container', {
+            dbPath: this.config.databaseLocation
+        });
     }
 };
 
@@ -625,10 +489,6 @@ function selectDatabaseLocation() { app.selectDatabaseLocation(); }
 function saveConfiguration() { app.saveConfiguration(); }
 function startIndexing() { app.startIndexing(); }
 function stopIndexing() { app.stopIndexing(); }
-function startServer() { app.startServer(); }
-function stopServer() { app.stopServer(); }
-function restartServer() { app.restartServer(); }
-function testConnection() { app.testConnection(); }
 function exportReport() { app.exportReport(); }
 function openBrowserExternal() { app.openBrowserExternal(); }
 
