@@ -1,6 +1,26 @@
+
+## Need to fix
+
+Indexing
+
+    - RISINGSTARBAPTISTCHURCHGRAPELAND
+    - Need to handle multi-level nested folders so the series name makes sense
+
+UI
+
+    - Indexing 
+        - ***** UI needs to reflect the lastest changes after running the index
+            - Also if a different Db is selected...
+
+    - Sermon Browsing
+        - **** ERROR - Loading SERIES also loaded all individual sermons into the list'
+
+    - Search
+        - Click on Scripture, Theme, etc - if the text has SP chars, it causes exception
+
+
 ## Todo
 
-Backend
 
 App
 

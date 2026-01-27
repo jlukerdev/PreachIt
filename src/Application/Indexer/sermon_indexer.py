@@ -14,13 +14,12 @@ import sys
 import sqlite3
 import hashlib
 import re
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 import anthropic
-sys.path.insert(0, str(Path(__file__).parent.parent))
-from output_handler import OutputHandler
 
 # Bible Books mapping to Testament (in biblical order)
 OLD_TESTAMENT_BOOKS = [
@@ -47,6 +46,43 @@ class IndexerSettings:
     is_running_as_app: bool = False
     enable_claude_integration: bool = False
     force_reindex: bool = False
+
+
+class OutputHandler:
+    """Handles output formatting for CLI and Electron app environments."""
+    
+    def __init__(self, is_running_as_app: bool = False):
+        """
+        Initialize the output handler.
+        
+        Args:
+            is_running_as_app: Whether running as Electron app
+        """
+        self._is_running_as_app = is_running_as_app
+    
+    def send(self, message: str, output_type: str = "log", level: str = "info"):
+        """
+        Send output message, formatted appropriately based on environment.
+        
+        When running as Electron app: sends JSON formatted message
+        Otherwise: sends plain text output
+        Always flushes stdout immediately.
+        
+        Args:
+            message: The message to output
+            output_type: Type of output (default: "log")
+            level: Log level (default: "info", can be "trace", "warning", "error")
+        """
+        if self._is_running_as_app:
+            output = json.dumps({
+                "type": output_type,
+                "level": level,
+                "payload": message
+            })
+            print(output)
+            sys.stdout.flush()
+        else:
+            print(message)
 
 class EnhancedSermonIndexer:
    

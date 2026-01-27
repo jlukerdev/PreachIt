@@ -1,15 +1,17 @@
 {
-  "name": "sermon-index-system",
+  "name": "preach-it",
   "version": "1.0.0",
   "description": "Professional desktop application for sermon indexing and searching",
   "main": "src/main/main.js",
   "homepage": "./",
   "private": true,
-  "author": "Your Church",
+  "author": "Josh Luker",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
+    "setup-python": "powershell -ExecutionPolicy Bypass -File setup-python.ps1",
+    "prebuild": "npm run setup-python",
     "build": "electron-builder",
     "build:win": "electron-builder --win",
     "build:all": "electron-builder --win --publish=never",
@@ -26,14 +28,22 @@
     "electron-builder": "^24.6.4"
   },
   "build": {
-    "appId": "com.sermonindex.app",
-    "productName": "Sermon Index System",
+    "appId": "com.preachit.app",
+    "productName": "Preach It",
     "directories": {
       "buildResources": "build"
     },
     "files": [
       "src/**/*",
-      "package.json"
+      "package.json",
+      "resources/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "python-embedded",
+        "to": "python",
+        "filter": ["**/*"]
+      }
     ],
     "win": {
       "target": [
@@ -50,7 +60,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Sermon Index System"
+      "shortcutName": "Preach It"
     }
   }
 }

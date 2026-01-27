@@ -4,6 +4,9 @@ const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
 const isDev = process.argv.includes('--dev');
 
+// Disable hardware acceleration to prevent GPU crashes
+app.disableHardwareAcceleration();
+
 let mainWindow;
 let pythonProcesses = {
   indexer: null
@@ -28,15 +31,22 @@ function createWindow() {
     y: windowBounds.y,
     minWidth: 800,
     minHeight: 600,
+    show: false, // Don't show until ready
+    backgroundColor: '#1a1a1a', // Match app background color
     webPreferences: {
       preload: path.join(__dirname, '../renderer/preload.js'),
       nodeIntegration: false,
       contextIsolation: true
     },
-    icon: path.join(__dirname, '../../build/icon.png')
+    icon: path.join(__dirname, '../../build/app-icon.png')
   });
 
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+
+  // Show window when ready to prevent flashing
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+  });
 
   if (isDev) {
     // mainWindow.webContents.openDevTools();
@@ -67,7 +77,13 @@ function createWindow() {
 // App ready
 app.on('ready', () => {
   createWindow();
-  createMenu();
+  if (isDev) {
+    createMenu();
+    // Menu.setApplicationMenu(null);
+  } else {
+    // Remove menu in production
+    Menu.setApplicationMenu(null);
+  }
 });
 
 app.on('window-all-closed', () => {
@@ -196,9 +212,20 @@ ipcMain.handle('start-indexer', async (event, options) => {
   const { spawn } = require('child_process');
   
   try {
-    const pythonScript = path.join(__dirname, '../../../..', 'Indexer/sermon_indexer.py');
+    // Get the correct paths for Python and script based on whether app is packaged
+    let pythonExe, pythonScript;
     
-    pythonProcesses.indexer = spawn('python', [pythonScript, JSON.stringify(options)]);
+    if (app.isPackaged) {
+      // In packaged app, use bundled Python
+      pythonExe = path.join(process.resourcesPath, 'python', 'python.exe');
+      pythonScript = path.join(process.resourcesPath, 'python', 'scripts', 'sermon_indexer.py');
+    } else {
+      // In development, use system Python
+      pythonExe = 'python';
+      pythonScript = path.join(__dirname, '../../../..', 'Indexer/sermon_indexer.py');
+    }
+    
+    pythonProcesses.indexer = spawn(pythonExe, [pythonScript, JSON.stringify(options)]);
 
     pythonProcesses.indexer.stdout.on('data', (data) => {
       mainWindow.webContents.send('indexer-output', data.toString());
