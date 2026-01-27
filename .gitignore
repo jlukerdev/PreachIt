@@ -6,5 +6,4 @@ src/Application/_pycache_/
 # Electron build artifacts
 src/Application/App/electron/dist/
 src/Application/App/electron/python-embedded/
-src/Application/App/electron/build/
 src/Application/App/electron/node_modules/
