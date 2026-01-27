@@ -347,6 +347,33 @@ ipcMain.handle('db-sermons-grouped', async (event, mode) => {
   }
 });
 
+// Paginated sermons for infinite scroll
+ipcMain.handle('db-sermons-page', async (event, limit, offset) => {
+  try {
+    return { success: true, data: databaseService.getSermonsPage(limit, offset) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Series metadata (without sermons)
+ipcMain.handle('db-series-metadata', async (event) => {
+  try {
+    return { success: true, data: databaseService.getSeriesMetadata() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Get sermons by series ID
+ipcMain.handle('db-sermons-by-series', async (event, seriesId) => {
+  try {
+    return { success: true, data: databaseService.getSermonsBySeries(seriesId) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 function showAboutDialog() {
   dialog.showMessageBox(mainWindow, {
     type: 'info',

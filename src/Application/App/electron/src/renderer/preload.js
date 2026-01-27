@@ -47,6 +47,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     scriptures: () => ipcRenderer.invoke('db-scriptures'),
     series: () => ipcRenderer.invoke('db-series'),
     seriesSermons: (seriesId) => ipcRenderer.invoke('db-series-sermons', seriesId),
-    sermonsGrouped: (mode) => ipcRenderer.invoke('db-sermons-grouped', mode)
+    sermonsGrouped: (mode) => ipcRenderer.invoke('db-sermons-grouped', mode),
+    sermonsPage: (limit, offset) => ipcRenderer.invoke('db-sermons-page', limit, offset),
+    seriesMetadata: () => ipcRenderer.invoke('db-series-metadata'),
+    sermonsBySeries: (seriesId) => ipcRenderer.invoke('db-sermons-by-series', seriesId)
   }
 });

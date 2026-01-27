@@ -537,6 +537,128 @@ class DatabaseService {
     }
 
     /**
+     * Get paginated sermons (for 'all' mode with infinite scroll)
+     * @param {number} limit - Number of sermons to fetch
+     * @param {number} offset - Starting position
+     */
+    getSermonsPage(limit = 50, offset = 0) {
+        const sermons = this.queryAll(`
+            SELECT s.id, s.filename, s.summary, s.series_id, s.series_order,
+                   s.preached_date, s.preached_location,
+                   ser.name as series_name
+            FROM sermons s
+            LEFT JOIN series ser ON s.series_id = ser.id
+            ORDER BY s.preached_date DESC, s.filename
+            LIMIT ? OFFSET ?
+        `, [limit, offset]);
+
+        // Enrich with themes, categories, and scriptures
+        return sermons.map(sermon => {
+            const themes = this.queryAll(`
+                SELECT t.theme_name
+                FROM themes t
+                JOIN sermon_themes st ON t.id = st.theme_id
+                WHERE st.sermon_id = ?
+            `, [sermon.id]).map(r => r.theme_name);
+
+            const categories = this.queryAll(`
+                SELECT c.category_name
+                FROM categories c
+                JOIN sermon_categories sc ON c.id = sc.category_id
+                WHERE sc.sermon_id = ?
+            `, [sermon.id]).map(r => r.category_name);
+
+            const scriptures = this.queryAll(`
+                SELECT sc.reference
+                FROM scriptures sc
+                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
+                WHERE ss.sermon_id = ?
+            `, [sermon.id]).map(r => r.reference);
+
+            return {
+                filename: sermon.filename,
+                summary: sermon.summary,
+                series: sermon.series_name,
+                series_order: sermon.series_order,
+                preached_date: sermon.preached_date,
+                preached_location: sermon.preached_location,
+                themes: themes,
+                categories: categories,
+                scriptures: scriptures
+            };
+        });
+    }
+
+    /**
+     * Get all series metadata (without loading all sermons)
+     */
+    getSeriesMetadata() {
+        return this.queryAll(`
+            SELECT s.id, s.name, s.description, s.folder_path,
+                   COUNT(ser.id) as sermon_count
+            FROM series s
+            INNER JOIN sermons ser ON s.id = ser.series_id
+            GROUP BY s.id, s.name, s.description, s.folder_path
+            ORDER BY s.name
+        `);
+    }
+
+    /**
+     * Get sermons for a specific series with full metadata
+     * @param {number} seriesId - The series ID to load sermons for
+     */
+    getSermonsBySeries(seriesId) {
+        const sermons = this.queryAll(`
+            SELECT s.id, s.filename, s.summary, s.series_id, s.series_order,
+                   s.preached_date, s.preached_location,
+                   ser.name as series_name
+            FROM sermons s
+            LEFT JOIN series ser ON s.series_id = ser.id
+            WHERE s.series_id = ?
+            ORDER BY 
+                CASE WHEN s.series_order IS NOT NULL THEN 0 ELSE 1 END,
+                s.series_order,
+                s.preached_date
+        `, [seriesId]);
+
+        // Enrich with themes, categories, and scriptures
+        return sermons.map(sermon => {
+            const themes = this.queryAll(`
+                SELECT t.theme_name
+                FROM themes t
+                JOIN sermon_themes st ON t.id = st.theme_id
+                WHERE st.sermon_id = ?
+            `, [sermon.id]).map(r => r.theme_name);
+
+            const categories = this.queryAll(`
+                SELECT c.category_name
+                FROM categories c
+                JOIN sermon_categories sc ON c.id = sc.category_id
+                WHERE sc.sermon_id = ?
+            `, [sermon.id]).map(r => r.category_name);
+
+            const scriptures = this.queryAll(`
+                SELECT sc.reference
+                FROM scriptures sc
+                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
+                WHERE ss.sermon_id = ?
+            `, [sermon.id]).map(r => r.reference);
+
+            return {
+                filename: sermon.filename,
+                summary: sermon.summary,
+                series: sermon.series_name,
+                series_order: sermon.series_order,
+                preached_date: sermon.preached_date,
+                preached_location: sermon.preached_location,
+                themes: themes,
+                categories: categories,
+                scriptures: scriptures
+            };
+        });
+    }
+
+    /**
      * Get all sermons grouped by series
      * Returns object with series array and standalone sermons array
      * @param {string} mode - 'all' to include all sermons, 'series' to only include sermons in a series

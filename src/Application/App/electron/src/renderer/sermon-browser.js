@@ -12,6 +12,15 @@ class SermonBrowser {
         this.serverConnected = false;
         this.dbPath = config.dbPath || null;
         
+        // Pagination state for 'all' sermons mode
+        this.sermonsLoading = false;
+        this.sermonsHasMore = true;
+        this.sermonsOffset = 0;
+        this.sermonsLimit = 6;
+        
+        // Lazy loading state for series
+        this.loadedSeries = new Set(); // Track which series have loaded their sermons
+        
         this.init();
     }
 
@@ -364,7 +373,7 @@ class SermonBrowser {
                     ${sermon.preached_date ? `<span class="meta-tag">📅 ${new Date(sermon.preached_date).toLocaleDateString()} @ ${sermon.preached_location}</span>` : ''}
                     ${sermon.categories && sermon.categories.length > 0 ? sermon.categories.map(c => `<span class="meta-tag">📂 ${c}</span>`).join('') : ''}
                 </div>
-                <div id="${cardId}-more" style="text-align: left; padding-top: 2px; color: #999; font-size: 11px; #f0f0f0; margin-top: 8px;">More</div>
+                <div id="${cardId}-more" style="text-align: left; padding-top: 2px; color: #999; font-size: 10px; #f0f0f0; margin-top: 8px;">More Info</div>
                 <div id="${cardId}-content" style="display: none;">
                     <div class="result-summary">${sermon.summary || ''}</div>
                     ${sermon.themes && sermon.themes.length > 0 ? `
@@ -504,51 +513,72 @@ class SermonBrowser {
         const sermonsContainer = this.container.querySelector('#sermonsContainer');
         
         try {
-            sermonsContainer.innerHTML = '<div class="message message-info"><span class="message-icon">⏳</span><span>Loading sermons...</span></div>';
-            
-            const result = await window.electronAPI.database.sermonsGrouped(mode);
-            if (!result.success) {
-                throw new Error(result.error);
-            }
-            
-            const data = result.data;
-            let html = '';
-
             if (mode === 'all') {
-                // Show all sermons ungrouped (already in standalone array)
-                if (data.standalone && data.standalone.length > 0) {
-                    html = data.standalone.map(sermon => this.renderSermonCard(sermon)).join('');
+                // Reset pagination state
+                this.sermonsLoading = false;
+                this.sermonsHasMore = true;
+                this.sermonsOffset = 0;
+                
+                sermonsContainer.innerHTML = '<div class="message message-info"><span class="message-icon">⏳</span><span>Loading sermons...</span></div>';
+                
+                // Load first page
+                const result = await window.electronAPI.database.sermonsPage(this.sermonsLimit, this.sermonsOffset);
+                if (!result.success) {
+                    throw new Error(result.error);
+                }
+                
+                const sermons = result.data;
+                this.sermonsOffset += sermons.length;
+                this.sermonsHasMore = sermons.length === this.sermonsLimit;
+                
+                if (sermons.length === 0) {
+                    sermonsContainer.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">No sermons found</div></div>';
                 } else {
-                    html = '<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">No sermons found</div></div>';
+                    sermonsContainer.innerHTML = sermons.map(sermon => this.renderSermonCard(sermon)).join('');
+                    
+                    // Attach scroll listener for infinite scroll
+                    sermonsContainer.removeEventListener('scroll', this.handleSermonsScroll);
+                    this.handleSermonsScroll = this.handleSermonsScroll.bind(this);
+                    sermonsContainer.addEventListener('scroll', this.handleSermonsScroll);
                 }
             } else {
-                // Show only series groups (collapsible)
-                if (data.series && data.series.length > 0) {
-                    data.series.forEach(series => {
+                // Load series metadata only (without sermons)
+                this.loadedSeries.clear();
+                sermonsContainer.innerHTML = '<div class="message message-info"><span class="message-icon">⏳</span><span>Loading series...</span></div>';
+                
+                const result = await window.electronAPI.database.seriesMetadata();
+                if (!result.success) {
+                    throw new Error(result.error);
+                }
+                
+                const seriesList = result.data;
+                
+                if (seriesList.length === 0) {
+                    sermonsContainer.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">No sermon series found</div></div>';
+                } else {
+                    let html = '';
+                    seriesList.forEach(series => {
                         const seriesId = `series-${series.id}`;
                         html += `
                             <div class="sermon-browser-card" style="margin-bottom: 16px;">
                                 <div class="sermon-browser-card-header" 
-                                     onclick="window.sermonBrowser.toggleSeries('${seriesId}')" 
+                                     onclick="window.sermonBrowser.toggleSeries('${seriesId}', ${series.id})" 
                                      style="cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
                                     <div>
-                                        <span id="${seriesId}-icon">▼</span> 
+                                        <span id="${seriesId}-icon">▶</span> 
                                         <strong>${series.name}</strong>
-                                        <span style="color: #999; margin-left: 10px;">${series.sermons.length} sermon${series.sermons.length !== 1 ? 's' : ''}</span>
+                                        <span style="color: #999; margin-left: 10px;">${series.sermon_count} sermon${series.sermon_count !== 1 ? 's' : ''}</span>
                                     </div>
                                 </div>
                                 <div id="${seriesId}-content" class="series-content" style="display: none">
-                                    ${series.sermons.map(sermon => this.renderSermonCard(sermon)).join('')}
+                                    <div class="message message-info" style="margin: 12px;"><span class="message-icon">⏳</span><span>Loading sermons...</span></div>
                                 </div>
                             </div>
                         `;
                     });
-                } else {
-                    html = '<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">No sermon series found</div></div>';
+                    sermonsContainer.innerHTML = html;
                 }
             }
-
-            sermonsContainer.innerHTML = html;
         } catch (error) {
             sermonsContainer.innerHTML = `
                 <div class="message message-error">
@@ -559,16 +589,126 @@ class SermonBrowser {
         }
     }
 
-    toggleSeries(seriesId) {
+    async handleSermonsScroll() {
+        if (this.sermonsLoading || !this.sermonsHasMore) {
+            return;
+        }
+        
+        const sermonsContainer = this.container.querySelector('#sermonsContainer');
+        const scrollThreshold = 200; // Load more when within 200px of bottom
+        
+        const scrollPosition = sermonsContainer.scrollTop + sermonsContainer.clientHeight;
+        const scrollHeight = sermonsContainer.scrollHeight;
+        
+        if (scrollHeight - scrollPosition < scrollThreshold) {
+            await this.loadMoreSermons();
+        }
+    }
+
+    async loadMoreSermons() {
+        if (this.sermonsLoading || !this.sermonsHasMore) {
+            return;
+        }
+        
+        this.sermonsLoading = true;
+        const sermonsContainer = this.container.querySelector('#sermonsContainer');
+        
+        try {
+            // Add loading indicator
+            const loadingDiv = document.createElement('div');
+            loadingDiv.className = 'message message-info';
+            loadingDiv.style.margin = '16px';
+            loadingDiv.innerHTML = '<span class="message-icon">⏳</span><span>Loading more sermons...</span>';
+            loadingDiv.id = 'loading-more';
+            sermonsContainer.appendChild(loadingDiv);
+            
+            const result = await window.electronAPI.database.sermonsPage(this.sermonsLimit, this.sermonsOffset);
+            if (!result.success) {
+                throw new Error(result.error);
+            }
+            
+            const sermons = result.data;
+            this.sermonsOffset += sermons.length;
+            this.sermonsHasMore = sermons.length === this.sermonsLimit;
+            
+            // Remove loading indicator
+            const loadingIndicator = document.getElementById('loading-more');
+            if (loadingIndicator) {
+                loadingIndicator.remove();
+            }
+            
+            // Append new sermons
+            if (sermons.length > 0) {
+                const fragment = document.createElement('div');
+                fragment.innerHTML = sermons.map(sermon => this.renderSermonCard(sermon)).join('');
+                while (fragment.firstChild) {
+                    sermonsContainer.appendChild(fragment.firstChild);
+                }
+            }
+            
+            if (!this.sermonsHasMore) {
+                const endDiv = document.createElement('div');
+                endDiv.style.textAlign = 'center';
+                endDiv.style.padding = '16px';
+                endDiv.style.color = '#999';
+                endDiv.style.fontSize = '14px';
+                endDiv.textContent = '— End of sermons —';
+                sermonsContainer.appendChild(endDiv);
+            }
+        } catch (error) {
+            const loadingIndicator = document.getElementById('loading-more');
+            if (loadingIndicator) {
+                loadingIndicator.innerHTML = `
+                    <span class="message-icon">⚠️</span>
+                    <span>Error loading more sermons: ${error.message}</span>
+                `;
+            }
+        } finally {
+            this.sermonsLoading = false;
+        }
+    }
+
+    toggleSeries(seriesId, seriesDbId = null) {
         const content = this.container.querySelector(`#${seriesId}-content`);
         const icon = this.container.querySelector(`#${seriesId}-icon`);
         
         if (content.style.display === 'none') {
             content.style.display = 'block';
             icon.textContent = '▼';
+            
+            // Lazy load sermons if not already loaded
+            if (seriesDbId && !this.loadedSeries.has(seriesDbId)) {
+                this.loadSeriesSermons(seriesDbId, seriesId);
+            }
         } else {
             content.style.display = 'none';
             icon.textContent = '▶';
+        }
+    }
+
+    async loadSeriesSermons(seriesDbId, seriesId) {
+        this.loadedSeries.add(seriesDbId);
+        const content = this.container.querySelector(`#${seriesId}-content`);
+        
+        try {
+            const result = await window.electronAPI.database.sermonsBySeries(seriesDbId);
+            if (!result.success) {
+                throw new Error(result.error);
+            }
+            
+            const sermons = result.data;
+            if (sermons.length === 0) {
+                content.innerHTML = '<div style="padding: 12px; color: #999;">No sermons in this series</div>';
+            } else {
+                content.innerHTML = sermons.map(sermon => this.renderSermonCard(sermon)).join('');
+            }
+        } catch (error) {
+            content.innerHTML = `
+                <div class="message message-error" style="margin: 12px;">
+                    <span class="message-icon">⚠️</span>
+                    <span>Error loading sermons: ${error.message}</span>
+                </div>
+            `;
         }
     }
 
