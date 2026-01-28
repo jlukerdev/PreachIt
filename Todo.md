@@ -1,11 +1,6 @@
 
 ## Need to fix
 
-Indexing
-
-
-UI
-
 - Search
         - Click on Scripture, Theme, etc - if the text has SP chars, it causes exception
 
@@ -13,16 +8,29 @@ UI
 
 ## Todo
 
+- See Claude project and prompt for extracting additional data from the document
+- Update the prompt in .py file (store it somewhere else).
+        - Maybe even consider being able to set the prompt in the Config and save it to its own file. Have a "reset" that sets back to default
+        - would need to be able to default the prompt before saved
+- Add new properties to the Db. Store the metadata as a single column in JSON
+- Update the queries and UI to use the new data
+        - Title instead of document name
+        - Scripture.primary flag
+                  - show this in main sermon-card info
+                  - other scriptures shown as "Supporting Verses"  
+
 UI
 
 - Menu
     - Move the horz browser menus as submenus under "Browse" menu
         - Browse menu will load "Overview"
-    - Create new "Librar" menu, make Index and Settings submenus
+    - Create new "Library" menu, make Index and Settings submenus
         - Index needs a new icon
     - make the sidebar pinnable
 
 - Features
+
+    - Show "last-indexed" date: One the Index page and at bottom of side-bar  
 
     - Sermon Info
           - Page that loads full details about a sermon
