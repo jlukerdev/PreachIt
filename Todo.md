@@ -42,4 +42,5 @@ UI
 
 AI Processing
 
+- Use AI to get preached metadata
 - Batches ?
