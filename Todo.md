@@ -6,18 +6,21 @@ Indexing
 
 UI
 
-    - Search
+- Search
         - Click on Scripture, Theme, etc - if the text has SP chars, it causes exception
 
 
 
 ## Todo
 
-
-App
-
-
 UI
+
+- Menu
+    - Move the horz browser menus as submenus under "Browse" menu
+        - Browse menu will load "Overview"
+    - Create new "Librar" menu, make Index and Settings submenus
+        - Index needs a new icon
+    - make the sidebar pinnable
 
 - Features
 
