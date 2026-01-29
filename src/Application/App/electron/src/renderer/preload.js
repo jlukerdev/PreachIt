@@ -56,6 +56,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sermonsGrouped: (mode) => ipcRenderer.invoke('db-sermons-grouped', mode),
     sermonsPage: (limit, offset) => ipcRenderer.invoke('db-sermons-page', limit, offset),
     seriesMetadata: () => ipcRenderer.invoke('db-series-metadata'),
-    sermonsBySeries: (seriesId) => ipcRenderer.invoke('db-sermons-by-series', seriesId)
+    sermonsBySeries: (seriesId) => ipcRenderer.invoke('db-sermons-by-series', seriesId),
+    lastIndexed: () => ipcRenderer.invoke('db-last-indexed')
   }
 });

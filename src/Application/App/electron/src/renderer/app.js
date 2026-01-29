@@ -20,6 +20,7 @@ const app = {
         await this.loadConfiguration();
         this.setupIPCListeners();
         this.initSermonBrowser();
+        await this.loadLastIndexedTime();
     },
 
     // Setup navigation and event listeners
@@ -66,6 +67,9 @@ const app = {
         
         // Update folder info in index screen
         document.getElementById('folder-info').textContent = this.config.sermonFolder || 'Not configured';
+        
+        // Update last indexed timestamp
+        this.updateLastIndexedDisplay();
 
         if (this.config.enableClaudeIntegration && this.config.apiKey) {
             claudeCheckbox.checked = true;
@@ -79,6 +83,52 @@ const app = {
             claudeCheckbox.checked = false;
             claudeText.textContent = 'Claude integration not enabled';
             claudeText.style.color = '#999';
+        }
+    },
+
+    async loadLastIndexedTime() {
+        try {
+            if (window.electronAPI && this.config.databaseLocation) {
+                await window.electronAPI.database.open(this.config.databaseLocation);
+                const result = await window.electronAPI.database.lastIndexed();
+                if (result.success && result.data) {
+                    this.state.lastIndexTime = result.data;
+                    this.updateLastIndexedDisplay();
+                }
+            }
+        } catch (error) {
+            console.error('Error loading last indexed time:', error);
+        }
+    },
+
+    updateLastIndexedDisplay() {
+        const sidebarTimestamp = document.getElementById('sidebar-last-indexed');
+        const indexTimestamp = document.getElementById('index-last-indexed');
+        
+        if (this.state.lastIndexTime) {
+            const date = new Date(this.state.lastIndexTime);
+            const formattedDate = date.toLocaleString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+                hour12: true
+            });
+            
+            if (sidebarTimestamp) {
+                sidebarTimestamp.textContent = formattedDate;
+            }
+            if (indexTimestamp) {
+                indexTimestamp.textContent = `Last indexed: ${formattedDate}`;
+            }
+        } else {
+            if (sidebarTimestamp) {
+                sidebarTimestamp.textContent = 'Never';
+            }
+            if (indexTimestamp) {
+                indexTimestamp.textContent = 'Last indexed: Never';
+            }
         }
     },
 
@@ -102,6 +152,9 @@ const app = {
             
             // Reload sermon browser to reflect updated data
             this.reloadSermonBrowser();
+            
+            // Reload last indexed timestamp
+            this.loadLastIndexedTime();
         });
     },
 
@@ -375,7 +428,8 @@ const app = {
 
         this.state.indexing = true;
         this.updateIndexStatus('running');
-        this.showIndexProgress();
+        document.getElementById('console-card').style.display = 'block';
+        document.getElementById('console').innerHTML = '';
 
         try {
             if (window.electronAPI) {
@@ -406,12 +460,6 @@ const app = {
         }
     },
 
-    showIndexProgress() {
-        document.getElementById('progress-card').style.display = 'block';
-        document.getElementById('console-card').style.display = 'block';
-        document.getElementById('console').innerHTML = '';
-    },
-
     updateIndexStatus(status) {
         const statusEl = document.getElementById('index-status');
         const statusDot = statusEl.querySelector('.status-dot');
@@ -421,7 +469,7 @@ const app = {
             statusEl.textContent = 'Indexing in progress...';
             statusEl.prepend(statusDot);
         } else if (status === 'complete') {
-            statusDot.className = 'status-dot';
+            statusDot.className = 'status-dot complete';
             statusEl.textContent = 'Indexing complete';
             statusEl.prepend(statusDot);
             this.state.lastIndexTime = new Date();

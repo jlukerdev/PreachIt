@@ -342,6 +342,31 @@ class SermonBrowser {
     }
 
     /**
+     * Escape special characters for use in HTML attributes
+     * @param {string} str - String to escape
+     * @returns {string} Escaped string safe for HTML attributes
+     */
+    escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/'/g, "\\'")
+                  .replace(/"/g, '&quot;')
+                  .replace(/</g, '&lt;')
+                  .replace(/>/g, '&gt;');
+    }
+
+    /**
+     * Navigate to search view with pre-filled query
+     * @param {string} searchType - Type of search (theme, category, scripture, etc.)
+     * @param {string} query - Search query value
+     */
+    searchAndNavigate(searchType, query) {
+        this.container.querySelector('#searchType').value = searchType;
+        this.container.querySelector('#searchQuery').value = query;
+        this.performSearch();
+        this.switchView('search');
+    }
+
+    /**
      * Renders a single sermon item with all metadata
      * @param {Object} sermon - Sermon object with metadata
      * @returns {string} HTML string for the sermon item
@@ -373,7 +398,7 @@ class SermonBrowser {
             <div class="result-item" onclick="window.sermonBrowser.toggleSermonCard('${cardId}')" style="cursor: pointer;">
                 <div class="result-title">
                     ${sermon.title || sermon.filename}
-                    ${primaryScriptures.length > 0 ? `<span style="color: #999; font-weight: normal; margin-left: 12px; font-size: 13px;">${primaryScriptures.join(', ')}</span>` : ''}
+                    ${primaryScriptures.length > 0 ? `<span style="color: #7b7b7b; font-weight: 500; margin-left: 12px; font-size: 13px;">${primaryScriptures.join(', ')}</span>` : ''}
                 </div>
                 <div class="result-meta">
                     ${sermon.series ? `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>` : ''}
@@ -429,7 +454,7 @@ class SermonBrowser {
 
             themesList.innerHTML = themes.map(t => `
                 <div class="theme-item">
-                    <span class="item-name" onclick="window.sermonBrowser.container.querySelector('#searchType').value='theme'; window.sermonBrowser.container.querySelector('#searchQuery').value='${t.theme}'; window.sermonBrowser.performSearch(); window.sermonBrowser.switchView('search');" style="cursor: pointer; color: #d4a574;">
+                    <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('theme', '${this.escapeHtml(t.theme)}');" style="cursor: pointer; color: #d4a574;">
                         ${t.theme}
                     </span>
                     <span class="item-count">${t.count}</span>
@@ -457,7 +482,7 @@ class SermonBrowser {
 
             categoriesList.innerHTML = categories.map(c => `
                 <div class="theme-item">
-                    <span class="item-name" onclick="window.sermonBrowser.container.querySelector('#searchType').value='category'; window.sermonBrowser.container.querySelector('#searchQuery').value='${c.category}'; window.sermonBrowser.performSearch(); window.sermonBrowser.switchView('search');" style="cursor: pointer; color: #d4a574;">
+                    <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('category', '${this.escapeHtml(c.category)}');" style="cursor: pointer; color: #d4a574;">
                         ${c.category}
                     </span>
                     <span class="item-count">${c.count}</span>
@@ -495,7 +520,7 @@ class SermonBrowser {
                     refs.forEach(ref => {
                         html += `
                             <div class="scripture-item" style="padding: 6px 0;">
-                                <span class="item-name" onclick="window.sermonBrowser.container.querySelector('#searchType').value='scripture'; window.sermonBrowser.container.querySelector('#searchQuery').value='${ref.reference}'; window.sermonBrowser.performSearch(); window.sermonBrowser.switchView('search');" style="cursor: pointer; color: #d4a574;">
+                                <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('scripture', '${this.escapeHtml(ref.reference)}');" style="cursor: pointer; color: #d4a574;">
                                     ${ref.reference}
                                 </span>
                                 <span class="item-count">${ref.count}</span>
@@ -550,7 +575,15 @@ class SermonBrowser {
                     throw new Error(result.error);
                 }
                 
-                const sermons = result.data;
+                let sermons = result.data;
+                
+                // Ensure sermons are sorted by date (newest first)
+                sermons.sort((a, b) => {
+                    const dateA = a.preached_date ? new Date(a.preached_date) : new Date(0);
+                    const dateB = b.preached_date ? new Date(b.preached_date) : new Date(0);
+                    return dateB - dateA; // Descending order (newest first)
+                });
+                
                 this.sermonsOffset += sermons.length;
                 this.sermonsHasMore = sermons.length === this.sermonsLimit;
                 
@@ -710,7 +743,15 @@ class SermonBrowser {
                 throw new Error(result.error);
             }
             
-            const sermons = result.data;
+            let sermons = result.data;
+            
+            // Ensure sermons are sorted by date (newest first)
+            sermons.sort((a, b) => {
+                const dateA = a.preached_date ? new Date(a.preached_date) : new Date(0);
+                const dateB = b.preached_date ? new Date(b.preached_date) : new Date(0);
+                return dateB - dateA; // Descending order (newest first)
+            });
+            
             this.sermonsOffset += sermons.length;
             this.sermonsHasMore = sermons.length === this.sermonsLimit;
             
@@ -797,7 +838,18 @@ class SermonBrowser {
                 throw new Error(result.error);
             }
             
-            const sermons = result.data;
+            let sermons = result.data;
+            
+            // Sort sermons by series_order (or date if no order)
+            sermons.sort((a, b) => {
+                if (a.series_order && b.series_order) {
+                    return a.series_order - b.series_order;
+                }
+                const dateA = a.preached_date ? new Date(a.preached_date) : new Date(0);
+                const dateB = b.preached_date ? new Date(b.preached_date) : new Date(0);
+                return dateA - dateB; // Ascending for series
+            });
+            
             if (sermons.length === 0) {
                 content.innerHTML = '<div style="padding: 12px; color: #999;">No sermons in this series</div>';
             } else {

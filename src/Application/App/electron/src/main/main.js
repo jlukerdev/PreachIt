@@ -450,6 +450,14 @@ ipcMain.handle('db-sermons-by-series', async (event, seriesId) => {
   }
 });
 
+ipcMain.handle('db-last-indexed', async (event) => {
+  try {
+    return { success: true, data: databaseService.getLastIndexed() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 function showAboutDialog() {
   dialog.showMessageBox(mainWindow, {
     type: 'info',

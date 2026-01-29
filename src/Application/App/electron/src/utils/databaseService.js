@@ -176,6 +176,18 @@ class DatabaseService {
     }
 
     /**
+     * Get last indexed timestamp
+     */
+    getLastIndexed() {
+        try {
+            const row = this.queryOne("SELECT value FROM index_metadata WHERE key = 'last_updated'");
+            return row ? row.value : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    /**
      * Get sermons for a specific category
      */
     searchByCategory(category) {
@@ -553,7 +565,7 @@ class DatabaseService {
                    ser.name as series_name
             FROM sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
-            ORDER BY s.preached_date, s.filename
+            ORDER BY s.preached_date DESC, s.title
             LIMIT ? OFFSET ?
         `, [limit, offset]);
 

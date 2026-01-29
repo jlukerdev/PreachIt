@@ -75,10 +75,17 @@
         .nav-items {
             list-style: none;
             flex: 1;
+            display: flex;
+            flex-direction: column;
+            height: 100%;
         }
 
         .nav-item {
             margin-bottom: 12px;
+        }
+
+        .nav-item-bottom {
+            margin-top: auto;
         }
 
         .nav-link {
@@ -375,7 +382,7 @@
             font-family: 'SF Mono', 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
             font-size: 13px;
             line-height: 1.4;
-            height: 300px;
+            height: 600px;
             overflow-y: auto;
             margin-bottom: 20px;
             border: 1px solid #333;
@@ -417,22 +424,31 @@
         .status-indicator {
             display: inline-flex;
             align-items: center;
-            gap: 8px;
-            padding: 8px 12px;
+            gap: 12px;
+            padding: 16px 20px;
             background-color: #f5f5f5;
-            border-radius: 6px;
-            font-size: 13px;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 600;
+            border: 2px solid #e0e0e0;
         }
 
         .status-dot {
-            width: 10px;
-            height: 10px;
+            width: 16px;
+            height: 16px;
             border-radius: 50%;
             animation: pulse 2s infinite;
+            box-shadow: 0 0 8px rgba(0, 0, 0, 0.2);
         }
 
         .status-dot.running {
             background-color: #51cf66;
+            box-shadow: 0 0 12px rgba(81, 207, 102, 0.6);
+        }
+
+        .status-dot.complete {
+            background-color: #4dabf7;
+            box-shadow: 0 0 12px rgba(77, 171, 247, 0.6);
         }
 
         .status-dot.stopped {
@@ -540,26 +556,23 @@
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link has-submenu" onclick="toggleSubmenu(this, event)">
-                        <span class="nav-icon">🗄️</span>
-                        <span class="nav-text">Library</span>
+                    <a class="nav-link" data-screen="index">
+                        <span class="nav-icon">🔄</span>
+                        <span class="nav-text">Indexing</span>
                     </a>
-                    <ul class="submenu">
-                        <li class="submenu-item">
-                            <a class="submenu-link" data-screen="index">
-                                <span class="nav-icon">🔄</span>
-                                <span class="nav-text">Index</span>
-                            </a>
-                        </li>
-                        <li class="submenu-item">
-                            <a class="submenu-link" data-screen="setup">
-                                <span class="nav-icon">⚙️</span>
-                                <span class="nav-text">Config</span>
-                            </a>
-                        </li>
-                    </ul>
+                </li>
+                <li class="nav-item nav-item-bottom">
+                    <a class="nav-link" data-screen="setup" aria-label="Config" title="Config">
+                        <span class="nav-icon">⚙️</span>
+                    </a>
                 </li>
             </ul>
+            <div style="padding: 12px 16px; border-top: 1px solid rgba(255,255,255,0.1); margin-top: auto;">
+                <div style="font-size: 11px; color: rgba(255,255,255,0.5); text-align: center;">
+                    <div>Last Indexed</div>
+                    <div id="sidebar-last-indexed" style="color: rgba(255,255,255,0.7); margin-top: 4px;" title="Never">Never</div>
+                </div>
+            </div>
         </aside>
 
         <!-- Main Content -->
@@ -658,12 +671,16 @@
             <div id="index" class="content-area">
                 <h1 class="content-title">📚 Index Sermons</h1>
                 <p class="content-subtitle">Process Your Sermon Library</p>
-
                 <div class="card">
                     <div class="card-header">Status</div>
-                    <div class="status-indicator" id="index-status">
-                        <span class="status-dot stopped"></span>
-                        <span>Ready to index</span>
+                    <div style="display: flex; align-items: center; justify-content: flex-start; gap: 20px; flex-wrap: wrap;">
+                        <div class="status-indicator" id="index-status">
+                            <span class="status-dot stopped"></span>
+                            <span>Ready to index</span>
+                        </div>
+                        <div style="font-size: 15px; font-weight: 600; color: #666;">
+                            <span id="index-last-indexed">Last indexed: Never</span>
+                        </div>
                     </div>
                 </div>
 
@@ -692,23 +709,7 @@
                     ▶️ START INDEXING
                 </button>
 
-                <div class="card" id="progress-card" style="display: none;">
-                    <div class="card-header">Progress</div>
-                    <div class="progress-container">
-                        <div class="progress-bar">
-                            <div class="progress-fill" id="progress-fill"></div>
-                        </div>
-                        <div class="progress-text" id="progress-text">0%</div>
-                    </div>
-                    <p style="font-size: 13px; color: #666; margin-bottom: 15px;">
-                        Currently processing: <strong id="current-file">-</strong>
-                    </p>
-                    <p style="font-size: 13px;">
-                        <span id="found-themes">0</span> themes, <span id="found-scriptures">0</span> scriptures found
-                    </p>
-                </div>
-
-                <div class="card" id="console-card" style="display: none;">
+                <div class="card" id="console-card" style="display: none; margin-top: 12px">
                     <div class="card-header">Console Output</div>
                     <div class="console-output" id="console"></div>
                 </div>

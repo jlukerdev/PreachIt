@@ -1,9 +1,6 @@
 
 ## Need to fix
 
-- Search
-        - Click on Scripture, Theme, etc - if the text has SP chars, it causes exception
-
 
 
 ## Todo
@@ -18,6 +15,7 @@
           - Uses the "sermon_scriptures" table to show detailed info about the scriptures that are used
           - Have a way to open or view the file
           - Show when the sermon was indexed
+          - Allow editing of certain details, such as the Summary
 
     - Sermon Browsing
         - Add sorting by date, grouping by month/year
@@ -28,7 +26,6 @@
         - Need better searching
         - For Category and Theme - use auto-complete text entry?
         - AI-powered search?
-        - Click on Scripture, Theme, etc - if the text has SP chars, it causes exception
         - Combine Book and Scripture into one search
     
     - Categories / Themes View
