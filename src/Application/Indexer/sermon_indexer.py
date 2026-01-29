@@ -265,13 +265,13 @@ class EnhancedSermonIndexer:
         
         # Old Testament books (1-39)
         for book in OLD_TESTAMENT_BOOKS:
-            books_data.append((book, 'OldTestament', sort_order))
+            books_data.append((book, 'OT', sort_order))
             sort_order += 1
         
         # New Testament books (40-66)
         sort_order = 1
         for book in NEW_TESTAMENT_BOOKS:
-            books_data.append((book, 'NewTestament', sort_order))
+            books_data.append((book, 'NT', sort_order))
             sort_order += 1
         
         # Insert all books
@@ -517,7 +517,7 @@ class EnhancedSermonIndexer:
         cursor.execute("INSERT INTO themes (theme_name) VALUES (?)", (theme_name,))
         return cursor.lastrowid
     
-    def _get_or_create_scripture(self, reference: str) -> int:
+    def _get_or_create_scripture(self, reference: str, book: str) -> int:
         """Get scripture ID or create if doesn't exist."""
         cursor = self.conn.cursor()
         cursor.execute("SELECT id FROM scriptures WHERE reference = ?", (reference,))
@@ -526,27 +526,26 @@ class EnhancedSermonIndexer:
         if result:
             return result[0]
         
-        # Parse reference - verses are optional, only book and chapter required
-        # Matches: "Genesis 1", "John 3:16", "Romans 8:28-30", "1 Samuel 2:4-8", "Genesis 35-45"
-        pattern = r'^((?:\d\s)?[A-Za-z\s]+?)\s*(\d+)(?::(\d+)(?:-(\d+))?|-(\d+))?$'
+        # Parse reference - book is already provided, extract chapter and verses
+        # Matches: "Genesis 1", "John 3:16", "1 Samuel 2:4-8", "Genesis 35-45", or just "1", "3:16", "8:28-30"
+        pattern = r'^(?:(?:\d\s)?[A-Za-z\s]+?\s+)?(\d+)(?::(\d+)(?:-(\d+))?|-(\d+))?$'
         match = re.match(pattern, reference.strip())
         
         if match:
-            book = match.group(1).strip()
-            chapter = int(match.group(2))
+            chapter = int(match.group(1))
             
-            # Check if this is a chapter range (group 5) or verse reference (group 3)
-            if match.group(5):  # Chapter range like "Genesis 35-45"
+            # Check if this is a chapter range (group 4) or verse reference (group 2)
+            if match.group(4):  # Chapter range like "35-45"
                 verse_start = None
                 verse_end = None
-            elif match.group(3):  # Verse reference like "John 3:16" or "Romans 8:28-30"
-                verse_start = int(match.group(3))
-                verse_end = int(match.group(4)) if match.group(4) else verse_start
-            else:  # Just chapter like "Genesis 1"
+            elif match.group(2):  # Verse reference like "3:16" or "8:28-30"
+                verse_start = int(match.group(2))
+                verse_end = int(match.group(3)) if match.group(3) else verse_start
+            else:  # Just chapter like "1"
                 verse_start = None
                 verse_end = None
         else:
-            book = reference
+            # If pattern doesn't match, set all to None
             chapter = None
             verse_start = None
             verse_end = None
@@ -715,8 +714,10 @@ class EnhancedSermonIndexer:
                     reference = scripture.get('reference', '')
                     context = scripture.get('context', '')
                     is_primary = scripture.get('primary', False)
+                    book = scripture.get('book', '')
                     
-                    scripture_id = self._get_or_create_scripture(reference)
+                    scripture_id = self._get_or_create_scripture(reference, book)
+
                     cursor.execute("""
                         INSERT INTO sermon_scriptures (sermon_id, scripture_id, context, primary_scripture)
                         VALUES (?, ?, ?, ?)

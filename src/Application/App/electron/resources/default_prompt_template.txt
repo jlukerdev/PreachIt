@@ -35,7 +35,7 @@ Return ONLY a valid JSON object with this exact structure:
   "scriptures": [
     {
       "reference": "Book Chapter[:Verse-Verse]",
-      "book": "Book Name",
+      "book": "The Book Name",
       "context": "How it's used in the sermon",
       "primary": true or false
     }
