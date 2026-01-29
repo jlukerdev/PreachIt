@@ -253,6 +253,8 @@
 }
 
 .result-title {
+    display: flex;
+    column-gap: 15px;
     font-size: 14px;
     font-weight: 600;
     color: #2a2a2a;
@@ -269,7 +271,7 @@
 .meta-tag {
     display: inline-block;
     font-size: 11px;
-    background-color: #f0f0f0;
+    background-color: #ebf5ff;
     padding: 4px 10px;
     border-radius: 4px;
     color: #666;

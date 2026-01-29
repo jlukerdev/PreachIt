@@ -192,6 +192,8 @@ class SermonBrowser {
             const stats = result.data;
 
             const overviewContent = this.container.querySelector('#overviewContent');
+            if (!overviewContent) return;
+            
             overviewContent.innerHTML = `
                 <div class="stats-grid">
                     <div class="stat-card" onclick="window.sermonBrowser.switchView('sermons', {mode: 'all'})" style="cursor: pointer;">
@@ -253,13 +255,15 @@ class SermonBrowser {
                 ` : ''}
             `;
         } catch (error) {
-            const overviewContent = this.container.querySelector('#overviewContent');
-            overviewContent.innerHTML = `
-                <div class="message message-error">
-                    <span class="message-icon">⚠️</span>
-                    <span>Unable to load statistics: ${error.message}</span>
-                </div>
-            `;
+            const overviewContent = this.container?.querySelector('#overviewContent');
+            if (overviewContent) {
+                overviewContent.innerHTML = `
+                    <div class="message message-error">
+                        <span class="message-icon">⚠️</span>
+                        <span>Unable to load statistics: ${error.message}</span>
+                    </div>
+                `;
+            }
         }
     }
 
@@ -398,16 +402,21 @@ class SermonBrowser {
             <div class="result-item" onclick="window.sermonBrowser.toggleSermonCard('${cardId}')" style="cursor: pointer;">
                 <div class="result-title">
                     ${sermon.title || sermon.filename}
-                    ${primaryScriptures.length > 0 ? `<span style="color: #7b7b7b; font-weight: 500; margin-left: 12px; font-size: 13px;">${primaryScriptures.join(', ')}</span>` : ''}
-                </div>
-                <div class="result-meta">
+                    ${primaryScriptures.length > 0 ? `<span class="meta-tag">${primaryScriptures.join(', ')}</span>` : ''}
                     ${sermon.series ? `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>` : ''}
-                    ${sermon.preached_date ? `<span class="meta-tag">📅 ${new Date(sermon.preached_date).toLocaleDateString()} @ ${sermon.preached_location}</span>` : ''}
-                    ${sermon.categories && sermon.categories.length > 0 ? sermon.categories.map(c => `<span class="meta-tag">📂 ${c}</span>`).join('') : ''}
                 </div>
+                <div class="result-summary">${sermon.summary || ''}</div>
                 <div id="${cardId}-more" style="text-align: left; padding-top: 2px; color: #999; font-size: 10px; #f0f0f0; margin-top: 8px;">More Info</div>
                 <div id="${cardId}-content" style="display: none;">
-                    <div class="result-summary">${sermon.summary || ''}</div>
+                    <div class="result-meta">
+                        ${sermon.preached_date ? `<span class="meta-tag">📅 ${new Date(sermon.preached_date).toLocaleDateString()} @ ${sermon.preached_location}</span>` : ''}
+                    </div>
+                    ${sermon.categories && sermon.categories.length > 0 ? `
+                        <div class="result-themes">
+                            <span class="tag-label">Categories:</span>
+                            ${sermon.categories.map(c => `<span class="tag">📂 ${c}</span>`).join('')}
+                        </div>
+                    ` : ''}
                     ${sermon.themes && sermon.themes.length > 0 ? `
                         <div class="result-themes">
                             <span class="tag-label">Themes:</span>
@@ -576,14 +585,6 @@ class SermonBrowser {
                 }
                 
                 let sermons = result.data;
-                
-                // Ensure sermons are sorted by date (newest first)
-                sermons.sort((a, b) => {
-                    const dateA = a.preached_date ? new Date(a.preached_date) : new Date(0);
-                    const dateB = b.preached_date ? new Date(b.preached_date) : new Date(0);
-                    return dateB - dateA; // Descending order (newest first)
-                });
-                
                 this.sermonsOffset += sermons.length;
                 this.sermonsHasMore = sermons.length === this.sermonsLimit;
                 
@@ -744,14 +745,6 @@ class SermonBrowser {
             }
             
             let sermons = result.data;
-            
-            // Ensure sermons are sorted by date (newest first)
-            sermons.sort((a, b) => {
-                const dateA = a.preached_date ? new Date(a.preached_date) : new Date(0);
-                const dateB = b.preached_date ? new Date(b.preached_date) : new Date(0);
-                return dateB - dateA; // Descending order (newest first)
-            });
-            
             this.sermonsOffset += sermons.length;
             this.sermonsHasMore = sermons.length === this.sermonsLimit;
             

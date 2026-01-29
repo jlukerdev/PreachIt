@@ -38,7 +38,7 @@ Return ONLY a valid JSON object with this exact structure:
   ],
   "summary": "2-3 sentence summary of main message",
   "preached": {
-    "date": "M/D/YYYY",
+    "date": "YYYY-MM-DD",
     "location": "Church Name, City"
   },
   "additional_metadata": {

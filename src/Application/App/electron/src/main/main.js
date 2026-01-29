@@ -414,14 +414,6 @@ ipcMain.handle('db-series-sermons', async (event, seriesId) => {
   }
 });
 
-// Get all sermons grouped by series
-ipcMain.handle('db-sermons-grouped', async (event, mode) => {
-  try {
-    return { success: true, data: databaseService.getAllSermonsGrouped(mode) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
 
 // Paginated sermons for infinite scroll
 ipcMain.handle('db-sermons-page', async (event, limit, offset) => {

@@ -206,7 +206,7 @@ class DatabaseService {
             LEFT JOIN series ser ON s.series_id = ser.id
             JOIN sermon_categories sc ON s.id = sc.sermon_id
             WHERE sc.category_id = ?
-            ORDER BY s.filename
+            ORDER BY date(s.preached_date) DESC, s.title
         `, [categoryId]);
 
         const results = sermons.map(sermon => {
@@ -264,6 +264,7 @@ class DatabaseService {
             JOIN sermon_themes st ON s.id = st.sermon_id
             JOIN themes t ON st.theme_id = t.id
             WHERE t.theme_name LIKE ?
+            ORDER BY date(s.preached_date) DESC, s.title
         `, [`%${theme}%`]);
 
         const results = sermons.map(sermon => {
@@ -322,6 +323,7 @@ class DatabaseService {
             JOIN sermon_scriptures ss ON s.id = ss.sermon_id
             JOIN scriptures sc ON ss.scripture_id = sc.id
             WHERE sc.reference LIKE ?
+            ORDER BY date(s.preached_date) DESC, s.title
         `, [`%${reference}%`]);
 
         const results = sermons.map(sermon => {
@@ -378,6 +380,7 @@ class DatabaseService {
             JOIN sermon_scriptures ss ON s.id = ss.sermon_id
             JOIN scriptures sc ON ss.scripture_id = sc.id
             WHERE sc.book LIKE ?
+            ORDER BY date(s.preached_date) DESC, s.title
         `, [`${book}%`]);
 
         const seen = new Set();
@@ -565,7 +568,7 @@ class DatabaseService {
                    ser.name as series_name
             FROM sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
-            ORDER BY s.preached_date DESC, s.title
+            ORDER BY date(s.preached_date) DESC, s.title
             LIMIT ? OFFSET ?
         `, [limit, offset]);
 
@@ -636,7 +639,7 @@ class DatabaseService {
             ORDER BY 
                 CASE WHEN s.series_order IS NOT NULL THEN 0 ELSE 1 END,
                 s.series_order,
-                s.preached_date
+                date(s.preached_date)
         `, [seriesId]);
 
         // Enrich with themes, categories, and scriptures
@@ -675,112 +678,6 @@ class DatabaseService {
                 scriptures: scriptures
             };
         });
-    }
-
-    /**
-     * Get all sermons grouped by series
-     * Returns object with series array and standalone sermons array
-     * @param {string} mode - 'all' to include all sermons, 'series' to only include sermons in a series
-     */
-    getAllSermonsGrouped(mode = 'all') {
-        // Get all sermons with series info (if any)
-        const query = mode === 'series' 
-            ? 
-            `SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
-                   s.preached_date, s.preached_location,
-                   ser.id as series_db_id, ser.name as series_name, 
-                   ser.description as series_description
-            FROM sermons s
-            INNER JOIN series ser ON s.series_id = ser.id
-            ORDER BY 
-                ser.name,
-                CASE WHEN s.series_order IS NOT NULL THEN 0 ELSE 1 END,
-                s.series_order,
-                s.preached_date`
-            : 
-            `SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
-                   s.preached_date, s.preached_location,
-                   ser.id as series_db_id, ser.name as series_name, 
-                   ser.description as series_description
-            FROM sermons s
-            LEFT JOIN series ser ON s.series_id = ser.id
-            ORDER BY 
-                s.preached_date,
-                s.filename`;
-
-        const allSermons = this.queryAll(query);
-
-        // Enrich all sermons with themes, categories, and scriptures
-        const enrichedSermons = allSermons.map(sermon => {
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            const categories = this.queryAll(`
-                SELECT c.category_name
-                FROM categories c
-                JOIN sermon_categories sc ON c.id = sc.category_id
-                WHERE sc.sermon_id = ?
-            `, [sermon.id]).map(r => r.category_name);
-
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
-
-            return {
-                filename: sermon.filename,
-                title: sermon.title,
-                summary: sermon.summary,
-                series: sermon.series_name,
-                series_id: sermon.series_db_id,
-                series_order: sermon.series_order,
-                series_description: sermon.series_description,
-                preached_date: sermon.preached_date,
-                preached_location: sermon.preached_location,
-                themes: themes,
-                categories: categories,
-                scriptures: scriptures
-            };
-        });
-
-        // Group by series
-        const seriesMap = new Map();
-        const standalone = [];
-
-        if (mode === 'series') {
-            // Group sermons by series
-            enrichedSermons.forEach(sermon => {
-                if (sermon.series_id) {
-                    // Sermon is part of a series
-                    if (!seriesMap.has(sermon.series_id)) {
-                        seriesMap.set(sermon.series_id, {
-                            id: sermon.series_id,
-                            name: sermon.series,
-                            description: sermon.series_description,
-                            sermons: []
-                        });
-                    }
-                    seriesMap.get(sermon.series_id).sermons.push(sermon);
-                }
-            });
-
-            return {
-                series: Array.from(seriesMap.values()),
-                standalone: []
-            };
-        } else {
-            // Return all sermons ungrouped
-            return {
-                series: [],
-                standalone: enrichedSermons
-            };
-        }
     }
 }
 

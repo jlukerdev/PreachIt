@@ -7,8 +7,6 @@
 
 - Features
 
-    - Show "last-indexed" date: One the Index page and at bottom of side-bar  
-
     - Sermon Info
           - Page that loads full details about a sermon
           - Could be either a new page to nav to, a pop-up or something that enables quick-access from the browser to the sermon and back
