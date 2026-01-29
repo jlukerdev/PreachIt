@@ -114,43 +114,6 @@ class EnhancedSermonIndexer:
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.row_factory = sqlite3.Row
 
-    def _get_default_prompt_template(self) -> str:
-        """Return the hardcoded default prompt template."""
-        return """Analyze this sermon outline and extract the following information:
-
-1. **Category**: Identify a main-category theological theme (e.g., Salvation, Grace, Faith, Sin, Redemption).
-
-2. **Key Themes**: Identify 2-3 major theological themes or topics covered. Keep the theme names concise (1-3 words each).
-
-3. **Scripture References**: List all Bible verses referenced, including:
-   - The reference (e.g., "John 3:16", "Romans 8:28-30")
-   - If a reference goes across chapters, (e.g. John 3:23 - 4:3), break it down into multiple segments so that the exact start/end verse is known for each chapter listed. Use the NKJV translation
-   - If only a chapter is mentioned (e.g., "Psalm 23"), assume the entire chapter is referenced.
-   - The book name (e.g., "John", "Romans")
-   - Brief context of how it's used (1 sentence)
-
-4. **Summary**: Provide a 2-3 sentence summary of the sermon's main message
-
-Format your response as JSON:
-{{
-  "category": "Main theological category",
-  "themes": ["theme1", "theme2", ...],
-  "scriptures": [
-    {{
-      "reference": "Book Chapter:Verse",
-      "book": "Book Name",
-      "context": "How it's used in the sermon"
-    }},
-    ...
-  ],
-  "summary": "Brief summary of main message"
-}}
-
-SERMON OUTLINE:
-{text}
-
-Return ONLY the JSON object, no other text."""
-        
     def _init_database_schema(self):
         """Initialize database schema."""
         cursor = self.conn.cursor()
@@ -175,11 +138,13 @@ Return ONLY the JSON object, no other text."""
                 file_hash TEXT NOT NULL,
                 last_modified TIMESTAMP,
                 indexed_at TIMESTAMP,
+                title TEXT,
                 summary TEXT,
                 series_id INTEGER,
                 series_order INTEGER,
                 preached_date DATE,
                 preached_location TEXT,
+                additional_metadata TEXT,
                 UNIQUE(filepath),
                 FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE SET NULL
             )
@@ -236,6 +201,7 @@ Return ONLY the JSON object, no other text."""
                 sermon_id INTEGER,
                 scripture_id INTEGER,
                 context TEXT,
+                primary_scripture BOOLEAN DEFAULT 0,
                 PRIMARY KEY (sermon_id, scripture_id),
                 FOREIGN KEY (sermon_id) REFERENCES sermons(id) ON DELETE CASCADE,
                 FOREIGN KEY (scripture_id) REFERENCES scriptures(id) ON DELETE CASCADE
@@ -393,102 +359,9 @@ Return ONLY the JSON object, no other text."""
         
         return cursor.lastrowid
     
-    def _extract_preached_metadata(self, filepath: Path) -> Tuple[Optional[str], Optional[str]]:
-        """
-        Extract preached date and location from document footer.
-        
-        Uses python-docx to read footer content directly.
-        
-        Returns:
-            Tuple of (date, location) or (None, None) if not found
-        """
-        try:
-            from docx import Document
-            
-            doc = Document(str(filepath))
-            
-            # Extract footer text from all sections
-            footer_text = []
-            for section in doc.sections:
-                footer = section.footer
-                for paragraph in footer.paragraphs:
-                    if paragraph.text.strip():
-                        footer_text.append(paragraph.text)
-            
-            footer_full = '\n'.join(footer_text)
-            
-            preached_date = None
-            preached_location = None
-            
-            # Search footer for preached information
-            lines = footer_full.split('\n')
-            
-            for line in lines:
-                line_lower = line.lower()
-                
-                if 'preached' in line_lower:
-                    # Extract date patterns
-                    # ISO format: 2024-01-15
-                    iso_match = re.search(r'(\d{4}-\d{2}-\d{2})', line)
-                    us_match = None
-                    long_match = None
 
-                    if iso_match:
-                        preached_date = iso_match.group(1)
-                    else:
-                        # US format: 1/15/2024 or 01/15/2024
-                        us_match = re.search(r'(\d{1,2}/\d{1,2}/\d{4})', line)
-                        if us_match:
-                            try:
-                                dt = datetime.strptime(us_match.group(1), '%m/%d/%Y')
-                                preached_date = dt.strftime('%Y-%m-%d')
-                            except:
-                                pass
-                        else:
-                            # Long format: January 15, 2024
-                            long_match = re.search(r'([A-Z][a-z]+ \d{1,2},? \d{4})', line)
-                            if long_match:
-                                try:
-                                    dt = datetime.strptime(long_match.group(1), '%B %d, %Y')
-                                    preached_date = dt.strftime('%Y-%m-%d')
-                                except:
-                                    try:
-                                        dt = datetime.strptime(long_match.group(1), '%B %d %Y')
-                                        preached_date = dt.strftime('%Y-%m-%d')
-                                    except:
-                                        pass
-                    
-                    # Extract location (text after date or after "at"/"@")
-                    location_text = re.sub(r'preached:?\s*', '', line_lower)
-                    if preached_date:
-                        # Remove date portion
-                        for date_str in [iso_match, us_match, long_match]:
-                            if date_str:
-                                location_text = location_text.replace(date_str.group(0).lower(), '')
-                    
-                    # Look for location markers
-                    at_match = re.search(r'(?:at|@)\s+(.+)', location_text)
-                    if at_match:
-                        preached_location = at_match.group(1).strip(' ,-')
-                    elif location_text.strip():
-                        # Take remaining text as location
-                        preached_location = location_text.strip(' ,-:')
-                    
-                    # Clean up location: remove special chars but preserve internal whitespace, convert to upper case
-                    if preached_location:
-                        # Remove all non-alphanumeric characters except spaces, strip leading/trailing whitespace, then convert to upper case
-                        preached_location = re.sub(r'[^a-zA-Z0-9\s]', '', preached_location).strip().upper()
-                    
-                    break
-            
-            return (preached_date, preached_location)
-            
-        except Exception as e:
-            self.SendOutput(f"Warning: Could not extract preached metadata: {e}", level="error")
-            return (None, None)
-    
     def _extract_text_from_docx(self, filepath: Path) -> str:
-        """Extract text from Word document body using python-docx."""
+        """Extract text from Word document body and footer using python-docx."""
         try:
             from docx import Document
             
@@ -500,7 +373,20 @@ Return ONLY the JSON object, no other text."""
                 if paragraph.text.strip():
                     body_text.append(paragraph.text)
             
-            return '\n'.join(body_text)
+            # Extract footer text from all sections
+            footer_text = []
+            for section in doc.sections:
+                footer = section.footer
+                for paragraph in footer.paragraphs:
+                    if paragraph.text.strip():
+                        footer_text.append(paragraph.text)
+            
+            # Combine body and footer with separator
+            combined_text = '\n'.join(body_text)
+            if footer_text:
+                combined_text += '\n\n--- FOOTER ---\n' + '\n'.join(footer_text)
+            
+            return combined_text
         except Exception as e:
             self.SendOutput(f"Error extracting text from {filepath}: {e}", level="error")
             return ""
@@ -521,7 +407,8 @@ Return ONLY the JSON object, no other text."""
         try:
             message = self.client.messages.create(
                 model="claude-haiku-4-5",
-                max_tokens=2000,
+                max_tokens=6000,
+                temperature=0.3,
                 messages=[{"role": "user", "content": prompt}]
             )
             
@@ -738,11 +625,6 @@ Return ONLY the JSON object, no other text."""
                     self.SendOutput(f"Warning: No text extracted", level="warning")
                     continue
                 
-                # Extract preached metadata
-                preached_date, preached_location = self._extract_preached_metadata(filepath)
-                if preached_date:
-                    self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""), level="trace")
-                
                 # Determine series order
                 series_order = None
                 if processAsSeries:
@@ -752,6 +634,14 @@ Return ONLY the JSON object, no other text."""
                 if self.settings.enable_claude_integration:  
                     self.SendOutput(f"Analyzing with Claude...", level="trace")
                     analysis = self._analyze_sermon_with_claude(text, filepath.name)
+                    
+                    # Extract preached date and location from Claude's analysis if available
+                    preached_data = analysis.get('preached', {})
+                    preached_date = preached_data.get('date') if isinstance(preached_data, dict) else None
+                    preached_location = preached_data.get('location') if isinstance(preached_data, dict) else None
+                    
+                    if preached_date:
+                        self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""), level="trace")
                 else:
                     self.SendOutput(f"Analyzing with Claude is disabled", level="trace")
 
@@ -761,24 +651,30 @@ Return ONLY the JSON object, no other text."""
                         "themes": [],
                         "scriptures": []
                     }
+                    preached_date = None
+                    preached_location = None
 
                 # Insert or update sermon
+                additional_metadata_json = json.dumps(analysis.get('additional_metadata', {})) if analysis.get('additional_metadata') else None
+                
                 cursor.execute("""
                     INSERT OR REPLACE INTO sermons 
-                    (filename, filepath, file_hash, last_modified, indexed_at, summary,
-                     series_id, series_order, preached_date, preached_location)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (filename, filepath, file_hash, last_modified, indexed_at, title, summary,
+                     series_id, series_order, preached_date, preached_location, additional_metadata)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     filepath.name,
                     str(filepath),
                     self._get_file_hash(filepath),
                     datetime.fromtimestamp(filepath.stat().st_mtime).isoformat(),
                     datetime.now().isoformat(),
+                    analysis.get('title', ''),
                     analysis.get('summary', ''),
                     series_id,
                     series_order,
                     preached_date,
-                    preached_location
+                    preached_location,
+                    additional_metadata_json
                 ))
                 
                 sermon_id = cursor.lastrowid
@@ -809,12 +705,13 @@ Return ONLY the JSON object, no other text."""
                 for scripture in analysis.get('scriptures', []):
                     reference = scripture.get('reference', '')
                     context = scripture.get('context', '')
+                    is_primary = scripture.get('primary', False)
                     
                     scripture_id = self._get_or_create_scripture(reference)
                     cursor.execute("""
-                        INSERT INTO sermon_scriptures (sermon_id, scripture_id, context)
-                        VALUES (?, ?, ?)
-                    """, (sermon_id, scripture_id, context))
+                        INSERT INTO sermon_scriptures (sermon_id, scripture_id, context, primary_scripture)
+                        VALUES (?, ?, ?, ?)
+                    """, (sermon_id, scripture_id, context, is_primary))
                 
                 self.conn.commit()
                 
