@@ -1,0 +1,64 @@
+Analyze this sermon outline and extract comprehensive metadata in JSON format.
+
+**Required Extractions:**
+
+1. **Title**: Extract the sermon title and the primary scripture reference listed next to it
+2. **Category**: Identify the main theological category (e.g., Salvation, Grace, Faith, Sin, Redemption, Discipleship, Sanctification)
+3. **Key Themes**: Identify 2-3 major theological themes or topics. Keep theme names concise (1-3 words each)
+4. **Scripture References**: List ALL Bible verses referenced with the following details:
+   - The complete reference (e.g., "John 3:16", "Romans 8:28-30")
+   - If a reference spans chapters (e.g., John 3:23-4:3), break it into separate entries per chapter
+   - The book name
+   - Brief context of how it's used (1 sentence)
+   - A "primary" boolean flag (true only for the main scripture in the title, false for all others)
+   - Use NKJV translation
+   - If only a chapter is mentioned (e.g., "Psalm 23"), assume the entire chapter
+5. **Summary**: Provide a 2-3 sentence summary of the sermon's main message
+6. **Preaching Details**: Extract date and location (often found in document footer or header)
+7. **Additional Metadata**:
+   - **Application Points**: List each main application point with:
+     - The point/action statement
+     - A short description explaining it
+   - **Tone**: Provide 1-3 keywords describing the sermon's tone (e.g., Challenging, Encouraging, Convicting, Pastoral, Prophetic, Celebratory, Instructional)
+
+**Output Format:**
+Return ONLY a valid JSON object with this exact structure:
+
+{
+  "title": "Sermon Title",
+  "category": "Main theological category",
+  "themes": ["theme1", "theme2", "theme3"],
+  "scriptures": [
+    {
+      "reference": "Book Chapter:Verse-Verse",
+      "book": "Book Name",
+      "context": "How it's used in the sermon",
+      "primary": true or false
+    }
+  ],
+  "summary": "2-3 sentence summary of main message",
+  "preached": {
+    "date": "M/D/YYYY",
+    "location": "Church Name, City"
+  },
+  "additional_metadata": {
+    "application_points": [
+      {
+        "point": "Main application statement",
+        "description": "Brief explanation of what this means practically"
+      }
+    ],
+    "tone": ["keyword1", "keyword2", "keyword3"]
+  }
+}
+
+**Important Notes:**
+- Return ONLY the JSON object, no additional text or explanation
+- Ensure all JSON is properly formatted and valid
+- Mark only the scripture reference from the title as "primary": true
+- All other scripture references should have "primary": false
+- Extract application points from the sermon's main teaching sections
+- Tone keywords should reflect the overall feeling and approach of the sermon
+
+SERMON OUTLINE:
+{text}

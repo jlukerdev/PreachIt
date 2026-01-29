@@ -46,6 +46,7 @@ class IndexerSettings:
     is_running_as_app: bool = False
     enable_claude_integration: bool = False
     force_reindex: bool = False
+    prompt_template: str = ""
 
 
 class OutputHandler:
@@ -97,6 +98,7 @@ class EnhancedSermonIndexer:
         self.client = anthropic.Anthropic()
         self.conn = None
         self.output_handler = OutputHandler(is_running_as_app=settings.is_running_as_app)
+        self.prompt_template = settings.prompt_template if settings.prompt_template else self._get_default_prompt_template()
 
         self._backup_database()
         self._init_database()
@@ -111,6 +113,43 @@ class EnhancedSermonIndexer:
         self.conn = sqlite3.connect(Path(self.settings.db_path))
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.row_factory = sqlite3.Row
+
+    def _get_default_prompt_template(self) -> str:
+        """Return the hardcoded default prompt template."""
+        return """Analyze this sermon outline and extract the following information:
+
+1. **Category**: Identify a main-category theological theme (e.g., Salvation, Grace, Faith, Sin, Redemption).
+
+2. **Key Themes**: Identify 2-3 major theological themes or topics covered. Keep the theme names concise (1-3 words each).
+
+3. **Scripture References**: List all Bible verses referenced, including:
+   - The reference (e.g., "John 3:16", "Romans 8:28-30")
+   - If a reference goes across chapters, (e.g. John 3:23 - 4:3), break it down into multiple segments so that the exact start/end verse is known for each chapter listed. Use the NKJV translation
+   - If only a chapter is mentioned (e.g., "Psalm 23"), assume the entire chapter is referenced.
+   - The book name (e.g., "John", "Romans")
+   - Brief context of how it's used (1 sentence)
+
+4. **Summary**: Provide a 2-3 sentence summary of the sermon's main message
+
+Format your response as JSON:
+{{
+  "category": "Main theological category",
+  "themes": ["theme1", "theme2", ...],
+  "scriptures": [
+    {{
+      "reference": "Book Chapter:Verse",
+      "book": "Book Name",
+      "context": "How it's used in the sermon"
+    }},
+    ...
+  ],
+  "summary": "Brief summary of main message"
+}}
+
+SERMON OUTLINE:
+{text}
+
+Return ONLY the JSON object, no other text."""
         
     def _init_database_schema(self):
         """Initialize database schema."""
@@ -476,40 +515,8 @@ class EnhancedSermonIndexer:
     
     def _analyze_sermon_with_claude(self, text: str, filename: str) -> Dict:
         """Use Claude to analyze sermon content."""
-        prompt = f"""Analyze this sermon outline and extract the following information:
-
-1. **Category**: Identify a main-category theological theme (e.g., Salvation, Grace, Faith, Sin, Redemption).
-
-2. **Key Themes**: Identify 2-3 major theological themes or topics covered. Keep the theme names concise (1-3 words each).
-
-3. **Scripture References**: List all Bible verses referenced, including:
-   - The reference (e.g., "John 3:16", "Romans 8:28-30")
-   - If a reference goes across chapters, (e.g. John 3:23 - 4:3), break it down into multiple segments so that the exact start/end verse is known for each chapter listed. Use the NKJV translation
-   - If only a chapter is mentioned (e.g., "Psalm 23"), assume the entire chapter is referenced.
-   - The book name (e.g., "John", "Romans")
-   - Brief context of how it's used (1 sentence)
-
-4. **Summary**: Provide a 2-3 sentence summary of the sermon's main message
-
-Format your response as JSON:
-{{
-  "category": "Main theological category",
-  "themes": ["theme1", "theme2", ...],
-  "scriptures": [
-    {{
-      "reference": "Book Chapter:Verse",
-      "book": "Book Name",
-      "context": "How it's used in the sermon"
-    }},
-    ...
-  ],
-  "summary": "Brief summary of main message"
-}}
-
-SERMON OUTLINE:
-{text}
-
-Return ONLY the JSON object, no other text."""
+        # Use the loaded prompt template and substitute {text} with the actual sermon text
+        prompt = self.prompt_template.replace('{text}', text)
 
         try:
             message = self.client.messages.create(
@@ -870,6 +877,7 @@ def main():
         force_reindex = options.get('reindex', False)
         api_key = options.get('anthropicApiKey', '')
         enable_claude = options.get('enableClaudeIntegration', False)
+        prompt_template = options.get('promptTemplate', '')
         
         # Set Anthropic API key if provided
         if enable_claude and api_key:
@@ -884,7 +892,8 @@ def main():
             db_path=database,
             is_running_as_app=True,
             enable_claude_integration=enable_claude,
-            force_reindex=force_reindex
+            force_reindex=force_reindex,
+            prompt_template=prompt_template
         )
     else:
         # Standard CLI usage

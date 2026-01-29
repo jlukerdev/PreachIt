@@ -207,11 +207,34 @@ ipcMain.handle('save-config', async (event, config) => {
   return configManager.save(config);
 });
 
+// Prompt template operations
+ipcMain.handle('get-prompt-template', async (event) => {
+  return configManager.getPromptTemplate();
+});
+
+ipcMain.handle('get-default-prompt-template', async (event) => {
+  return configManager.getDefaultPromptTemplate();
+});
+
+ipcMain.handle('save-prompt-template', async (event, promptText) => {
+  return configManager.savePromptTemplate(promptText);
+});
+
+ipcMain.handle('reset-prompt-template', async (event) => {
+  return configManager.resetPromptTemplate();
+});
+
 // Start Python processes
 ipcMain.handle('start-indexer', async (event, options) => {
   const { spawn } = require('child_process');
   
   try {
+    // Get the prompt template and add it to options
+    const promptTemplate = configManager.getPromptTemplate();
+    if (promptTemplate) {
+      options.promptTemplate = promptTemplate;
+    }
+    
     // Get the correct paths for Python and script based on whether app is packaged
     let pythonExe, pythonScript;
     

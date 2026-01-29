@@ -7,6 +7,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   selectFolder: (title) => ipcRenderer.invoke('select-folder', title),
   selectFile: (title) => ipcRenderer.invoke('select-file', title),
   
+  // Prompt template management
+  getPromptTemplate: () => ipcRenderer.invoke('get-prompt-template'),
+  getDefaultPromptTemplate: () => ipcRenderer.invoke('get-default-prompt-template'),
+  savePromptTemplate: (promptText) => ipcRenderer.invoke('save-prompt-template', promptText),
+  resetPromptTemplate: () => ipcRenderer.invoke('reset-prompt-template'),
+  
   // Folder management
   getSubfolders: (basePath) => ipcRenderer.invoke('get-subfolders', basePath),
   updateLibraryMarkers: (options) => ipcRenderer.invoke('update-library-markers', options),

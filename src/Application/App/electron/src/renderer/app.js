@@ -108,13 +108,13 @@ const app = {
             if (window.electronAPI) {
                 this.config = await window.electronAPI.getConfig();
             }
-            this.populateConfigUI();
+            await this.populateConfigUI();
         } catch (error) {
             console.error('Error loading config:', error);
         }
     },
 
-    populateConfigUI() {
+    async populateConfigUI() {
         document.getElementById('api-key').value = this.config.apiKey;
         document.getElementById('sermon-folder').value = this.config.sermonFolder;
         document.getElementById('db-location').value = this.config.databaseLocation;
@@ -123,6 +123,12 @@ const app = {
         // If sermon folder is configured, discover and restore library folders
         if (this.config.sermonFolder) {
             this.discoverLibraryFolders(this.config.sermonFolder);
+        }
+
+        // Load prompt template
+        const promptTemplate = await window.electronAPI.getPromptTemplate();
+        if (promptTemplate) {
+            document.getElementById('prompt-template').value = promptTemplate;
         }
     },
 
@@ -135,6 +141,12 @@ const app = {
         try {
             if (window.electronAPI) {
                 await window.electronAPI.saveConfig(this.config);
+                
+                // Save prompt template
+                const promptTemplate = document.getElementById('prompt-template').value;
+                if (promptTemplate) {
+                    await window.electronAPI.savePromptTemplate(promptTemplate);
+                }
             }
 
             // Reinitialize sermon browser with new settings
@@ -323,6 +335,25 @@ const app = {
             }
         } catch (error) {
             console.error('Error selecting folder:', error);
+        }
+    },
+
+    async resetPromptTemplate() {
+        try {
+            if (window.electronAPI) {
+                const confirmed = confirm('Reset prompt template to default? This will discard any custom changes.');
+                if (confirmed) {
+                    await window.electronAPI.resetPromptTemplate();
+                    const defaultPrompt = await window.electronAPI.getDefaultPromptTemplate();
+                    if (defaultPrompt) {
+                        document.getElementById('prompt-template').value = defaultPrompt;
+                        alert('Prompt template reset to default successfully!');
+                    }
+                }
+            }
+        } catch (error) {
+            console.error('Error resetting prompt template:', error);
+            alert('Error resetting prompt template: ' + error.message);
         }
     },
 
