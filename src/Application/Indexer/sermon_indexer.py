@@ -527,15 +527,24 @@ class EnhancedSermonIndexer:
             return result[0]
         
         # Parse reference - verses are optional, only book and chapter required
-        # Matches: "Genesis 1", "John 3:16", "Romans 8:28-30", "1 Samuel 2:4-8"
-        pattern = r'^((?:\d\s)?[A-Za-z\s]+?)\s*(\d+)(?::(\d+)(?:-(\d+))?)?$'
+        # Matches: "Genesis 1", "John 3:16", "Romans 8:28-30", "1 Samuel 2:4-8", "Genesis 35-45"
+        pattern = r'^((?:\d\s)?[A-Za-z\s]+?)\s*(\d+)(?::(\d+)(?:-(\d+))?|-(\d+))?$'
         match = re.match(pattern, reference.strip())
         
         if match:
             book = match.group(1).strip()
             chapter = int(match.group(2))
-            verse_start = int(match.group(3)) if match.group(3) else None
-            verse_end = int(match.group(4)) if match.group(4) else verse_start
+            
+            # Check if this is a chapter range (group 5) or verse reference (group 3)
+            if match.group(5):  # Chapter range like "Genesis 35-45"
+                verse_start = None
+                verse_end = None
+            elif match.group(3):  # Verse reference like "John 3:16" or "Romans 8:28-30"
+                verse_start = int(match.group(3))
+                verse_end = int(match.group(4)) if match.group(4) else verse_start
+            else:  # Just chapter like "Genesis 1"
+                verse_start = None
+                verse_end = None
         else:
             book = reference
             chapter = None
