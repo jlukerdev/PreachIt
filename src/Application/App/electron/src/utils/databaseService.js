@@ -188,7 +188,7 @@ class DatabaseService {
         const categoryId = catRow.id;
 
         const sermons = this.queryAll(`
-            SELECT s.id, s.filename, s.summary, s.series_id, s.series_order,
+            SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location, ser.name as series_name
             FROM sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
@@ -214,16 +214,17 @@ class DatabaseService {
                 WHERE sc.sermon_id = ?
             `, [sermon.id]).map(r => r.category_name);
 
-            // Get scriptures
+            // Get scriptures with primary flag
             const scriptures = this.queryAll(`
-                SELECT sc.reference
+                SELECT sc.reference, ss.primary_scripture
                 FROM scriptures sc
                 JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
                 WHERE ss.sermon_id = ?
-            `, [sermon.id]).map(r => r.reference);
+            `, [sermon.id]);
 
             return {
                 filename: sermon.filename,
+                title: sermon.title,
                 summary: sermon.summary,
                 series: sermon.series_name,
                 series_order: sermon.series_order,
@@ -244,7 +245,7 @@ class DatabaseService {
      */
     searchByTheme(theme) {
         const sermons = this.queryAll(`
-            SELECT DISTINCT s.id, s.filename, s.summary, s.series_id, s.series_order,
+            SELECT DISTINCT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location, ser.name as series_name
             FROM sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
@@ -270,16 +271,17 @@ class DatabaseService {
                 WHERE sc.sermon_id = ?
             `, [sermon.id]).map(r => r.category_name);
 
-            // Get scriptures
+            // Get scriptures with primary flag
             const scriptures = this.queryAll(`
-                SELECT sc.reference
+                SELECT sc.reference, ss.primary_scripture
                 FROM scriptures sc
                 JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
                 WHERE ss.sermon_id = ?
-            `, [sermon.id]).map(r => r.reference);
+            `, [sermon.id]);
 
             return {
                 filename: sermon.filename,
+                title: sermon.title,
                 summary: sermon.summary,
                 series: sermon.series_name,
                 series_order: sermon.series_order,
@@ -300,7 +302,7 @@ class DatabaseService {
      */
     searchByScripture(reference) {
         const sermons = this.queryAll(`
-            SELECT DISTINCT s.id, s.filename, s.summary, s.series_id, s.series_order,
+            SELECT DISTINCT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location, ser.name as series_name,
                    ss.context, sc.reference
             FROM sermons s
@@ -327,16 +329,17 @@ class DatabaseService {
                 WHERE sc.sermon_id = ?
             `, [sermon.id]).map(r => r.category_name);
 
-            // Get all scriptures for this sermon
+            // Get all scriptures for this sermon with primary flag
             const scriptures = this.queryAll(`
-                SELECT sc.reference
+                SELECT sc.reference, ss.primary_scripture
                 FROM scriptures sc
                 JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
                 WHERE ss.sermon_id = ?
-            `, [sermon.id]).map(r => r.reference);
+            `, [sermon.id]);
 
             return {
                 filename: sermon.filename,
+                title: sermon.title,
                 summary: sermon.summary,
                 series: sermon.series_name,
                 series_order: sermon.series_order,
@@ -358,7 +361,7 @@ class DatabaseService {
      */
     searchByBook(book) {
         const sermons = this.queryAll(`
-            SELECT DISTINCT s.id, s.filename, s.summary
+            SELECT DISTINCT s.id, s.filename, s.title, s.summary
             FROM sermons s
             JOIN sermon_scriptures ss ON s.id = ss.sermon_id
             JOIN scriptures sc ON ss.scripture_id = sc.id
@@ -382,16 +385,17 @@ class DatabaseService {
                 WHERE st.sermon_id = ?
             `, [sermon.id]).map(r => r.theme_name);
 
-            // Get scriptures from this book
+            // Get scriptures from this book with primary flag
             const scriptures = this.queryAll(`
-                SELECT sc.reference
+                SELECT sc.reference, ss.primary_scripture
                 FROM scriptures sc
                 JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
                 WHERE ss.sermon_id = ? AND sc.book LIKE ?
-            `, [sermon.id, `${book}%`]).map(r => r.reference);
+            `, [sermon.id, `${book}%`]);
 
             results.push({
                 filename: sermon.filename,
+                title: sermon.title,
                 summary: sermon.summary,
                 all_themes: themes,
                 scriptures: scriptures
@@ -406,7 +410,7 @@ class DatabaseService {
      */
     fulltextSearch(query) {
         const sermons = this.queryAll(`
-            SELECT s.id, s.filename, s.summary
+            SELECT s.id, s.filename, s.title, s.summary
             FROM sermons s
             JOIN sermons_fts fts ON s.id = fts.rowid
             WHERE sermons_fts MATCH ?
@@ -423,16 +427,17 @@ class DatabaseService {
                 WHERE st.sermon_id = ?
             `, [sermon.id]).map(r => r.theme_name);
 
-            // Get scriptures
+            // Get scriptures with primary flag
             const scriptures = this.queryAll(`
-                SELECT sc.reference
+                SELECT sc.reference, ss.primary_scripture
                 FROM scriptures sc
                 JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
                 WHERE ss.sermon_id = ?
-            `, [sermon.id]).map(r => r.reference);
+            `, [sermon.id]);
 
             return {
                 filename: sermon.filename,
+                title: sermon.title,
                 summary: sermon.summary,
                 all_themes: themes,
                 scriptures: scriptures
@@ -529,7 +534,7 @@ class DatabaseService {
      */
     getSeriesSermons(seriesId) {
         return this.queryAll(`
-            SELECT id, filename, summary, series_order, preached_date, preached_location
+            SELECT id, filename, title, summary, series_order, preached_date, preached_location
             FROM sermons
             WHERE series_id = ?
             ORDER BY series_order, filename
@@ -543,7 +548,7 @@ class DatabaseService {
      */
     getSermonsPage(limit = 25, offset = 0) {
         const sermons = this.queryAll(`
-            SELECT s.id, s.filename, s.summary, s.series_id, s.series_order,
+            SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location,
                    ser.name as series_name
             FROM sermons s
@@ -569,14 +574,15 @@ class DatabaseService {
             `, [sermon.id]).map(r => r.category_name);
 
             const scriptures = this.queryAll(`
-                SELECT sc.reference
+                SELECT sc.reference, ss.primary_scripture
                 FROM scriptures sc
                 JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
                 WHERE ss.sermon_id = ?
-            `, [sermon.id]).map(r => r.reference);
+            `, [sermon.id]);
 
             return {
                 filename: sermon.filename,
+                title: sermon.title,
                 summary: sermon.summary,
                 series: sermon.series_name,
                 series_order: sermon.series_order,
@@ -609,7 +615,7 @@ class DatabaseService {
      */
     getSermonsBySeries(seriesId) {
         const sermons = this.queryAll(`
-            SELECT s.id, s.filename, s.summary, s.series_id, s.series_order,
+            SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location,
                    ser.name as series_name
             FROM sermons s
@@ -638,14 +644,15 @@ class DatabaseService {
             `, [sermon.id]).map(r => r.category_name);
 
             const scriptures = this.queryAll(`
-                SELECT sc.reference
+                SELECT sc.reference, ss.primary_scripture
                 FROM scriptures sc
                 JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
                 WHERE ss.sermon_id = ?
-            `, [sermon.id]).map(r => r.reference);
+            `, [sermon.id]);
 
             return {
                 filename: sermon.filename,
+                title: sermon.title,
                 summary: sermon.summary,
                 series: sermon.series_name,
                 series_order: sermon.series_order,
@@ -667,7 +674,7 @@ class DatabaseService {
         // Get all sermons with series info (if any)
         const query = mode === 'series' 
             ? 
-            `SELECT s.id, s.filename, s.summary, s.series_id, s.series_order,
+            `SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location,
                    ser.id as series_db_id, ser.name as series_name, 
                    ser.description as series_description
@@ -679,7 +686,7 @@ class DatabaseService {
                 s.series_order,
                 s.preached_date`
             : 
-            `SELECT s.id, s.filename, s.summary, s.series_id, s.series_order,
+            `SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location,
                    ser.id as series_db_id, ser.name as series_name, 
                    ser.description as series_description
@@ -708,14 +715,15 @@ class DatabaseService {
             `, [sermon.id]).map(r => r.category_name);
 
             const scriptures = this.queryAll(`
-                SELECT sc.reference
+                SELECT sc.reference, ss.primary_scripture
                 FROM scriptures sc
                 JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
                 WHERE ss.sermon_id = ?
-            `, [sermon.id]).map(r => r.reference);
+            `, [sermon.id]);
 
             return {
                 filename: sermon.filename,
+                title: sermon.title,
                 summary: sermon.summary,
                 series: sermon.series_name,
                 series_id: sermon.series_db_id,

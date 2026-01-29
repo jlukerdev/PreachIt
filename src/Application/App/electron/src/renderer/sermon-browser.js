@@ -384,9 +384,33 @@ class SermonBrowser {
      */
     renderSermonCard(sermon) {
         const cardId = `sermon-${Math.random().toString(36).substr(2, 9)}`;
+        
+        // Separate primary and supporting scriptures
+        const primaryScriptures = [];
+        const supportingScriptures = [];
+        
+        if (sermon.scriptures && sermon.scriptures.length > 0) {
+            sermon.scriptures.forEach(scripture => {
+                // Handle both object format {reference, primary_scripture} and string format
+                if (typeof scripture === 'object') {
+                    if (scripture.primary_scripture) {
+                        primaryScriptures.push(scripture.reference);
+                    } else {
+                        supportingScriptures.push(scripture.reference);
+                    }
+                } else {
+                    // Fallback for string format (old data)
+                    supportingScriptures.push(scripture);
+                }
+            });
+        }
+        
         return `
             <div class="result-item" onclick="window.sermonBrowser.toggleSermonCard('${cardId}')" style="cursor: pointer;">
-                <div class="result-title">${sermon.filename}</div>
+                <div class="result-title">
+                    ${sermon.title || sermon.filename}
+                    ${primaryScriptures.length > 0 ? `<span style="color: #999; font-weight: normal; margin-left: 12px; font-size: 13px;">${primaryScriptures.join(', ')}</span>` : ''}
+                </div>
                 <div class="result-meta">
                     ${sermon.series ? `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>` : ''}
                     ${sermon.preached_date ? `<span class="meta-tag">📅 ${new Date(sermon.preached_date).toLocaleDateString()} @ ${sermon.preached_location}</span>` : ''}
@@ -401,10 +425,10 @@ class SermonBrowser {
                             ${sermon.themes.map(t => `<span class="tag">${t}</span>`).join('')}
                         </div>
                     ` : ''}
-                    ${sermon.scriptures && sermon.scriptures.length > 0 ? `
+                    ${supportingScriptures.length > 0 ? `
                         <div class="result-scriptures">
-                            <span class="tag-label">Scriptures:</span>
-                            ${sermon.scriptures.map(s => `<span class="tag">${s}</span>`).join('')}
+                            <span class="tag-label">Supporting Verses:</span>
+                            ${supportingScriptures.map(s => `<span class="tag">${s}</span>`).join('')}
                         </div>
                     ` : ''}
                 </div>

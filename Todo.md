@@ -8,16 +8,6 @@
 
 ## Todo
 
-- See Claude project and prompt for extracting additional data from the document
-- Update the prompt in .py file (store it somewhere else).
-        - Maybe even consider being able to set the prompt in the Config and save it to its own file. Have a "reset" that sets back to default
-        - would need to be able to default the prompt before saved
-- Add new properties to the Db. Store the metadata as a single column in JSON
-- Update the queries and UI to use the new data
-        - Title instead of document name
-        - Scripture.primary flag
-                  - show this in main sermon-card info
-                  - other scriptures shown as "Supporting Verses"  
 
 UI
 
