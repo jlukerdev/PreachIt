@@ -8,16 +8,6 @@
 
 ## Todo
 
-
-UI
-
-- Menu
-    - Move the horz browser menus as submenus under "Browse" menu
-        - Browse menu will load "Overview"
-    - Create new "Library" menu, make Index and Settings submenus
-        - Index needs a new icon
-    - make the sidebar pinnable
-
 - Features
 
     - Show "last-indexed" date: One the Index page and at bottom of side-bar  
@@ -50,5 +40,4 @@ UI
 
 AI Processing
 
-- Use AI to get preached metadata
 - Batches ?

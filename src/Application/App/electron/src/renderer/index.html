@@ -105,6 +105,59 @@
             border-left-color: var(--accent-gold);
         }
 
+        .nav-link.has-submenu::after {
+            content: '▼';
+            margin-left: auto;
+            font-size: 10px;
+            transition: transform 0.3s ease;
+        }
+
+        .nav-link.has-submenu.expanded::after {
+            transform: rotate(180deg);
+        }
+
+        .submenu {
+            list-style: none;
+            margin-left: 12px;
+            margin-top: 4px;
+            margin-bottom: 8px;
+            overflow: hidden;
+            max-height: 0;
+            transition: max-height 0.3s ease;
+        }
+
+        .submenu.expanded {
+            max-height: 500px;
+        }
+
+        .submenu-item {
+            margin-bottom: 4px;
+        }
+
+        .submenu-link {
+            display: flex;
+            align-items: center;
+            padding: 8px 12px;
+            color: rgba(255, 255, 255, 0.6);
+            text-decoration: none;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 13px;
+            border-left: 2px solid transparent;
+        }
+
+        .submenu-link:hover {
+            background-color: rgba(255, 255, 255, 0.05);
+            color: var(--text-light);
+        }
+
+        .submenu-link.active {
+            background-color: rgba(212, 165, 116, 0.15);
+            color: var(--accent-gold);
+            border-left-color: var(--accent-gold);
+        }
+
         .nav-icon {
             margin-right: 12px;
             font-size: 18px;
@@ -447,26 +500,64 @@
         <aside class="sidebar">
             <div class="logo">
                 <div class="logo-icon">📚</div>
-                <span>Sermon Library</span>
+                <span class="logo-text">Sermon Library</span>
             </div>
             <ul class="nav-items">
                 <li class="nav-item">
-                    <a class="nav-link active" data-screen="browse">
-                        <span class="nav-icon">📖</span>
-                        <span>Browse</span>
+                    <a class="nav-link active" data-screen="browse" data-view="overview">
+                        <span class="nav-icon">📊</span>
+                        <span class="nav-text">Overview</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link" data-screen="index">
-                        <span class="nav-icon">📚</span>
-                        <span>Index</span>
+                    <a class="nav-link" data-screen="browse" data-view="sermons">
+                        <span class="nav-icon">📑</span>
+                        <span class="nav-text">Sermons</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link" data-screen="setup">
-                        <span class="nav-icon">⚙️</span>
-                        <span>Setup</span>
+                    <a class="nav-link" data-screen="browse" data-view="categories">
+                        <span class="nav-icon">📂</span>
+                        <span class="nav-text">Categories</span>
                     </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" data-screen="browse" data-view="themes">
+                        <span class="nav-icon">💡</span>
+                        <span class="nav-text">Themes</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" data-screen="browse" data-view="scriptures">
+                        <span class="nav-icon">✝️</span>
+                        <span class="nav-text">Scriptures</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" data-screen="browse" data-view="search">
+                        <span class="nav-icon">🔍</span>
+                        <span class="nav-text">Search</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link has-submenu" onclick="toggleSubmenu(this, event)">
+                        <span class="nav-icon">🗄️</span>
+                        <span class="nav-text">Library</span>
+                    </a>
+                    <ul class="submenu">
+                        <li class="submenu-item">
+                            <a class="submenu-link" data-screen="index">
+                                <span class="nav-icon">🔄</span>
+                                <span class="nav-text">Index</span>
+                            </a>
+                        </li>
+                        <li class="submenu-item">
+                            <a class="submenu-link" data-screen="setup">
+                                <span class="nav-icon">⚙️</span>
+                                <span class="nav-text">Config</span>
+                            </a>
+                        </li>
+                    </ul>
                 </li>
             </ul>
         </aside>
@@ -630,6 +721,23 @@
         </main>
     </div>
 
+    <script>
+        // Toggle submenu expansion
+        function toggleSubmenu(element, event) {
+            if (event) event.preventDefault();
+            
+            const submenu = element.nextElementSibling;
+            const isExpanded = element.classList.contains('expanded');
+            
+            if (isExpanded) {
+                element.classList.remove('expanded');
+                submenu.classList.remove('expanded');
+            } else {
+                element.classList.add('expanded');
+                submenu.classList.add('expanded');
+            }
+        }
+    </script>
     <script src="sermon-browser.js"></script>
     <script src="app.js"></script>
 </body>

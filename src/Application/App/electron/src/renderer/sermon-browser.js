@@ -8,7 +8,7 @@ class SermonBrowser {
     constructor(containerId, config) {
         this.container = document.getElementById(containerId);
         this.config = config || {};
-        this.currentView = 'overview';
+        this.currentView = config.initialView || 'overview';
         this.serverConnected = false;
         this.dbPath = config.dbPath || null;
         
@@ -34,43 +34,16 @@ class SermonBrowser {
         this.renderHTML();
         this.attachEventListeners();
         await this.checkConnection();  // Wait for connection before loading data
-        this.loadOverview();
+        
+        // Load the initial view
+        this.switchView(this.currentView);
     }
 
     renderHTML() {
         this.container.innerHTML = `
             <div class="sermon-browser">
-                <div class="sermon-browser-content">
-                    <aside class="sermon-browser-sidebar">
-                        <nav class="sermon-browser-nav-menu">
-                            <button class="sermon-browser-nav-item active" data-view="overview">
-                                <span class="sermon-browser-nav-icon">📊</span>
-                                Overview
-                            </button>
-                            <button class="sermon-browser-nav-item" data-view="search">
-                                <span class="sermon-browser-nav-icon">🔍</span>
-                                Search
-                            </button>
-                            <button class="sermon-browser-nav-item" data-view="sermons">
-                                <span class="sermon-browser-nav-icon">📖</span>
-                                Sermons
-                            </button>
-                            <button class="sermon-browser-nav-item" data-view="categories">
-                                <span class="sermon-browser-nav-icon">📂</span>
-                                Categories
-                            </button>
-                            <button class="sermon-browser-nav-item" data-view="themes">
-                                <span class="sermon-browser-nav-icon">💡</span>
-                                Themes
-                            </button>
-                            <button class="sermon-browser-nav-item" data-view="scriptures">
-                                <span class="sermon-browser-nav-icon">✝️</span>
-                                Scriptures
-                            </button>
-                        </nav>
-                    </aside>
-
-                    <main class="sermon-browser-main">
+                <div class="sermon-browser-content" style="width: 100%;">
+                    <main class="sermon-browser-main" style="width: 100%;"
                         <!-- Overview View -->
                         <div class="sermon-browser-view active" id="overview">
                             <h1 class="content-title">📊 Overview</h1>
@@ -146,14 +119,6 @@ class SermonBrowser {
     }
 
     attachEventListeners() {
-        // Nav items
-        this.container.querySelectorAll('.sermon-browser-nav-item').forEach(item => {
-            item.addEventListener('click', (e) => {
-                const view = e.currentTarget.dataset.view;
-                this.switchView(view);
-            });
-        });
-
         // Search input enter key
         const searchQuery = this.container.querySelector('#searchQuery');
         if (searchQuery) {
@@ -174,22 +139,21 @@ class SermonBrowser {
     }
 
     switchView(viewName, options = {}) {
-        // Update active nav item
-        this.container.querySelectorAll('.sermon-browser-nav-item').forEach(item => {
-            item.classList.remove('active');
-        });
-        this.container.querySelector(`[data-view="${viewName}"]`).classList.add('active');
-
         // Update active view
         this.container.querySelectorAll('.sermon-browser-view').forEach(view => {
             view.classList.remove('active');
         });
-        this.container.querySelector(`#${viewName}`).classList.add('active');
+        const targetView = this.container.querySelector(`#${viewName}`);
+        if (targetView) {
+            targetView.classList.add('active');
+        }
 
         this.currentView = viewName;
 
         // Load view-specific data
-        if (viewName === 'themes') {
+        if (viewName === 'overview') {
+            this.loadOverview();
+        } else if (viewName === 'themes') {
             this.loadThemes();
         } else if (viewName === 'categories') {
             this.loadCategories();

@@ -24,31 +24,34 @@ const app = {
 
     // Setup navigation and event listeners
     setupEventListeners() {
-        // Navigation
+        // Navigation - handle both main nav and submenu items
         document.querySelectorAll('[data-screen]').forEach(link => {
             link.addEventListener('click', (e) => {
                 e.preventDefault();
                 const screen = link.dataset.screen;
-                this.navigate(screen);
+                const view = link.dataset.view;
+                
+                // Update active states
+                document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+                document.querySelectorAll('.submenu-link').forEach(l => l.classList.remove('active'));
+                link.classList.add('active');
+                
+                this.navigate(screen, view);
             });
         });
     },
 
     // Navigate between screens
-    navigate(screenName) {
+    navigate(screenName, view = null) {
         // Update active screen
         document.querySelectorAll('.content-area').forEach(area => area.classList.remove('active'));
         document.getElementById(screenName).classList.add('active');
-
-        // Update navigation
-        document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
-        document.querySelector(`[data-screen="${screenName}"]`).classList.add('active');
 
         this.state.currentScreen = screenName;
 
         // Initialize sermon browser when navigating to browse
         if (screenName === 'browse') {
-            this.initSermonBrowser();
+            this.initSermonBrowser(view);
         }
 
         // Update Claude status if navigating to index screen
@@ -495,7 +498,7 @@ const app = {
     },
 
     // Initialize the Sermon Browser module
-    initSermonBrowser() {
+    initSermonBrowser(view = 'overview') {
         const container = document.getElementById('sermon-browser-container');
         
         // Only initialize once
@@ -504,12 +507,15 @@ const app = {
             window.sermonBrowser.updateConfig({
                 dbPath: this.config.databaseLocation
             });
+            // Switch to requested view
+            window.sermonBrowser.switchView(view);
             return;
         }
 
         // Initialize new browser instance
         window.sermonBrowser = new SermonBrowser('sermon-browser-container', {
-            dbPath: this.config.databaseLocation
+            dbPath: this.config.databaseLocation,
+            initialView: view
         });
     },
 
