@@ -2,6 +2,8 @@
 ## Need to fix
 
 
+- Use single path for Sermons folder and set the Db location from there
+
 
 ## Todo
 

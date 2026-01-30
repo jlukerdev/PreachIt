@@ -90,27 +90,21 @@ class SermonBrowser {
                         <div class="sermon-browser-view" id="themes">
                             <h1 class="content-title">💡 Themes</h1>
                             <p class="content-subtitle">All themes in your sermon library</p>
-                            <div class="sermon-browser-card">
-                                <div id="themesList"></div>
-                            </div>
+                            <div id="themesList"></div>
                         </div>
 
                         <!-- Categories View -->
                         <div class="sermon-browser-view" id="categories">
                             <h1 class="content-title">📂 Categories</h1>
                             <p class="content-subtitle">All categories in your sermon library</p>
-                            <div class="sermon-browser-card">
-                                <div id="categoriesList"></div>
-                            </div>
+                            <div id="categoriesList"></div>
                         </div>
 
                         <!-- Scriptures View -->
                         <div class="sermon-browser-view" id="scriptures">
                             <h1 class="content-title">✝️ Scriptures</h1>
                             <p class="content-subtitle">All scripture references in your sermon library</p>
-                            <div class="sermon-browser-card">
-                                <div id="scripturesList"></div>
-                            </div>
+                            <div id="scripturesList"></div>
                         </div>
                     </main>
                 </div>
@@ -149,6 +143,11 @@ class SermonBrowser {
         }
 
         this.currentView = viewName;
+
+        // Notify app to update menu state
+        if (window.app && typeof window.app.handleSermonBrowserViewChange === 'function') {
+            window.app.handleSermonBrowserViewChange(viewName);
+        }
 
         // Load view-specific data
         if (viewName === 'overview') {
@@ -448,6 +447,8 @@ class SermonBrowser {
     }
 
     async loadThemes() {
+        const container = this.container.querySelector('#themes .item-results-container');
+
         try {
             const result = await window.electronAPI.database.themes();
             if (!result.success) {
@@ -456,22 +457,34 @@ class SermonBrowser {
             const themes = result.data;
 
             const themesList = this.container.querySelector('#themesList');
+
             if (themes.length === 0) {
                 themesList.innerHTML = '<p style="color: #999;">No themes available</p>';
                 return;
             }
 
-            themesList.innerHTML = themes.map(t => `
-                <div class="theme-item">
-                    <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('theme', '${this.escapeHtml(t.theme)}');" style="cursor: pointer; color: #d4a574;">
-                        ${t.theme}
-                    </span>
-                    <span class="item-count">${t.count}</span>
+            themesList.innerHTML = `
+                <div class="sermon-browser-card">
+                    ${themes.map(t => `
+                        <div class="theme-item">
+                            <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('theme', '${this.escapeHtml(t.theme)}');" style="cursor: pointer; color: #d4a574;">
+                                ${t.theme}
+                            </span>
+                            <span class="item-count">${t.count}</span>
+                        </div>
+                    `).join('')}
                 </div>
-            `).join('');
+            `;
         } catch (error) {
             const themesList = this.container.querySelector('#themesList');
-            themesList.innerHTML = `<p style="color: #c85a3f;">Error loading themes: ${error.message}</p>`;
+            if (themesList) {
+                themesList.innerHTML = `
+                    <div class="message message-error">
+                        <span class="message-icon">⚠️</span>
+                        <span>Unable to load themes: ${error.message}</span>
+                    </div>
+                `;
+            }
         }
     }
 
@@ -489,17 +502,28 @@ class SermonBrowser {
                 return;
             }
 
-            categoriesList.innerHTML = categories.map(c => `
-                <div class="theme-item">
-                    <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('category', '${this.escapeHtml(c.category)}');" style="cursor: pointer; color: #d4a574;">
-                        ${c.category}
-                    </span>
-                    <span class="item-count">${c.count}</span>
+            categoriesList.innerHTML = `
+                <div class="sermon-browser-card">
+                    ${categories.map(c => `
+                        <div class="theme-item">
+                            <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('category', '${this.escapeHtml(c.category)}');" style="cursor: pointer; color: #d4a574;">
+                                ${c.category}
+                            </span>
+                            <span class="item-count">${c.count}</span>
+                        </div>
+                    `).join('')}
                 </div>
-            `).join('');
+            `;
         } catch (error) {
             const categoriesList = this.container.querySelector('#categoriesList');
-            categoriesList.innerHTML = `<p style="color: #c85a3f;">Error loading categories: ${error.message}</p>`;
+            if (categoriesList) {
+                categoriesList.innerHTML = `
+                    <div class="message message-error">
+                        <span class="message-icon">⚠️</span>
+                        <span>Unable to load categories: ${error.message}</span>
+                    </div>
+                `;
+            }
         }
     }
 
@@ -546,7 +570,14 @@ class SermonBrowser {
             scripturesList.innerHTML = html;
         } catch (error) {
             const scripturesList = this.container.querySelector('#scripturesList');
-            scripturesList.innerHTML = `<p style="color: #c85a3f;">Error loading scriptures: ${error.message}</p>`;
+            if (scripturesList) {
+                scripturesList.innerHTML = `
+                    <div class="message message-error">
+                        <span class="message-icon">⚠️</span>
+                        <span>Unable to load scriptures: ${error.message}</span>
+                    </div>
+                `;
+            }
         }
     }
 
@@ -589,7 +620,8 @@ class SermonBrowser {
                 this.sermonsHasMore = sermons.length === this.sermonsLimit;
                 
                 if (sermons.length === 0) {
-                    sermonsContainer.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">No sermons found</div></div>';
+                    sermonsContainer.innerHTML = '<p style="color: #999;">No sermons available</p>';
+                    return;
                 } else {
                     sermonsContainer.innerHTML = sermons.map(sermon => this.renderSermonCard(sermon)).join('');
                     
@@ -611,7 +643,7 @@ class SermonBrowser {
                 const seriesList = result.data;
                 
                 if (seriesList.length === 0) {
-                    sermonsContainer.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📭</div><div class="empty-state-text">No sermon series found</div></div>';
+                    sermonsContainer.innerHTML = '<p style="color: #999;">No sermon series available</p>';
                 } else {
                     // Group series by top-level name (text before colon)
                     const seriesGroups = new Map();

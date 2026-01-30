@@ -17,9 +17,12 @@ const app = {
     // Initialize the app
     async init() {
         this.setupEventListeners();
+
         await this.loadConfiguration();
+
         this.setupIPCListeners();
         this.initSermonBrowser();
+
         await this.loadLastIndexedTime();
     },
 
@@ -204,10 +207,7 @@ const app = {
                     await window.electronAPI.savePromptTemplate(promptTemplate);
                 }
             }
-
-            // Reinitialize sermon browser with new settings
-            this.initSermonBrowser();
-            
+           
             // Reload sermon browser to reflect new database
             this.reloadSermonBrowser();
 
@@ -568,11 +568,12 @@ const app = {
     },
 
     // Reload sermon browser data
-    async reloadSermonBrowser() {
+    reloadSermonBrowser() {
         // Clean up existing instance to prevent memory leaks
         if (window.sermonBrowser && typeof window.sermonBrowser.destroy === 'function') {
             window.sermonBrowser.destroy();
         }
+
         window.sermonBrowser = null;
         
         // Clear existing HTML
@@ -583,6 +584,19 @@ const app = {
         
         // Reinitialize with fresh UI and data
         this.initSermonBrowser();
+    },
+
+    // Handle sermon browser view changes to update menu state
+    handleSermonBrowserViewChange(viewName) {
+        // Update active states for menu items
+        document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+        document.querySelectorAll('.submenu-link').forEach(l => l.classList.remove('active'));
+        
+        // Find and activate the matching submenu link
+        const matchingLink = document.querySelector(`[data-screen="browse"][data-view="${viewName}"]`);
+        if (matchingLink) {
+            matchingLink.classList.add('active');
+        }
     }
 };
 
@@ -600,6 +614,9 @@ function startIndexing() { app.startIndexing(); }
 function stopIndexing() { app.stopIndexing(); }
 function exportReport() { app.exportReport(); }
 function openBrowserExternal() { app.openBrowserExternal(); }
+
+// Make app available globally for sermon-browser callbacks
+window.app = app;
 
 // Initialize on page load
 window.addEventListener('DOMContentLoaded', () => app.init());
