@@ -4,18 +4,27 @@
 
 - Use single path for Sermons folder and set the Db location from there
 
+- All dates are converting to previous day due to timezone
+
+- on the sermon-card, View details button should be
+    - at the top, right-aligned
+    - formatted with lighter colors
+
+- the db has the other meta data to load....
+
+- after editing a sermon, the card needs to be updated
+
 
 ## Todo
 
 - Features
 
-    - Sermon Info
-          - Page that loads full details about a sermon
-          - Could be either a new page to nav to, a pop-up or something that enables quick-access from the browser to the sermon and back
-          - Uses the "sermon_scriptures" table to show detailed info about the scriptures that are used
-          - Have a way to open or view the file
-          - Show when the sermon was indexed
-          - Allow editing of certain details, such as the Summary
+    - Sermon Info view
+        - For a sermon in a series
+            - Show grid of other sermons in the series (just the name and part #)
+                - the grid can use a horz flex layout that wraps
+            - Each item should be a link to open that sermon in the view (replace current loaded sermon)
+            - This area should collapse/expand
 
     - Sermon Browsing
         - Add sorting by date, grouping by month/year

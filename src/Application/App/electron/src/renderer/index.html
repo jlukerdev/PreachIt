@@ -646,8 +646,8 @@
                         </p>
                         <div id="library-folder-list" style="max-height: 400px; overflow-y: auto; margin-bottom: 16px; padding: 12px; background-color: #fafafa; border-radius: 6px; border: 1px solid #eee;">
                         </div>
-                        <button class="button button-primary" onclick="app.saveLibraryFolders()" style="width: 100%;">
-                            ✓ Add to Library
+                        <button class="button button-secondary" onclick="app.saveLibraryFolders()" style="flex: 0;">
+                            📁 Update Library Folders
                         </button>
                     </div>
 
@@ -719,6 +719,25 @@
             <!-- BROWSE SCREEN -->
             <div id="browse" class="content-area active">
                 <div id="sermon-browser-container"></div>
+            </div>
+
+            <!-- SERMON DETAIL OVERLAY -->
+            <div id="sermon-detail-overlay" class="sermon-detail-overlay" style="display: none;">
+                <div class="sermon-detail-content">
+                    <div class="sermon-detail-header">
+                        <button class="sermon-detail-close" onclick="window.sermonBrowser.closeSermonDetails()">✕</button>
+                        <h2 id="sermon-detail-title">Sermon Title</h2>
+                        <div id="sermon-detail-meta" class="sermon-detail-meta"></div>
+                    </div>
+                    <div class="sermon-detail-body" id="sermon-detail-body">
+                        <!-- Content will be injected here -->
+                    </div>
+                    <div class="sermon-detail-actions" id="sermon-detail-actions">
+                        <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.toggleEditMode()">
+                            ✏️ Edit
+                        </button>
+                    </div>
+                </div>
             </div>
         </main>
     </div>

@@ -121,9 +121,9 @@ class DatabaseService {
      * Get database statistics
      */
     getStatistics() {
-        // Get counts
-        const totalSermons = this.queryOne('SELECT COUNT(*) as count FROM sermons').count;
-        const totalSeries = this.queryOne('SELECT COUNT(DISTINCT s.id) as count FROM series s INNER JOIN sermons ser ON s.id = ser.series_id').count;
+        // Get counts (excluding archived sermons)
+        const totalSermons = this.queryOne('SELECT COUNT(*) as count FROM sermons WHERE archived = 0').count;
+        const totalSeries = this.queryOne('SELECT COUNT(DISTINCT s.id) as count FROM series s INNER JOIN sermons ser ON s.id = ser.series_id WHERE ser.archived = 0').count;
         const totalThemes = this.queryOne('SELECT COUNT(*) as count FROM themes').count;
         const totalCategories = this.queryOne('SELECT COUNT(*) as count FROM categories').count;
         const totalScriptures = this.queryOne('SELECT COUNT(*) as count FROM scriptures').count;
@@ -206,6 +206,7 @@ class DatabaseService {
             LEFT JOIN series ser ON s.series_id = ser.id
             JOIN sermon_categories sc ON s.id = sc.sermon_id
             WHERE sc.category_id = ?
+              AND s.archived = 0
             ORDER BY date(s.preached_date) DESC, s.title
         `, [categoryId]);
 
@@ -235,6 +236,7 @@ class DatabaseService {
             `, [sermon.id]);
 
             return {
+                id: sermon.id,
                 filename: sermon.filename,
                 title: sermon.title,
                 summary: sermon.summary,
@@ -264,6 +266,7 @@ class DatabaseService {
             JOIN sermon_themes st ON s.id = st.sermon_id
             JOIN themes t ON st.theme_id = t.id
             WHERE t.theme_name LIKE ?
+              AND s.archived = 0
             ORDER BY date(s.preached_date) DESC, s.title
         `, [`%${theme}%`]);
 
@@ -293,6 +296,7 @@ class DatabaseService {
             `, [sermon.id]);
 
             return {
+                id: sermon.id,
                 filename: sermon.filename,
                 title: sermon.title,
                 summary: sermon.summary,
@@ -323,6 +327,7 @@ class DatabaseService {
             JOIN sermon_scriptures ss ON s.id = ss.sermon_id
             JOIN scriptures sc ON ss.scripture_id = sc.id
             WHERE sc.reference LIKE ?
+              AND s.archived = 0
             ORDER BY date(s.preached_date) DESC, s.title
         `, [`%${reference}%`]);
 
@@ -352,6 +357,7 @@ class DatabaseService {
             `, [sermon.id]);
 
             return {
+                id: sermon.id,
                 filename: sermon.filename,
                 title: sermon.title,
                 summary: sermon.summary,
@@ -380,6 +386,7 @@ class DatabaseService {
             JOIN sermon_scriptures ss ON s.id = ss.sermon_id
             JOIN scriptures sc ON ss.scripture_id = sc.id
             WHERE sc.book LIKE ?
+              AND s.archived = 0
             ORDER BY date(s.preached_date) DESC, s.title
         `, [`${book}%`]);
 
@@ -409,6 +416,7 @@ class DatabaseService {
             `, [sermon.id, `${book}%`]);
 
             results.push({
+                id: sermon.id,
                 filename: sermon.filename,
                 title: sermon.title,
                 summary: sermon.summary,
@@ -429,6 +437,7 @@ class DatabaseService {
             FROM sermons s
             JOIN sermons_fts fts ON s.id = fts.rowid
             WHERE sermons_fts MATCH ?
+              AND s.archived = 0
             ORDER BY rank
             LIMIT 50
         `, [query]);
@@ -451,6 +460,7 @@ class DatabaseService {
             `, [sermon.id]);
 
             return {
+                id: sermon.id,
                 filename: sermon.filename,
                 title: sermon.title,
                 summary: sermon.summary,
@@ -552,6 +562,7 @@ class DatabaseService {
             SELECT id, filename, title, summary, series_order, preached_date, preached_location
             FROM sermons
             WHERE series_id = ?
+              AND archived = 0
             ORDER BY series_order, filename
         `, [seriesId]);
     }
@@ -568,6 +579,7 @@ class DatabaseService {
                    ser.name as series_name
             FROM sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
+            WHERE s.archived = 0
             ORDER BY date(s.preached_date) DESC, s.title
             LIMIT ? OFFSET ?
         `, [limit, offset]);
@@ -596,6 +608,7 @@ class DatabaseService {
             `, [sermon.id]);
 
             return {
+                id: sermon.id,
                 filename: sermon.filename,
                 title: sermon.title,
                 summary: sermon.summary,
@@ -636,6 +649,7 @@ class DatabaseService {
             FROM sermons s
             INNER JOIN series ser ON s.series_id = ser.id
             WHERE s.series_id = ?
+              AND s.archived = 0
             ORDER BY 
                 CASE WHEN s.series_order IS NOT NULL THEN 0 ELSE 1 END,
                 s.series_order,
@@ -666,6 +680,7 @@ class DatabaseService {
             `, [sermon.id]);
 
             return {
+                id: sermon.id,
                 filename: sermon.filename,
                 title: sermon.title,
                 summary: sermon.summary,
@@ -678,6 +693,149 @@ class DatabaseService {
                 scriptures: scriptures
             };
         });
+    }
+
+    /**
+     * Get comprehensive sermon details for the detail view
+     * Includes all metadata, scriptures with context, series information, and indexed timestamp
+     * @param {number} sermonId - The sermon ID
+     * @returns {object} Comprehensive sermon details
+     */
+    getSermonDetails(sermonId) {
+        // Get main sermon data
+        const sermon = this.queryOne(`
+            SELECT s.id, s.filename, s.filepath, s.title, s.summary, s.series_id, s.series_order,
+                   s.preached_date, s.preached_location, s.indexed_at, s.last_modified, s.archived,
+                   ser.name as series_name
+            FROM sermons s
+            LEFT JOIN series ser ON s.series_id = ser.id
+            WHERE s.id = ?
+        `, [sermonId]);
+
+        if (!sermon) {
+            throw new Error('Sermon not found');
+        }
+
+        // Get themes
+        const themes = this.queryAll(`
+            SELECT t.theme_name
+            FROM themes t
+            JOIN sermon_themes st ON t.id = st.theme_id
+            WHERE st.sermon_id = ?
+            ORDER BY t.theme_name
+        `, [sermon.id]).map(r => r.theme_name);
+
+        // Get categories
+        const categories = this.queryAll(`
+            SELECT c.category_name
+            FROM categories c
+            JOIN sermon_categories sc ON c.id = sc.category_id
+            WHERE sc.sermon_id = ?
+            ORDER BY c.category_name
+        `, [sermon.id]).map(r => r.category_name);
+
+        // Get scriptures with context and primary flag
+        const scriptures = this.queryAll(`
+            SELECT sc.id, sc.reference, sc.book, sc.chapter, sc.verse_start, sc.verse_end,
+                   ss.context, ss.primary_scripture
+            FROM scriptures sc
+            JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
+            WHERE ss.sermon_id = ?
+            ORDER BY ss.primary_scripture DESC, sc.reference
+        `, [sermon.id]);
+
+        // Get other sermons in the same series (if sermon is part of a series)
+        let seriesSermons = [];
+        if (sermon.series_id) {
+            seriesSermons = this.queryAll(`
+                SELECT s.id, s.filename, s.title, s.series_order
+                FROM sermons s
+                WHERE s.series_id = ? AND s.id != ?
+                  AND s.archived = 0
+                ORDER BY 
+                    CASE WHEN s.series_order IS NOT NULL THEN 0 ELSE 1 END,
+                    s.series_order,
+                    s.filename
+            `, [sermon.series_id, sermon.id]);
+        }
+
+        return {
+            id: sermon.id,
+            filename: sermon.filename,
+            filepath: sermon.filepath,
+            title: sermon.title,
+            summary: sermon.summary,
+            series: sermon.series_name,
+            series_id: sermon.series_id,
+            series_order: sermon.series_order,
+            preached_date: sermon.preached_date,
+            preached_location: sermon.preached_location,
+            indexed_at: sermon.indexed_at,
+            last_modified: sermon.last_modified,
+            archived: sermon.archived || 0,
+            themes: themes,
+            categories: categories,
+            scriptures: scriptures,
+            series_sermons: seriesSermons
+        };
+    }
+
+    /**
+     * Update sermon details (for edit functionality)
+     * @param {number} sermonId - The sermon ID
+     * @param {object} updates - Object containing fields to update
+     */
+    updateSermon(sermonId, updates) {
+        if (!this.isConnected()) {
+            throw new Error('Database not connected');
+        }
+
+        const allowedFields = ['summary', 'preached_date', 'preached_location', 'title', 'archived'];
+        const updateFields = [];
+        const params = [];
+
+        Object.keys(updates).forEach(key => {
+            if (allowedFields.includes(key) && updates[key] !== undefined) {
+                updateFields.push(`${key} = ?`);
+                params.push(updates[key]);
+            }
+        });
+
+        if (updateFields.length === 0) {
+            return;
+        }
+
+        params.push(sermonId);
+        const sql = `UPDATE sermons SET ${updateFields.join(', ')} WHERE id = ?`;
+        
+        this.db.run(sql, params);
+        
+        // Save changes back to file
+        const data = this.db.export();
+        const buffer = Buffer.from(data);
+        fs.writeFileSync(this.dbPath, buffer);
+    }
+
+    /**
+     * Toggle archive status for a sermon
+     * @param {number} sermonId - The sermon ID
+     * @returns {boolean} New archived status
+     */
+    toggleArchive(sermonId) {
+        if (!this.isConnected()) {
+            throw new Error('Database not connected');
+        }
+
+        // Get current status
+        const sermon = this.queryOne('SELECT archived FROM sermons WHERE id = ?', [sermonId]);
+        if (!sermon) {
+            throw new Error('Sermon not found');
+        }
+
+        const newStatus = sermon.archived ? 0 : 1;
+        this.updateSermon(sermonId, { archived: newStatus });
+        
+        return newStatus === 1;
     }
 }
 

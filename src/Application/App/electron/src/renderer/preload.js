@@ -56,6 +56,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sermonsPage: (limit, offset) => ipcRenderer.invoke('db-sermons-page', limit, offset),
     seriesMetadata: () => ipcRenderer.invoke('db-series-metadata'),
     sermonsBySeries: (seriesId) => ipcRenderer.invoke('db-sermons-by-series', seriesId),
-    lastIndexed: () => ipcRenderer.invoke('db-last-indexed')
+    lastIndexed: () => ipcRenderer.invoke('db-last-indexed'),
+    sermonDetails: (sermonId) => ipcRenderer.invoke('db-sermon-details', sermonId),
+    updateSermon: (sermonId, updates) => ipcRenderer.invoke('db-update-sermon', sermonId, updates),
+    toggleArchive: (sermonId) => ipcRenderer.invoke('db-toggle-archive', sermonId)
   }
 });

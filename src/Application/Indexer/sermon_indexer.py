@@ -145,6 +145,7 @@ class EnhancedSermonIndexer:
                 preached_date DATE,
                 preached_location TEXT,
                 additional_metadata TEXT,
+                archived INTEGER DEFAULT 0,
                 UNIQUE(filepath),
                 FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE SET NULL
             )
@@ -460,15 +461,20 @@ class EnhancedSermonIndexer:
         return None
     
     def _sermon_exists(self, filepath: Path) -> Optional[int]:
-        """Check if sermon exists and is unchanged."""
+        """Check if sermon exists and is unchanged, or is archived."""
         cursor = self.conn.cursor()
-        cursor.execute("SELECT id, file_hash FROM sermons WHERE filepath = ?", (str(filepath),))
+        cursor.execute("SELECT id, file_hash, archived FROM sermons WHERE filepath = ?", (str(filepath),))
         result = cursor.fetchone()
         
         if result:
-            sermon_id, stored_hash = result
-            current_hash = self._get_file_hash(filepath)
+            sermon_id, stored_hash, archived = result
             
+            # Skip archived sermons regardless of hash
+            if archived:
+                return sermon_id
+            
+            # Skip unchanged sermons
+            current_hash = self._get_file_hash(filepath)
             if stored_hash == current_hash:
                 return sermon_id
         
@@ -619,13 +625,18 @@ class EnhancedSermonIndexer:
                 # self.SendOutput(f"")
                 self.SendOutput(f"Processing {filepath.name} ({i} of {fileCount})...")
 
-                # Check if already indexed and unchanged
-                if not self.settings.force_reindex:
-                    sermon_id = self._sermon_exists(filepath)
-                    if sermon_id:
+                # Check if already indexed and unchanged, or if archived
+                sermon_id = self._sermon_exists(filepath)
+                if sermon_id:
+                    # Check if it's archived
+                    cursor.execute("SELECT archived FROM sermons WHERE id = ?", (sermon_id,))
+                    is_archived = cursor.fetchone()[0]
+                    if is_archived:
+                        self.SendOutput(f"Skipping file (archived)", level="trace")
+                    else:
                         self.SendOutput(f"Skipping file (unchanged)", level="trace")
-                        total_skipped += 1
-                        continue
+                    total_skipped += 1
+                    continue
                 
                 # Extract text
                 text = self._extract_text_from_docx(filepath)
@@ -668,8 +679,8 @@ class EnhancedSermonIndexer:
                 cursor.execute("""
                     INSERT OR REPLACE INTO sermons 
                     (filename, filepath, file_hash, last_modified, indexed_at, title, summary,
-                     series_id, series_order, preached_date, preached_location, additional_metadata)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     series_id, series_order, preached_date, preached_location, additional_metadata, archived)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     filepath.name,
                     str(filepath),
@@ -682,7 +693,8 @@ class EnhancedSermonIndexer:
                     series_order,
                     preached_date,
                     preached_location,
-                    additional_metadata_json
+                    additional_metadata_json,
+                    0
                 ))
                 
                 sermon_id = cursor.lastrowid

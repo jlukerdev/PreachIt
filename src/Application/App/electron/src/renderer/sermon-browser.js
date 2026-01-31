@@ -358,6 +358,17 @@ class SermonBrowser {
     }
 
     /**
+     * Format date from yyyy-mm-dd to m/d/yyyy
+     * @param {string} dateStr - Date string in yyyy-mm-dd format
+     * @returns {string} Formatted date as m/d/yyyy
+     */
+    formatDate(dateStr) {
+        if (!dateStr) return '';
+        const [year, month, day] = dateStr.split('-');
+        return `${parseInt(month)}/${parseInt(day)}/${year}`;
+    }
+
+    /**
      * Navigate to search view with pre-filled query
      * @param {string} searchType - Type of search (theme, category, scripture, etc.)
      * @param {string} query - Search query value
@@ -398,17 +409,26 @@ class SermonBrowser {
         }
         
         return `
-            <div class="result-item" onclick="window.sermonBrowser.toggleSermonCard('${cardId}')" style="cursor: pointer;">
-                <div class="result-title">
-                    ${sermon.title || sermon.filename}
-                    ${primaryScriptures.length > 0 ? `<span class="meta-tag">${primaryScriptures.join(', ')}</span>` : ''}
-                    ${sermon.series ? `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>` : ''}
+            <div class="result-item">
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px;">
+                    <div onclick="window.sermonBrowser.toggleSermonCard('${cardId}')" style="cursor: pointer; flex: 1;">
+                        <div class="result-title">
+                            ${sermon.title || sermon.filename}
+                            ${primaryScriptures.length > 0 ? `<span class="meta-tag">${primaryScriptures.join(', ')}</span>` : ''}
+                            ${sermon.series ? `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>` : ''}
+                        </div>
+                        <div class="result-summary">${sermon.summary || ''}</div>
+                    </div>
+                    <button class="sermon-browser-button" style="padding: 4px 12px; font-size: 12px; background-color: #f5f5f5; color: #666; border: 1px solid #e0e0e0; flex-shrink: 0;" onclick="event.stopPropagation(); window.sermonBrowser.openSermonDetails(${sermon.id})">
+                        📖 Open
+                    </button>
                 </div>
-                <div class="result-summary">${sermon.summary || ''}</div>
-                <div id="${cardId}-more" style="text-align: left; padding-top: 2px; color: #999; font-size: 10px; #f0f0f0; margin-top: 8px;">More Info</div>
+                <div style="padding-top: 8px; border-top: 1px solid #f0f0f0;">
+                    <div id="${cardId}-more" style="color: #999; font-size: 10px;">More Info</div>
+                </div>
                 <div id="${cardId}-content" style="display: none;">
                     <div class="result-meta">
-                        ${sermon.preached_date ? `<span class="meta-tag">📅 ${new Date(sermon.preached_date).toLocaleDateString()} @ ${sermon.preached_location}</span>` : ''}
+                        ${sermon.preached_date ? `<span class="meta-tag">📅 ${this.formatDate(sermon.preached_date)} @ ${sermon.preached_location}</span>` : ''}
                     </div>
                     ${sermon.categories && sermon.categories.length > 0 ? `
                         <div class="result-themes">
@@ -900,6 +920,392 @@ class SermonBrowser {
         } else {
             content.style.display = 'none';
             more.style.display = 'block';
+        }
+    }
+
+    /**
+     * Open sermon details in overlay
+     * @param {number} sermonId - The sermon ID to display
+     */
+    async openSermonDetails(sermonId) {
+        try {
+            // Get comprehensive sermon details via electronAPI
+            const result = await window.electronAPI.database.sermonDetails(sermonId);
+            if (!result.success) {
+                throw new Error(result.error);
+            }
+            const sermon = result.data;
+
+            this.renderSermonDetails(sermon);
+
+            // Show overlay
+            const overlay = document.getElementById('sermon-detail-overlay');
+            overlay.style.display = 'flex';
+            
+            // Prevent body scroll
+            document.body.style.overflow = 'hidden';
+        } catch (error) {
+            console.error('Error loading sermon details:', error);
+            alert('Failed to load sermon details: ' + error.message);
+        }
+    }
+
+    /**
+     * Render sermon details into the overlay
+     * @param {Object} sermon - The sermon data object
+     */
+    renderSermonDetails(sermon) {
+        // Populate the overlay
+        const overlay = document.getElementById('sermon-detail-overlay');
+        const title = document.getElementById('sermon-detail-title');
+        const meta = document.getElementById('sermon-detail-meta');
+        const body = document.getElementById('sermon-detail-body');
+        const actions = document.getElementById('sermon-detail-actions');
+
+            title.textContent = sermon.title || sermon.filename;
+
+            // Build metadata line
+            let metaHTML = '';
+            if (sermon.archived) {
+                metaHTML += `<span class="meta-tag" style="background-color: #ff9800; color: white;">📦 Archived</span>`;
+            }
+            if (sermon.series) {
+                metaHTML += `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>`;
+            }
+            if (sermon.preached_date) {
+                metaHTML += `<span class="meta-tag">📅 ${this.formatDate(sermon.preached_date)} ${sermon.preached_location ? ' @ ' + sermon.preached_location : ''}</span>`;
+            }
+            meta.innerHTML = metaHTML;
+
+            // Build body content
+            let bodyHTML = '';
+
+            // Summary section (plain text, no title or card)
+            if (sermon.summary) {
+                bodyHTML += `
+                    <div class="sermon-detail-section">
+                        <div class="sermon-detail-section-content">
+                            <div class="sermon-summary-plain" id="summary-view">${sermon.summary}</div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Categories section
+            if (sermon.categories && sermon.categories.length > 0) {
+                bodyHTML += `
+                    <div class="sermon-detail-section">
+                        <div class="sermon-detail-section-title">📂 Categories</div>
+                        <div class="sermon-detail-section-content">
+                            <div class="detail-tags">
+                                ${sermon.categories.map(cat => `<span class="detail-tag category">${cat}</span>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Themes section
+            if (sermon.themes && sermon.themes.length > 0) {
+                bodyHTML += `
+                    <div class="sermon-detail-section">
+                        <div class="sermon-detail-section-title">💡 Themes</div>
+                        <div class="sermon-detail-section-content">
+                            <div class="detail-tags">
+                                ${sermon.themes.map(theme => `<span class="detail-tag theme">${theme}</span>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Scriptures section (collapsible)
+            if (sermon.scriptures && sermon.scriptures.length > 0) {
+                const scripturesHTML = `
+                    <table class="scripture-table">
+                        <tbody>
+                            ${sermon.scriptures.map(scripture => `
+                                <tr class="scripture-row">
+                                    <td class="scripture-reference-col">
+                                        ${scripture.reference}
+                                        ${scripture.primary_scripture ? ' <span class="primary-icon">⭐</span>' : ''}
+                                    </td>
+                                    <td class="scripture-context-col">
+                                        ${scripture.context ? scripture.context : '<span style="color: #999; font-style: italic;">No context</span>'}
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+
+                bodyHTML += `
+                    <div class="sermon-detail-section">
+                        <div class="sermon-detail-section-title collapsible" onclick="window.sermonBrowser.toggleSection(this)">
+                            ✝️ Scripture References (${sermon.scriptures.length})
+                        </div>
+                        <div class="sermon-detail-section-content" style="max-height: 500px;">
+                            ${scripturesHTML}
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Series sermons section (collapsible)
+            if (sermon.series_sermons && sermon.series_sermons.length > 0) {
+                const seriesHTML = sermon.series_sermons.map(s => `
+                    <div class="series-item" onclick="window.sermonBrowser.openSermonDetails(${s.id})">
+                        <div class="series-item-title">${s.title || s.filename}</div>
+                        ${s.series_order ? `<div class="series-item-order">Part ${s.series_order}</div>` : ''}
+                    </div>
+                `).join('');
+
+                bodyHTML += `
+                    <div class="sermon-detail-section">
+                        <div class="sermon-detail-section-title collapsible" onclick="window.sermonBrowser.toggleSection(this)">
+                            📚 Other Sermons in ${sermon.series} (${sermon.series_sermons.length})
+                        </div>
+                        <div class="sermon-detail-section-content" style="max-height: 300px;">
+                            <div class="series-grid">
+                                ${seriesHTML}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Timestamp
+            if (sermon.indexed_at) {
+                const indexedDate = new Date(sermon.indexed_at);
+                bodyHTML += `
+                    <div class="sermon-timestamp">
+                        Added to index: ${indexedDate.toLocaleString()}
+                    </div>
+                `;
+            }
+
+            body.innerHTML = bodyHTML;
+            
+            // Store sermon data for edit mode
+            overlay.dataset.sermonId = sermon.id;
+            overlay.dataset.filename = sermon.filename;
+            overlay.dataset.archived = sermon.archived || 0;
+            overlay.dataset.sermonData = JSON.stringify(sermon);
+
+            // Update action buttons
+            const archiveLabel = sermon.archived ? 'Unarchive' : 'Archive';
+            actions.innerHTML = `
+                <button class="sermon-detail-button archive-button" onclick="window.sermonBrowser.toggleArchiveSermon()" title="${archiveLabel} this sermon">
+                    ${sermon.archived ? '📤' : '📦'} ${archiveLabel}
+                </button>
+                <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.toggleEditMode()">
+                    ✏️ Edit
+                </button>
+            `;
+    }
+
+    /**
+     * Close sermon details overlay
+     */
+    closeSermonDetails() {
+        const overlay = document.getElementById('sermon-detail-overlay');
+        overlay.style.display = 'none';
+        document.body.style.overflow = '';
+        
+        // Reset edit mode
+        this.exitEditMode();
+    }
+
+    /**
+     * Toggle collapsible section in detail view
+     * @param {HTMLElement} titleElement - The section title element
+     */
+    toggleSection(titleElement) {
+        const content = titleElement.nextElementSibling;
+        titleElement.classList.toggle('collapsed');
+        content.classList.toggle('collapsed');
+    }
+
+    /**
+     * Toggle edit mode for sermon details
+     */
+    async toggleEditMode() {
+        const overlay = document.getElementById('sermon-detail-overlay');
+        const isEditMode = overlay.classList.contains('edit-mode');
+
+        if (isEditMode) {
+            this.exitEditMode();
+        } else {
+            this.enterEditMode();
+        }
+    }
+
+    /**
+     * Enter edit mode
+     */
+    enterEditMode() {
+        const overlay = document.getElementById('sermon-detail-overlay');
+        const body = document.getElementById('sermon-detail-body');
+        const actions = document.getElementById('sermon-detail-actions');
+
+        overlay.classList.add('edit-mode');
+
+        // Get sermon data from stored JSON
+        const sermon = JSON.parse(overlay.dataset.sermonData);
+
+        // Get current values
+        const summaryDiv = body.querySelector('#summary-view');
+        const summary = summaryDiv ? summaryDiv.textContent : '';
+
+        // Get preached date and location from sermon data
+
+        const preachedDate = sermon.preached_date || '';
+        const preachedLocation = sermon.preached_location || '';
+
+        // Replace summary with textarea
+        if (summaryDiv) {
+            summaryDiv.innerHTML = `
+                <div class="edit-field" style="margin-top: 0;">
+                    <label class="edit-label">Summary</label>
+                    <textarea class="edit-textarea" id="edit-summary">${summary}</textarea>
+                </div>
+            `;
+        }
+
+        // Add date and location fields at the top
+        const firstSection = body.querySelector('.sermon-detail-section');
+        if (firstSection) {
+            const editFields = document.createElement('div');
+            editFields.className = 'sermon-detail-section';
+            editFields.id = 'edit-fields-section';
+            editFields.innerHTML = `
+                <div class="sermon-detail-section-title">📅 Sermon Details</div>
+                <div class="sermon-detail-section-content" style="max-height: none;">
+                    <div class="edit-field">
+                        <label class="edit-label">Preached Date</label>
+                        <input type="date" class="edit-input" id="edit-date" value="${preachedDate}">
+                    </div>
+                    <div class="edit-field">
+                        <label class="edit-label">Preached Location</label>
+                        <input type="text" class="edit-input" id="edit-location" value="${preachedLocation}" placeholder="Church or venue name">
+                    </div>
+                </div>
+            `;
+            body.insertBefore(editFields, firstSection);
+        }
+
+        // Update action buttons
+        actions.innerHTML = `
+            <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.exitEditMode()">
+                ✕ Cancel
+            </button>
+            <button class="sermon-detail-button primary" onclick="window.sermonBrowser.saveSermonEdits()">
+                💾 Save Changes
+            </button>
+        `;
+    }
+
+    /**
+     * Exit edit mode without saving
+     */
+    exitEditMode() {
+        const overlay = document.getElementById('sermon-detail-overlay');
+        if (!overlay.classList.contains('edit-mode')) {
+            return;
+        }
+
+        overlay.classList.remove('edit-mode');
+
+        // Restore the sermon details from stored data instead of reloading
+        const sermonData = JSON.parse(overlay.dataset.sermonData);
+        if (sermonData) {
+            this.renderSermonDetails(sermonData);
+        }
+    }
+
+    /**
+     * Save edited sermon details
+     */
+    async saveSermonEdits() {
+        try {
+            const overlay = document.getElementById('sermon-detail-overlay');
+            const sermonId = parseInt(overlay.dataset.sermonId);
+            
+            // Get edited values
+            const summary = document.getElementById('edit-summary')?.value;
+            const preachedDate = document.getElementById('edit-date')?.value;
+            const preachedLocation = document.getElementById('edit-location')?.value;
+
+            // Prepare updates object
+            const updates = {};
+            if (summary !== undefined) updates.summary = summary;
+            if (preachedDate) {
+                updates.preached_date = preachedDate;
+            }
+            if (preachedLocation !== undefined) updates.preached_location = preachedLocation;
+
+            // Update database via electronAPI
+            const result = await window.electronAPI.database.updateSermon(sermonId, updates);
+            if (!result.success) {
+                throw new Error(result.error);
+            }
+
+            // Close the overlay after successful save
+            this.closeSermonDetails();
+
+        } catch (error) {
+            console.error('Error saving sermon edits:', error);
+            alert('Failed to save changes: ' + error.message);
+        }
+    }
+
+    /**
+     * Toggle archive status for current sermon
+     */
+    async toggleArchiveSermon() {
+        try {
+            const overlay = document.getElementById('sermon-detail-overlay');
+            const sermonId = parseInt(overlay.dataset.sermonId);
+            const currentArchived = parseInt(overlay.dataset.archived);
+            
+            const confirmMsg = currentArchived ? 
+                'Unarchive this sermon? It will appear in regular browsing again.' :
+                'Archive this sermon? It will be hidden from regular browsing.';
+                
+            if (!confirm(confirmMsg)) {
+                return;
+            }
+
+            // Toggle archive in database via electronAPI
+            const result = await window.electronAPI.database.toggleArchive(sermonId);
+            if (!result.success) {
+                throw new Error(result.error);
+            }
+            const newStatus = result.data;
+
+            // Show success message and reload
+            const actions = document.getElementById('sermon-detail-actions');
+            const statusMsg = newStatus ? 'Sermon archived' : 'Sermon unarchived';
+            actions.innerHTML = `
+                <div style="flex: 1; color: #4caf50; font-weight: 600; display: flex; align-items: center;">
+                    ✓ ${statusMsg}
+                </div>
+                <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.closeSermonDetails()">
+                    Close
+                </button>
+            `;
+
+            // Reload using stored sermonId after a delay
+            setTimeout(() => {
+                const reloadSermonId = overlay.dataset.sermonId;
+                if (reloadSermonId) {
+                    this.openSermonDetails(parseInt(reloadSermonId));
+                }
+            }, 1500);
+
+        } catch (error) {
+            console.error('Error toggling archive:', error);
+            alert('Failed to archive sermon: ' + error.message);
         }
     }
 

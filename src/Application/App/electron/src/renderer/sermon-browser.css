@@ -400,3 +400,417 @@
 .sermon-browser ::-webkit-scrollbar-thumb:hover {
     background: #999;
 }
+/* Sermon Detail Overlay */
+.sermon-detail-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(0, 0, 0, 0.7);
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+.sermon-detail-content {
+    background: white;
+    border-radius: 12px;
+    width: 100%;
+    max-width: 900px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+    animation: slideUp 0.3s ease;
+}
+
+@keyframes slideUp {
+    from {
+        transform: translateY(30px);
+        opacity: 0;
+    }
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+.sermon-detail-header {
+    padding: 24px 32px;
+    border-bottom: 2px solid #e0e0e0;
+    position: relative;
+}
+
+.sermon-detail-close {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    background: none;
+    border: none;
+    font-size: 28px;
+    cursor: pointer;
+    color: #999;
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    transition: all 0.2s ease;
+}
+
+.sermon-detail-close:hover {
+    background-color: #f0f0f0;
+    color: #333;
+}
+
+.sermon-detail-header h2 {
+    margin: 0 40px 12px 0;
+    font-size: 24px;
+    color: #2a2a2a;
+    line-height: 1.3;
+}
+
+.sermon-detail-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 14px;
+    color: #666;
+}
+
+.sermon-detail-body {
+    padding: 24px 32px;
+    overflow-y: auto;
+    flex: 1;
+}
+
+.sermon-detail-section {
+    margin-bottom: 28px;
+}
+
+.sermon-detail-section:last-child {
+    margin-bottom: 0;
+}
+
+.sermon-detail-section-title {
+    font-size: 16px;
+    font-weight: 600;
+    color: #2a2a2a;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.sermon-detail-section-title.collapsible::after {
+    content: '▼';
+    font-size: 10px;
+    transition: transform 0.2s ease;
+    margin-left: auto;
+}
+
+.sermon-detail-section-title.collapsed::after {
+    transform: rotate(-90deg);
+}
+
+.sermon-detail-section-content {
+    padding-left: 0;
+    transition: max-height 0.3s ease, opacity 0.3s ease;
+    overflow: hidden;
+}
+
+.sermon-detail-section-content.collapsed {
+    max-height: 0 !important;
+    opacity: 0;
+}
+
+.sermon-summary {
+    font-size: 15px;
+    line-height: 1.7;
+    color: #444;
+    background-color: #f9f9f9;
+    padding: 16px;
+    border-radius: 8px;
+    border-left: 4px solid #d4a574;
+}
+
+.sermon-summary-plain {
+    font-size: 15px;
+    line-height: 1.7;
+    color: #555;
+}
+
+.scripture-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+.scripture-row {
+    border-bottom: 1px solid #f0f0f0;
+}
+
+.scripture-row:last-child {
+    border-bottom: none;
+}
+
+.scripture-row:hover {
+    background-color: #fafafa;
+}
+
+.scripture-reference-col {
+    width: 200px;
+    padding: 12px 16px;
+    vertical-align: top;
+    font-weight: 600;
+    color: #2a2a2a;
+    border-right: 2px solid #e8724c;
+}
+
+.scripture-reference-col .primary-badge {
+    display: inline-block;
+    background-color: #e8724c;
+    color: white;
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-left: 8px;
+    vertical-align: middle;
+}
+
+.primary-icon {
+    font-size: 0.85em;
+    color: #e8724c;
+}
+
+.scripture-context-col {
+    padding: 12px 16px;
+    vertical-align: top;
+    font-size: 13px;
+    color: #666;
+    font-style: italic;
+    line-height: 1.5;
+}
+
+.scripture-item {
+    background-color: #fafafa;
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin-bottom: 10px;
+    border-left: 3px solid #e8724c;
+}
+
+.scripture-item:last-child {
+    margin-bottom: 0;
+}
+
+.scripture-reference {
+    font-weight: 600;
+    color: #2a2a2a;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.scripture-reference .primary-badge {
+    background-color: #e8724c;
+    color: white;
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.scripture-context {
+    font-size: 13px;
+    color: #666;
+    font-style: italic;
+    line-height: 1.5;
+}
+
+.series-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.series-item {
+    background-color: #f0f0f0;
+    padding: 10px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-size: 13px;
+    border: 2px solid transparent;
+}
+
+.series-item:hover {
+    background-color: #d4a574;
+    color: white;
+    transform: translateY(-2px);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.series-item-title {
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+
+.series-item-order {
+    font-size: 11px;
+    opacity: 0.8;
+}
+
+.detail-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.detail-tag {
+    background-color: #e8f4f8;
+    color: #2c5f7c;
+    padding: 6px 12px;
+    border-radius: 16px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.detail-tag.theme {
+    background-color: #fff3e0;
+    color: #d4a574;
+}
+
+.detail-tag.category {
+    background-color: #e8f5e9;
+    color: #4caf50;
+}
+
+.sermon-timestamp {
+    font-size: 12px;
+    color: #999;
+    padding-top: 16px;
+    margin-top: 16px;
+    border-top: 1px solid #e0e0e0;
+    text-align: center;
+}
+
+/* Edit Mode */
+.sermon-detail-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+    padding: 16px 32px;
+    border-top: 1px solid #e0e0e0;
+    background-color: #fafafa;
+}
+
+.sermon-detail-button {
+    padding: 8px 20px;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    border: none;
+}
+
+.sermon-detail-button.primary {
+    background-color: #d4a574;
+    color: white;
+}
+
+.sermon-detail-button.primary:hover {
+    background-color: #c59563;
+}
+
+.sermon-detail-button.secondary {
+    background-color: transparent;
+    color: #666;
+    border: 1px solid #ddd;
+}
+
+.sermon-detail-button.secondary:hover {
+    background-color: #f0f0f0;
+}
+
+.sermon-detail-button.archive-button {
+    background-color: transparent;
+    color: #999;
+    border: 1px solid #ddd;
+    margin-right: auto;
+    padding: 8px 12px;
+}
+
+.sermon-detail-button.archive-button:hover {
+    background-color: #f5f5f5;
+    color: #666;
+}
+
+.sermon-detail-button.danger {
+    background-color: #e8724c;
+    color: white;
+}
+
+.sermon-detail-button.danger:hover {
+    background-color: #d4613f;
+}
+
+.edit-field {
+    margin-bottom: 16px;
+}
+
+.edit-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: #444;
+    margin-bottom: 6px;
+}
+
+.edit-input,
+.edit-textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    font-size: 14px;
+    font-family: inherit;
+    transition: border-color 0.2s ease;
+}
+
+.edit-input:focus,
+.edit-textarea:focus {
+    outline: none;
+    border-color: #d4a574;
+    box-shadow: 0 0 0 3px rgba(212, 165, 116, 0.1);
+}
+
+.edit-textarea {
+    resize: vertical;
+    min-height: 120px;
+    line-height: 1.6;
+}

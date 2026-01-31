@@ -450,6 +450,32 @@ ipcMain.handle('db-last-indexed', async (event) => {
   }
 });
 
+ipcMain.handle('db-sermon-details', async (event, sermonId) => {
+  try {
+    return { success: true, data: databaseService.getSermonDetails(sermonId) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('db-update-sermon', async (event, sermonId, updates) => {
+  try {
+    databaseService.updateSermon(sermonId, updates);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('db-toggle-archive', async (event, sermonId) => {
+  try {
+    const newStatus = databaseService.toggleArchive(sermonId);
+    return { success: true, data: newStatus };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 function showAboutDialog() {
   dialog.showMessageBox(mainWindow, {
     type: 'info',
