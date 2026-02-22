@@ -518,17 +518,6 @@
     user-select: none;
 }
 
-.sermon-detail-section-title.collapsible::after {
-    content: '▼';
-    font-size: 10px;
-    transition: transform 0.2s ease;
-    margin-left: auto;
-}
-
-.sermon-detail-section-title.collapsed::after {
-    transform: rotate(-90deg);
-}
-
 .sermon-detail-section-content {
     padding-left: 0;
     transition: max-height 0.3s ease, opacity 0.3s ease;

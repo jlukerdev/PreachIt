@@ -628,13 +628,9 @@ class EnhancedSermonIndexer:
                 # Check if already indexed and unchanged, or if archived
                 sermon_id = self._sermon_exists(filepath)
                 if sermon_id:
-                    # Check if it's archived
+                    # Check if it's archived - increment counter but don't log individual skips
                     cursor.execute("SELECT archived FROM sermons WHERE id = ?", (sermon_id,))
                     is_archived = cursor.fetchone()[0]
-                    if is_archived:
-                        self.SendOutput(f"Skipping file (archived)", level="trace")
-                    else:
-                        self.SendOutput(f"Skipping file (unchanged)", level="trace")
                     total_skipped += 1
                     continue
                 

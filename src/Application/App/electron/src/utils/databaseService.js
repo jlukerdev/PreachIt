@@ -706,6 +706,7 @@ class DatabaseService {
         const sermon = this.queryOne(`
             SELECT s.id, s.filename, s.filepath, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location, s.indexed_at, s.last_modified, s.archived,
+                   s.additional_metadata,
                    ser.name as series_name
             FROM sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
@@ -748,13 +749,14 @@ class DatabaseService {
         let seriesSermons = [];
         if (sermon.series_id) {
             seriesSermons = this.queryAll(`
-                SELECT s.id, s.filename, s.title, s.series_order
+                SELECT s.id, s.filename, s.title, s.series_order, s.preached_date
                 FROM sermons s
                 WHERE s.series_id = ? AND s.id != ?
                   AND s.archived = 0
                 ORDER BY 
                     CASE WHEN s.series_order IS NOT NULL THEN 0 ELSE 1 END,
                     s.series_order,
+                    date(s.preached_date),
                     s.filename
             `, [sermon.series_id, sermon.id]);
         }
@@ -773,6 +775,7 @@ class DatabaseService {
             indexed_at: sermon.indexed_at,
             last_modified: sermon.last_modified,
             archived: sermon.archived || 0,
+            additional_metadata: sermon.additional_metadata,
             themes: themes,
             categories: categories,
             scriptures: scriptures,

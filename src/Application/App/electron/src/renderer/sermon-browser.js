@@ -409,7 +409,7 @@ class SermonBrowser {
         }
         
         return `
-            <div class="result-item">
+            <div class="result-item" data-sermon-id="${sermon.id}">
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px;">
                     <div onclick="window.sermonBrowser.toggleSermonCard('${cardId}')" style="cursor: pointer; flex: 1;">
                         <div class="result-title">
@@ -433,7 +433,7 @@ class SermonBrowser {
                     ${sermon.categories && sermon.categories.length > 0 ? `
                         <div class="result-themes">
                             <span class="tag-label">Categories:</span>
-                            ${sermon.categories.map(c => `<span class="tag">📂 ${c}</span>`).join('')}
+                            ${sermon.categories.map(c => `<span class="tag">${c}</span>`).join('')}
                         </div>
                     ` : ''}
                     ${sermon.themes && sermon.themes.length > 0 ? `
@@ -484,13 +484,14 @@ class SermonBrowser {
             }
 
             themesList.innerHTML = `
-                <div class="sermon-browser-card">
+                <div class="sermon-browser-card" style="display: flex; flex-wrap: wrap; gap: 12px; padding: 20px;">
                     ${themes.map(t => `
-                        <div class="theme-item">
-                            <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('theme', '${this.escapeHtml(t.theme)}');" style="cursor: pointer; color: #d4a574;">
-                                ${t.theme}
-                            </span>
-                            <span class="item-count">${t.count}</span>
+                        <div onclick="window.sermonBrowser.searchAndNavigate('theme', '${this.escapeHtml(t.theme)}');" 
+                             style="cursor: pointer; background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px; padding: 8px 14px; display: flex; align-items: center; gap: 8px; transition: all 0.2s; flex-shrink: 0;"
+                             onmouseover="this.style.backgroundColor='#d4a574'; this.style.borderColor='#d4a574'; this.style.color='white';"
+                             onmouseout="this.style.backgroundColor='#f8f8f8'; this.style.borderColor='#e0e0e0'; this.style.color='inherit';">
+                            <span style="font-size: 14px; color: inherit;">${t.theme}</span>
+                            <span style="background: #d4a574; color: white; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; min-width: 24px; text-align: center;">${t.count}</span>
                         </div>
                     `).join('')}
                 </div>
@@ -523,13 +524,14 @@ class SermonBrowser {
             }
 
             categoriesList.innerHTML = `
-                <div class="sermon-browser-card">
+                <div class="sermon-browser-card" style="display: flex; flex-wrap: wrap; gap: 12px; padding: 20px;">
                     ${categories.map(c => `
-                        <div class="theme-item">
-                            <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('category', '${this.escapeHtml(c.category)}');" style="cursor: pointer; color: #d4a574;">
-                                ${c.category}
-                            </span>
-                            <span class="item-count">${c.count}</span>
+                        <div onclick="window.sermonBrowser.searchAndNavigate('category', '${this.escapeHtml(c.category)}');" 
+                             style="cursor: pointer; background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px; padding: 8px 14px; display: flex; align-items: center; gap: 8px; transition: all 0.2s; flex-shrink: 0;"
+                             onmouseover="this.style.backgroundColor='#d4a574'; this.style.borderColor='#d4a574'; this.style.color='white';"
+                             onmouseout="this.style.backgroundColor='#f8f8f8'; this.style.borderColor='#e0e0e0'; this.style.color='inherit';">
+                            <span style="font-size: 14px; color: inherit;">${c.category}</span>
+                            <span style="background: #d4a574; color: white; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; min-width: 24px; text-align: center;">${c.count}</span>
                         </div>
                     `).join('')}
                 </div>
@@ -991,13 +993,23 @@ class SermonBrowser {
                 `;
             }
 
+            // Parse additional_metadata if available
+            let additionalMetadata = null;
+            if (sermon.additional_metadata) {
+                try {
+                    additionalMetadata = JSON.parse(sermon.additional_metadata);
+                } catch (e) {
+                    console.error('Error parsing additional_metadata:', e);
+                }
+            }
+
             // Categories section
             if (sermon.categories && sermon.categories.length > 0) {
                 bodyHTML += `
                     <div class="sermon-detail-section">
-                        <div class="sermon-detail-section-title">📂 Categories</div>
-                        <div class="sermon-detail-section-content">
-                            <div class="detail-tags">
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <div class="sermon-detail-section-title" style="font-size: 12px; color: #888; margin: 0;">📂 Categories</div>
+                            <div style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1;">
                                 ${sermon.categories.map(cat => `<span class="detail-tag category">${cat}</span>`).join('')}
                             </div>
                         </div>
@@ -1009,11 +1021,55 @@ class SermonBrowser {
             if (sermon.themes && sermon.themes.length > 0) {
                 bodyHTML += `
                     <div class="sermon-detail-section">
-                        <div class="sermon-detail-section-title">💡 Themes</div>
-                        <div class="sermon-detail-section-content">
-                            <div class="detail-tags">
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <div class="sermon-detail-section-title" style="font-size: 12px; color: #888; margin: 0;">💡 Themes</div>
+                            <div style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1;">
                                 ${sermon.themes.map(theme => `<span class="detail-tag theme">${theme}</span>`).join('')}
                             </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Tone section
+            if (additionalMetadata && additionalMetadata.tone && additionalMetadata.tone.length > 0) {
+                bodyHTML += `
+                    <div class="sermon-detail-section">
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <div class="sermon-detail-section-title" style="font-size: 12px; color: #888; margin: 0;">🎵 Tones</div>
+                            <div style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1;">
+                                ${additionalMetadata.tone.map(t => `<span class="detail-tag">${t}</span>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // Application Points / Sermon Points section (above Scriptures)
+            if (additionalMetadata && additionalMetadata.application_points && additionalMetadata.application_points.length > 0) {
+                const pointsHTML = `
+                    <table class="scripture-table" style="width: 100%;">
+                        <tbody>
+                            ${additionalMetadata.application_points.map(point => `
+                                <tr class="scripture-row">
+                                    <td style="padding: 12px 8px; border-bottom: 1px solid #f0f0f0; vertical-align: top;">
+                                        <div style="font-weight: 600; color: #2a2a2a; margin-bottom: 4px;">${point.point}</div>
+                                        <div style="color: #666; font-size: 13px; line-height: 1.5;">${point.description}</div>
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+
+                bodyHTML += `
+                    <div class="sermon-detail-section">
+                        <div class="sermon-detail-section-title collapsible collapsed" onclick="window.sermonBrowser.toggleSection(this)" style="display: flex; align-items: center; gap: 8px;">
+                            <span class="collapse-arrow" style="font-size: 10px;">▶</span>
+                            <span>📝 Sermon Points (${additionalMetadata.application_points.length})</span>
+                        </div>
+                        <div class="sermon-detail-section-content collapsed" style="max-height: 400px; overflow-y: auto;">
+                            ${pointsHTML}
                         </div>
                     </div>
                 `;
@@ -1041,10 +1097,11 @@ class SermonBrowser {
 
                 bodyHTML += `
                     <div class="sermon-detail-section">
-                        <div class="sermon-detail-section-title collapsible" onclick="window.sermonBrowser.toggleSection(this)">
-                            ✝️ Scripture References (${sermon.scriptures.length})
+                        <div class="sermon-detail-section-title collapsible collapsed" onclick="window.sermonBrowser.toggleSection(this)" style="display: flex; align-items: center; gap: 8px;">
+                            <span class="collapse-arrow" style="font-size: 10px;">▶</span>
+                            <span>✝️ Scripture References (${sermon.scriptures.length})</span>
                         </div>
-                        <div class="sermon-detail-section-content" style="max-height: 500px;">
+                        <div class="sermon-detail-section-content collapsed" style="max-height: 300px; overflow-y: auto;">
                             ${scripturesHTML}
                         </div>
                     </div>
@@ -1053,22 +1110,41 @@ class SermonBrowser {
 
             // Series sermons section (collapsible)
             if (sermon.series_sermons && sermon.series_sermons.length > 0) {
-                const seriesHTML = sermon.series_sermons.map(s => `
-                    <div class="series-item" onclick="window.sermonBrowser.openSermonDetails(${s.id})">
-                        <div class="series-item-title">${s.title || s.filename}</div>
-                        ${s.series_order ? `<div class="series-item-order">Part ${s.series_order}</div>` : ''}
-                    </div>
-                `).join('');
+                const seriesHTML = `
+                    <table class="scripture-table" style="width: 100%;">
+                        <thead>
+                            <tr>
+                                <th style="text-align: left; padding: 8px; border-bottom: 1px solid #e0e0e0; font-weight: 600; color: #666; font-size: 11px; text-transform: uppercase;">Sermon</th>
+                                <th style="text-align: center; padding: 8px; border-bottom: 1px solid #e0e0e0; font-weight: 600; color: #666; font-size: 11px; text-transform: uppercase; width: 80px;">Part #</th>
+                                <th style="text-align: center; padding: 8px; border-bottom: 1px solid #e0e0e0; font-weight: 600; color: #666; font-size: 11px; text-transform: uppercase; width: 120px;">Date</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${sermon.series_sermons.map(s => `
+                                <tr class="scripture-row" onclick="window.sermonBrowser.openSermonDetails(${s.id})" style="cursor: pointer;">
+                                    <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0;">
+                                        ${s.title || s.filename}
+                                    </td>
+                                    <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0; text-align: center; color: #666;">
+                                        ${s.series_order || '—'}
+                                    </td>
+                                    <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0; text-align: center; color: #666; font-size: 13px;">
+                                        ${s.preached_date ? this.formatDate(s.preached_date) : '—'}
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
 
                 bodyHTML += `
                     <div class="sermon-detail-section">
-                        <div class="sermon-detail-section-title collapsible" onclick="window.sermonBrowser.toggleSection(this)">
-                            📚 Other Sermons in ${sermon.series} (${sermon.series_sermons.length})
+                        <div class="sermon-detail-section-title collapsible collapsed" onclick="window.sermonBrowser.toggleSection(this)" style="display: flex; align-items: center; gap: 8px;">
+                            <span class="collapse-arrow" style="font-size: 10px;">▶</span>
+                            <span>📚 Other Sermons in Series (${sermon.series_sermons.length})</span>
                         </div>
-                        <div class="sermon-detail-section-content" style="max-height: 300px;">
-                            <div class="series-grid">
-                                ${seriesHTML}
-                            </div>
+                        <div class="sermon-detail-section-content collapsed" style="max-height: 300px; overflow-y: auto;">
+                            ${seriesHTML}
                         </div>
                     </div>
                 `;
@@ -1122,8 +1198,15 @@ class SermonBrowser {
      */
     toggleSection(titleElement) {
         const content = titleElement.nextElementSibling;
+        const arrow = titleElement.querySelector('.collapse-arrow');
+        
         titleElement.classList.toggle('collapsed');
         content.classList.toggle('collapsed');
+        
+        // Rotate arrow indicator
+        if (arrow) {
+            arrow.textContent = titleElement.classList.contains('collapsed') ? '▶' : '▼';
+        }
     }
 
     /**
@@ -1250,12 +1333,65 @@ class SermonBrowser {
                 throw new Error(result.error);
             }
 
+            // Refresh the sermon card with updated data
+            await this.refreshSermonCard(sermonId);
+
             // Close the overlay after successful save
             this.closeSermonDetails();
 
         } catch (error) {
             console.error('Error saving sermon edits:', error);
             alert('Failed to save changes: ' + error.message);
+        }
+    }
+
+    /**
+     * Refresh a specific sermon card with updated data
+     * @param {number} sermonId - ID of the sermon to refresh
+     */
+    async refreshSermonCard(sermonId) {
+        try {
+            // Find the card element by sermon ID
+            const cardElement = document.querySelector(`[data-sermon-id="${sermonId}"]`);
+            if (!cardElement) {
+                console.log('Card not found for sermon ID:', sermonId);
+                return;
+            }
+
+            // Fetch updated sermon data
+            const result = await window.electronAPI.database.sermonDetails(sermonId);
+            if (!result.success) {
+                throw new Error(result.error);
+            }
+            const updatedSermon = result.data;
+
+            // Update the summary (only editable field in the card)
+            const summaryElement = cardElement.querySelector('.result-summary');
+            if (summaryElement) {
+                summaryElement.textContent = updatedSermon.summary || '';
+            }
+
+            // Update date and location in the "More Info" section
+            const cardId = cardElement.querySelector('[id$="-content"]')?.id.replace('-content', '');
+            if (cardId) {
+                const contentElement = document.getElementById(`${cardId}-content`);
+                if (contentElement) {
+                    const metaSection = contentElement.querySelector('.result-meta');
+                    if (metaSection) {
+                        // Update or create date/location meta tag
+                        if (updatedSermon.preached_date) {
+                            metaSection.innerHTML = `<span class="meta-tag">📅 ${this.formatDate(updatedSermon.preached_date)} @ ${updatedSermon.preached_location}</span>`;
+                        } else {
+                            metaSection.innerHTML = '';
+                        }
+                    }
+                }
+            }
+
+            console.log('Sermon card refreshed for ID:', sermonId);
+        } catch (error) {
+            console.error('Error refreshing sermon card:', error);
+            // Don't show alert - this is a non-critical enhancement
         }
     }
 
