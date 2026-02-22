@@ -1,7 +1,7 @@
 {
   "name": "preach-it",
   "version": "1.0.0",
-  "description": "Professional desktop application for sermon indexing and searching",
+  "description": "Sermon library and management application",
   "main": "src/main/main.js",
   "homepage": "./",
   "private": true,
@@ -30,6 +30,7 @@
   "build": {
     "appId": "com.preachit.app",
     "productName": "Preach It",
+    "icon": "build/app-icon.png",
     "directories": {
       "buildResources": "build"
     },
