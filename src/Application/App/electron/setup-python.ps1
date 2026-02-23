@@ -64,6 +64,9 @@ Write-Host "Copying Python scripts..." -ForegroundColor Cyan
 $scriptsDir = "$PYTHON_DIR\scripts"
 New-Item -ItemType Directory -Path $scriptsDir -Force | Out-Null
 
+# Remove any existing .py files before copying to ensure clean overwrite
+Get-ChildItem -Path $scriptsDir -Filter "*.py" -ErrorAction SilentlyContinue | Remove-Item -Force
+
 Copy-Item -Path "$PSScriptRoot\..\..\Indexer\*.py" -Destination $scriptsDir -Force
 
 Write-Host "`n✓ Embedded Python setup complete!" -ForegroundColor Green
