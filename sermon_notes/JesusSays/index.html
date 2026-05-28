@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jesus Says — Sermon Series</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --accent:  #8B2020;
+      --gold:    #b8972a;
+      --bg:      #f9f7f4;
+      --surface: #ffffff;
+      --text:    #1a1a1a;
+      --muted:   #6b6b6b;
+      --border:  #e8e3dc;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 16px; }
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+
+    /* ── Layout ──────────────────────────────────────────────── */
+    .content-wrap {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+    }
+
+    /* ── Top Nav ─────────────────────────────────────────────── */
+    .top-nav {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0.85rem 0;
+    }
+    .church-name {
+      font-family: 'DM Sans', sans-serif;
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: 0.02em;
+    }
+
+    /* ── Banner ──────────────────────────────────────────────── */
+    .banner-wrap {
+      padding: 2rem 0 0;
+    }
+    .banner-wrap img {
+      width: 100%;
+      border-radius: 8px;
+      display: block;
+    }
+
+    /* ── Tagline ─────────────────────────────────────────────── */
+    .tagline {
+      font-size: 0.9rem;
+      color: var(--muted);
+      line-height: 1.6;
+      padding: 1.25rem 0;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 2rem;
+    }
+
+    /* ── Sermon Cards ────────────────────────────────────────── */
+    .sermons-section { padding-bottom: 3rem; }
+
+    .sermon-card {
+      display: block;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.25rem 1.4rem;
+      margin-bottom: 0.85rem;
+      text-decoration: none;
+      color: inherit;
+      cursor: pointer;
+      transition: box-shadow 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    .sermon-card:hover {
+      box-shadow: 0 2px 14px rgba(0,0,0,0.09);
+      border-color: #c8bfb4;
+      transform: translateY(-1px);
+    }
+    .sermon-card:active {
+      transform: translateY(0);
+    }
+
+    .card-date {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 0.35rem;
+      font-family: 'DM Sans', sans-serif;
+    }
+    .card-title {
+      font-family: 'DM Serif Display', serif;
+      font-size: 1.2rem;
+      color: var(--accent);
+      line-height: 1.3;
+    }
+    .card-title-soon {
+      font-family: 'DM Serif Display', serif;
+      font-size: 1.2rem;
+      color: var(--muted);
+      line-height: 1.3;
+    }
+    .card-coming {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0.15rem 0.5rem;
+      margin-top: 0.4rem;
+    }
+
+    /* ── Footer ──────────────────────────────────────────────── */
+    .site-footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem 0;
+      background: var(--surface);
+    }
+    .site-footer .content-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .footer-church {
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+    .footer-link {
+      font-size: 0.875rem;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .footer-link:hover { text-decoration: underline; }
+
+    @media (max-width: 500px) {
+      .site-footer .content-wrap { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Banner + Tagline + Cards -->
+  <main>
+    <div class="content-wrap">
+
+      <!-- Banner -->
+      <div class="banner-wrap">
+        <img src="banner.png" alt="Jesus Says — Sermon Series" />
+      </div>
+
+      <!-- Tagline -->
+      <p class="tagline">
+        A deep look at the direct teachings of Jesus Christ — the words He spoke,
+        what He commanded, and what they mean for how we live today.
+      </p>
+
+      <!-- Sermon Cards (earliest first) -->
+      <section class="sermons-section">
+
+        <a href="20260503-WhatWillItCostMe.html" class="sermon-card">
+          <p class="card-date">May 3, 2026</p>
+          <span class="card-title">What Will It Cost Me</span>
+        </a>
+
+        <a href="20260510-LoveAndObedience.html" class="sermon-card">
+          <p class="card-date">May 10, 2026</p>
+          <span class="card-title">Love and Obedience</span>
+        </a>
+
+        <a href="20260517-TrueWorship.html" class="sermon-card">
+          <p class="card-date">May 17, 2026</p>
+          <span class="card-title">True Worship</span>
+        </a>
+
+        <a href="20260524-GenuinePrayer.html" class="sermon-card">
+          <p class="card-date">May 24, 2026</p>
+          <span class="card-title">Genuine Prayer</span>
+        </a>
+
+      </section>
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="content-wrap">
+      <a href="https://youtube.com/playlist?list=PLLg6RbbogBq0MkhpnnxnJu6zArZPJxJqP&si=qvRPuKB4w627AcI3"
+         target="_blank" rel="noopener" class="footer-link">
+        Watch Full Series on YouTube →
+      </a>
+    </div>
+  </footer>
+
+</body>
+</html>

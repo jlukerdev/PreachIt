@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Love and Obedience — Jesus Says</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Tokens ──────────────────────────────────────────────── */
+    :root {
+      --accent:  #8B2020;
+      --gold:    #b8972a;
+      --bg:      #f9f7f4;
+      --surface: #ffffff;
+      --text:    #1a1a1a;
+      --muted:   #6b6b6b;
+      --border:  #e8e3dc;
+    }
+
+    /* ── Reset / Base ────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { font-size: 16px; }
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+
+    /* ── Layout ──────────────────────────────────────────────── */
+    .content-wrap {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+    }
+
+    /* ── Top Nav ─────────────────────────────────────────────── */
+    .top-nav {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0.85rem 0;
+    }
+    .top-nav .content-wrap {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .church-name {
+      font-family: 'DM Sans', sans-serif;
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: 0.02em;
+    }
+    .back-link {
+      font-size: 0.875rem;
+      color: var(--accent);
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      gap: 0.3rem;
+    }
+    .back-link:hover { text-decoration: underline; }
+
+    /* ── Header Card ─────────────────────────────────────────── */
+    .header-card {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 2.5rem 0 2rem;
+    }
+    .series-eyebrow {
+      font-family: 'DM Serif Display', serif;
+      font-style: italic;
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 0.5rem;
+      letter-spacing: 0.01em;
+    }
+    .sermon-title {
+      font-family: 'DM Serif Display', serif;
+      font-size: clamp(2rem, 5vw, 2.75rem);
+      line-height: 1.15;
+      color: var(--text);
+      margin-bottom: 0.65rem;
+    }
+    .meta-line {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 1.5rem;
+    }
+    .meta-line span { margin: 0 0.4rem; opacity: 0.4; }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.55rem 1.1rem;
+      border-radius: 6px;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 0.875rem;
+      font-weight: 500;
+      text-decoration: none;
+      transition: opacity 0.15s;
+    }
+    .btn:hover { opacity: 0.82; }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-secondary {
+      background: transparent;
+      border: 1.5px solid var(--border);
+      color: var(--text);
+    }
+    .pdf-link {
+      margin-top: 0.75rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .pdf-link a {
+      color: var(--muted);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .pdf-link a:hover { color: var(--accent); }
+
+    /* ── Pull Quote ──────────────────────────────────────────── */
+    .pull-quote {
+      font-family: 'DM Serif Display', serif;
+      font-style: italic;
+      font-size: 1.15rem;
+      line-height: 1.55;
+      color: var(--accent);
+      border-left: 3px solid var(--accent);
+      padding: 0.75rem 1.1rem;
+      margin: 0 0 2.5rem;
+      background: #fdf4f4;
+      border-radius: 0 4px 4px 0;
+    }
+
+    /* ── Main Content ────────────────────────────────────────── */
+    .main-content {
+      padding: 2.5rem 0 3rem;
+    }
+
+    /* ── Section Label ───────────────────────────────────────── */
+    .section-label {
+      font-family: 'DM Sans', sans-serif;
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 1.4rem;
+      padding-bottom: 0.6rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    /* ── Sermon Points ───────────────────────────────────────── */
+    .points-section { margin-bottom: 2.5rem; }
+    .point {
+      margin-bottom: 1.75rem;
+      padding-bottom: 1.75rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .point:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+    .point-title {
+      font-family: 'DM Serif Display', serif;
+      font-size: 1.2rem;
+      line-height: 1.3;
+      color: var(--text);
+      margin-bottom: 0.55rem;
+    }
+    .scripture-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-bottom: 0.75rem;
+    }
+    .scripture-tag {
+      display: inline-block;
+      background: #fdf6e3;
+      border: 1px solid #e6d595;
+      color: var(--gold);
+      font-size: 0.78rem;
+      font-weight: 500;
+      padding: 0.2rem 0.6rem;
+      border-radius: 20px;
+      font-family: 'DM Sans', sans-serif;
+    }
+    .point-body {
+      font-size: 1rem;
+      line-height: 1.7;
+      color: var(--text);
+    }
+
+    /* ── Challenges ──────────────────────────────────────────── */
+    .challenges-section { margin-bottom: 2.5rem; }
+    .challenge-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .challenge-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.6rem;
+      padding: 0.55rem 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.97rem;
+      line-height: 1.55;
+    }
+    .challenge-list li:last-child { border-bottom: none; }
+    .challenge-arrow {
+      color: var(--accent);
+      font-size: 1rem;
+      flex-shrink: 0;
+      margin-top: 0.1rem;
+    }
+
+    /* ── Reflection Section ──────────────────────────────────── */
+    .reflection-section { margin-bottom: 1rem; }
+    .reflection-group { margin-bottom: 1.5rem; }
+    .reflection-group-label {
+      font-family: 'DM Sans', sans-serif;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 0.75rem;
+    }
+    .pastoral-question {
+      font-family: 'DM Sans', sans-serif;
+      font-size: 1rem;
+      font-weight: 400;
+      line-height: 1.6;
+      color: var(--text);
+      padding: 0.75rem 1rem;
+      border-left: 3px solid var(--border);
+      margin-bottom: 0.6rem;
+      background: var(--surface);
+      border-radius: 0 4px 4px 0;
+    }
+    .further-question {
+      font-family: 'DM Sans', sans-serif;
+      font-size: 1rem;
+      font-weight: 400;
+      font-style: italic;
+      line-height: 1.6;
+      color: var(--muted);
+      padding: 0.75rem 1rem;
+      border-left: 3px solid var(--gold);
+      margin-bottom: 0.6rem;
+      background: var(--surface);
+      border-radius: 0 4px 4px 0;
+    }
+
+    /* ── Footer ──────────────────────────────────────────────── */
+    .site-footer {
+      border-top: 1px solid var(--border);
+      padding: 1.5rem 0;
+      background: var(--surface);
+    }
+    .site-footer .content-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .footer-link {
+      font-size: 0.875rem;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .footer-link:hover { text-decoration: underline; }
+
+    /* ── Mobile ──────────────────────────────────────────────── */
+    @media (max-width: 500px) {
+      .btn-row { flex-direction: column; }
+      .btn { width: 100%; justify-content: center; }
+      .site-footer .content-wrap { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Nav -->
+  <nav class="top-nav">
+    <div class="content-wrap">
+      <a href="index.html" class="back-link">← All Sermons</a>
+    </div>
+  </nav>
+
+  <!-- Header Card -->
+  <header class="header-card">
+    <div class="content-wrap">
+      <p class="series-eyebrow">Jesus Says</p>
+      <h1 class="sermon-title">Love and Obedience</h1>
+      <p class="meta-line">May 10, 2026 <span>·</span> Josh Luker <span>·</span> Oak Grove Baptist Church, Grapeland, TX</p>
+      <div class="btn-row">
+        <a href="https://www.youtube.com/live/XzcWAiTSLFg?si=gdyOFEfYF9thyIQU"
+           target="_blank" rel="noopener" class="btn btn-primary">
+          ▶ Watch Sermon
+        </a>
+        <a href="https://youtube.com/playlist?list=PLLg6RbbogBq0MkhpnnxnJu6zArZPJxJqP&si=qvRPuKB4w627AcI3"
+           target="_blank" rel="noopener" class="btn btn-secondary">
+          Full Playlist
+        </a>
+      </div>
+      <p class="pdf-link">↓ <a href="20260510-LoveAndObedience.pdf">Print / Save Notes (PDF)</a></p>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <main class="main-content">
+    <div class="content-wrap">
+
+      <!-- Pull Quote -->
+      <blockquote class="pull-quote">
+        "There is a difference between being loved and being fully <em>in</em> that love."
+      </blockquote>
+
+      <!-- Sermon Points -->
+      <section class="points-section">
+        <p class="section-label">Sermon Points</p>
+
+        <div class="point">
+          <h2 class="point-title">Action Flows from My Love</h2>
+          <div class="scripture-tags">
+            <span class="scripture-tag">John 14:15</span>
+            <span class="scripture-tag">John 14:21</span>
+            <span class="scripture-tag">John 14:23</span>
+            <span class="scripture-tag">Romans 5:8</span>
+          </div>
+          <p class="point-body">
+            Three times in John 14, Jesus says, "If you love me, keep my commandments." He does
+            not say obey first and then love — He qualifies with love. Love has always been
+            the great motivator in this world, driving people to extraordinary sacrifice for
+            country, freedom, and one another. The Greek word used is <em>agapeo</em> — the
+            verb form of agape — a self-sacrificial, unconditional love that is proven by
+            action. God proved His love by sending Christ to the cross. In the same way, our
+            love for Christ must be lived out — not merely felt. After the resurrection, Jesus
+            asked Peter three times, "Do you love me?" — and each time the answer came with a
+            charge to serve. The whole motivation for true discipleship is love.
+          </p>
+        </div>
+
+        <div class="point">
+          <h2 class="point-title">Obedience Is Walking in Step with Christ</h2>
+          <div class="scripture-tags">
+            <span class="scripture-tag">Amos 3:3</span>
+            <span class="scripture-tag">1 John 2</span>
+          </div>
+          <p class="point-body">
+            Obedience has never been about rule-keeping, religion, or earning favor. When
+            Christ says "keep my commandments," He is calling us to walk in step with Him
+            — to be in daily agreement with our Lord and Savior. Amos 3:3 asks, "Can two
+            walk together unless they be in agreement?" Walking in step means treating
+            people with love, following the Spirit's leading even when it is uncomfortable,
+            and trusting Christ to provide. Even having a <em>desire</em> for obedience is
+            evidence of our relationship with Him. A true disciple follows Jesus, is being
+            changed by Jesus, and is committed to the mission of Jesus.
+          </p>
+        </div>
+
+        <div class="point">
+          <h2 class="point-title">To Abide Is to Remain Fully in His Love</h2>
+          <div class="scripture-tags">
+            <span class="scripture-tag">John 15:9–10</span>
+            <span class="scripture-tag">John 3:16</span>
+            <span class="scripture-tag">Psalm 37</span>
+          </div>
+          <p class="point-body">
+            The word "abide" appears 67 times in the book of John and means to remain, continue,
+            and live with — a continual existence with Christ, not a momentary one. Jesus says,
+            "Abide in my love. If you keep my commandments, you will abide in my love, just as
+            I have kept my Father's commandments and abide in His love." God loves every person
+            unconditionally — John 3:16 is inclusive. But there is a difference between being
+            loved and being fully <em>in</em> that love. The prodigal son's father never stopped
+            loving him, but the son removed himself from being in that love. When we walk in step
+            with Christ, we are placed right in the middle of His love, where we experience the
+            full measure of His grace and glory. Though we stumble, He upholds us with His
+            righteous right hand.
+          </p>
+        </div>
+
+      </section>
+
+      <!-- Challenges -->
+      <section class="challenges-section">
+        <p class="section-label">Challenges</p>
+        <ul class="challenge-list">
+          <li>
+            <span class="challenge-arrow">→</span>
+            Let your love for Christ — not obligation, fear, or rule-keeping — be what motivates your daily walk.
+          </li>
+          <li>
+            <span class="challenge-arrow">→</span>
+            Purpose in your heart to walk in step with Christ each day, knowing He will lead and provide.
+          </li>
+          <li>
+            <span class="challenge-arrow">→</span>
+            Live out your love for Christ primarily in how you love the people around you.
+          </li>
+        </ul>
+      </section>
+
+      <!-- Reflection -->
+      <section class="reflection-section">
+        <p class="section-label">What Does This Mean for Me?</p>
+
+        <div class="reflection-group">
+          <p class="reflection-group-label">From the Message</p>
+          <div class="pastoral-question">
+            How will your love for Christ motivate and lead you going forward from this moment?
+          </div>
+        </div>
+
+        <div class="reflection-group">
+          <p class="reflection-group-label">For Further Reflection</p>
+          <div class="further-question">
+            Are there areas in your life where you've been serving Christ out of obligation or fear rather than love? What would it look like to shift that motivation?
+          </div>
+          <div class="further-question">
+            Think of someone you love deeply. How does that love lead you to sacrifice for them without a second thought? How does that compare to your relationship with Christ?
+          </div>
+          <div class="further-question">
+            Where do you sense the Spirit asking you to walk in step with Christ right now — even in something you don't feel like doing?
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+  </footer>
+
+</body>
+</html>
