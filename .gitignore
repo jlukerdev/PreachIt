@@ -1,5 +1,6 @@
 Claude Settings.txt
 .env
+.DS_Store
 
 src/Application/_pycache_/
 

@@ -70,6 +70,52 @@ The installer will be created in the `dist/` directory.
 - **Size:** Approximately 180-220 MB (includes bundled Python + dependencies)
 - **Installation:** Users can install without having Python on their system
 
+## Building for macOS (Apple Silicon)
+
+The macOS installer must be built on a Mac (Apple Silicon). It produces an arm64 `.dmg`.
+
+### Prerequisites
+
+- Node.js and npm (e.g. from https://nodejs.org/)
+- Xcode Command Line Tools: `xcode-select --install` (provides `codesign`)
+- Internet connection (for downloading Python)
+
+### Build
+
+```bash
+cd src/Application/App/electron
+npm install
+npm run build:mac
+```
+
+This will:
+1. Run `setup-python-mac.sh`, which downloads a standalone CPython 3.13 build for arm64
+   ([python-build-standalone](https://github.com/astral-sh/python-build-standalone)) into
+   `python-embedded/` and installs `../../requirements.txt` into it
+2. Build the Electron app for arm64
+3. Sign the app (see below) and package it into a DMG
+
+**Installer Location:** `dist/Preach It-X.X.X-arm64.dmg`
+
+To update the bundled Python version, change `PYTHON_VERSION` and `PBS_RELEASE` in
+`setup-python-mac.sh` to match a release asset named
+`cpython-<version>+<release>-aarch64-apple-darwin-install_only_stripped.tar.gz`.
+
+### Code Signing
+
+- **Without an Apple Developer ID** (default): `build/afterSign-mac.js` ad-hoc signs the app,
+  which Apple Silicon requires for the app to launch. The app runs fine on the Mac that built it.
+  On other Macs, Gatekeeper will block it the first time. To open it, go to **System Settings →
+  Privacy & Security → Open Anyway**. If macOS says the app "is damaged", run:
+  ```bash
+  xattr -cr "/Applications/Preach It.app"
+  ```
+- **With an Apple Developer ID**: if a "Developer ID Application" certificate is in your keychain
+  (or `CSC_LINK`/`CSC_KEY_PASSWORD` are set), electron-builder signs the app with it using hardened
+  runtime and `build/entitlements.mac.plist`. For distribution without Gatekeeper warnings, the app
+  also needs notarization. Add `"notarize": true` under `build.mac` in `package.json` and set the
+  `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` environment variables before building.
+
 ## Development Mode
 
 For development without bundled Python:

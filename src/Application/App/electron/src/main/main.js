@@ -80,6 +80,13 @@ app.on('ready', () => {
   if (isDev) {
     createMenu();
     // Menu.setApplicationMenu(null);
+  } else if (process.platform === 'darwin') {
+    // macOS needs an app/edit menu for Cmd+Q and copy/paste shortcuts to work
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { role: 'appMenu' },
+      { role: 'editMenu' },
+      { role: 'windowMenu' }
+    ]));
   } else {
     // Remove menu in production
     Menu.setApplicationMenu(null);
@@ -89,6 +96,13 @@ app.on('ready', () => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
+  }
+});
+
+// macOS: re-create the window when the dock icon is clicked and none are open
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createWindow();
   }
 });
 
@@ -240,15 +254,20 @@ ipcMain.handle('start-indexer', async (event, options) => {
     
     if (app.isPackaged) {
       // In packaged app, use bundled Python
-      pythonExe = path.join(process.resourcesPath, 'python', 'python.exe');
+      pythonExe = process.platform === 'win32'
+        ? path.join(process.resourcesPath, 'python', 'python.exe')
+        : path.join(process.resourcesPath, 'python', 'bin', 'python3');
       pythonScript = path.join(process.resourcesPath, 'python', 'scripts', 'sermon_indexer.py');
     } else {
       // In development, use system Python
-      pythonExe = 'python';
+      pythonExe = process.platform === 'win32' ? 'python' : 'python3';
       pythonScript = path.join(__dirname, '../../../..', 'Indexer/sermon_indexer.py');
     }
     
-    pythonProcesses.indexer = spawn(pythonExe, [pythonScript, JSON.stringify(options)]);
+    pythonProcesses.indexer = spawn(pythonExe, [pythonScript, JSON.stringify(options)], {
+      // Don't write .pyc files into the (code-signed) app bundle
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
+    });
 
     pythonProcesses.indexer.stdout.on('data', (data) => {
       mainWindow.webContents.send('indexer-output', data.toString());

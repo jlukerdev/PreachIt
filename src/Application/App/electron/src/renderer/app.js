@@ -385,7 +385,8 @@ const app = {
             if (window.electronAPI) {
                 const folder = await window.electronAPI.selectFolder('Select Database Location');
                 if (folder) {
-                    this.config.databaseLocation = folder + '\\sermon_index.db';
+                    const sep = folder.includes('\\') ? '\\' : '/';
+                    this.config.databaseLocation = folder + sep + 'sermon_index.db';
                     document.getElementById('db-location').value = this.config.databaseLocation;
                 }
             }

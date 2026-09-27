@@ -11,9 +11,11 @@
     "start": "electron .",
     "dev": "electron . --dev",
     "setup-python": "powershell -ExecutionPolicy Bypass -File setup-python.ps1",
+    "setup-python:mac": "bash setup-python-mac.sh",
     "prebuild": "npm run setup-python",
     "build": "electron-builder",
     "build:win": "electron-builder --win",
+    "build:mac": "npm run setup-python:mac && electron-builder --mac --publish=never",
     "build:all": "electron-builder --win --publish=never",
     "pack": "electron-builder --dir",
     "dist": "electron-builder"
@@ -34,6 +36,7 @@
     "directories": {
       "buildResources": "build"
     },
+    "afterSign": "build/afterSign-mac.js",
     "files": [
       "src/**/*",
       "package.json",
@@ -43,7 +46,13 @@
       {
         "from": "python-embedded",
         "to": "python",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/default_prompt_template.txt",
+        "to": "default_prompt_template.txt"
       }
     ],
     "win": {
@@ -56,12 +65,35 @@
         }
       ]
     },
+    "mac": {
+      "icon": "build/app-icon-mac.png",
+      "category": "public.app-category.productivity",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "minimumSystemVersion": "12.0",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Preach It"
+    },
+    "dmg": {
+      "title": "${productName} ${version}"
     }
+  },
+  "allowScripts": {
+    "electron@27.3.11": true
   }
 }
