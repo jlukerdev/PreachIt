@@ -103,10 +103,14 @@ class EnhancedSermonIndexer:
         self._backup_database()
         self._init_database()
         self._init_database_schema()
-        
+
         # Clear all data if force reindex is enabled
         if settings.force_reindex:
             self._clear_database()
+        else:
+            # Older databases (and databases indexed on another machine) store
+            # absolute paths; rewrite them relative to the documents root.
+            self._migrate_paths_to_relative()
         
     def _init_database(self):
         """Initialize database connection."""
@@ -342,22 +346,38 @@ class EnhancedSermonIndexer:
         
         return sermon_folders
     
+    def _to_relative_path(self, target: Path) -> str:
+        """
+        Convert an absolute path into a path relative to the documents root.
+
+        Stored with forward slashes regardless of platform, so an index built
+        on one machine stays valid on another (see path_migration.py).
+        """
+        root = Path(self.settings.documents_dir)
+        try:
+            relative = target.relative_to(root)
+        except ValueError:
+            relative = Path(os.path.relpath(target, root))
+        return relative.as_posix()
+
     def _get_or_create_series(self, folder_path: Path, series_name: str) -> int:
         """Get series ID or create if doesn't exist."""
         cursor = self.conn.cursor()
-        
-        cursor.execute("SELECT id FROM series WHERE folder_path = ?", (str(folder_path),))
+
+        relative_folder = self._to_relative_path(folder_path)
+
+        cursor.execute("SELECT id FROM series WHERE folder_path = ?", (relative_folder,))
         result = cursor.fetchone()
-        
+
         if result:
             return result[0]
-        
+
         # Create new series
         cursor.execute("""
             INSERT INTO series (name, folder_path, created_at)
             VALUES (?, ?, ?)
-        """, (series_name, str(folder_path), datetime.now().isoformat()))
-        
+        """, (series_name, relative_folder, datetime.now().isoformat()))
+
         return cursor.lastrowid
     
 
@@ -463,7 +483,8 @@ class EnhancedSermonIndexer:
     def _sermon_exists(self, filepath: Path) -> Optional[int]:
         """Check if sermon exists and is unchanged, or is archived."""
         cursor = self.conn.cursor()
-        cursor.execute("SELECT id, file_hash, archived FROM sermons WHERE filepath = ?", (str(filepath),))
+        cursor.execute("SELECT id, file_hash, archived FROM sermons WHERE filepath = ?",
+                       (self._to_relative_path(filepath),))
         result = cursor.fetchone()
         
         if result:
@@ -587,6 +608,19 @@ class EnhancedSermonIndexer:
     def SendOutput(self, message: str, output_type: str = "log", level: str = "info"):
         """Wrapper to send output using instance output handler."""
         self.output_handler.send(message, output_type, level)
+
+    def _migrate_paths_to_relative(self):
+        """Convert any absolute paths left in the database to relative paths."""
+        try:
+            from path_migration import migrate_paths
+
+            migrate_paths(
+                self.conn,
+                self.settings.documents_dir,
+                output=lambda message, level="trace": self.SendOutput(message, level=level)
+            )
+        except Exception as e:
+            self.SendOutput(f"Warning: Could not migrate stored paths: {e}", level="warning")
     
     def index_documents(self):
         """Index all documents, respecting series structure."""
@@ -679,7 +713,7 @@ class EnhancedSermonIndexer:
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, (
                     filepath.name,
-                    str(filepath),
+                    self._to_relative_path(filepath),
                     self._get_file_hash(filepath),
                     datetime.fromtimestamp(filepath.stat().st_mtime).isoformat(),
                     datetime.now().isoformat(),

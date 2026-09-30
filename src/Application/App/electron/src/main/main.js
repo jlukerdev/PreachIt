@@ -218,7 +218,10 @@ ipcMain.handle('get-config', async (event) => {
 
 // Save configuration
 ipcMain.handle('save-config', async (event, config) => {
-  return configManager.save(config);
+  const saved = configManager.save(config);
+  // Keep path resolution in step with a changed sermon folder
+  databaseService.setRootFolder(configManager.get('sermonFolder'));
+  return saved;
 });
 
 // Prompt template operations
@@ -303,6 +306,8 @@ ipcMain.handle('stop-indexer', async (event) => {
 // Open database connection
 ipcMain.handle('db-open', async (event, dbPath) => {
   try {
+    // Stored document paths are relative to the configured sermon folder
+    databaseService.setRootFolder(configManager.get('sermonFolder'));
     await databaseService.open(dbPath);
     return { success: true };
   } catch (error) {

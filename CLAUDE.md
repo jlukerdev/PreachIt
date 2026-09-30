@@ -52,4 +52,14 @@ There is no automated test suite or linter configured in this repo.
 
 **Database schema** (created by the indexer, consumed read/write by `databaseService.js`): `sermons`, `series`, `themes`, `categories`, `scriptures`, plus join tables `sermon_themes`, `sermon_categories`, `sermon_scriptures`, an `sermons_fts` full-text index, `index_metadata` (e.g. last-indexed timestamp), and a `bible_books` lookup used to sort scripture references in canonical (testament/book) order.
 
+**Document paths are stored relative to the sermon folder.** `sermons.filepath` and `series.folder_path` hold paths relative to the configured sermon folder (`sermonFolder` in the config), always with forward slashes, so an index built on one machine or OS stays valid on another. The indexer converts with `_to_relative_path()` and keeps absolute `Path` objects for all filesystem work; only what goes into the database is relative. On the Electron side `databaseService.resolveDocumentPath()` joins the stored path back onto the sermon folder (and passes still-absolute values through unchanged, for databases predating this change), exposed as `absolute_path` alongside the raw `filepath`/`folder_path`. `main.js` supplies the root via `setRootFolder()` on `db-open` and `save-config`.
+
+`src/Application/Indexer/path_migration.py` converts a database that still holds absolute paths. The indexer runs it automatically on startup (unless `--reindex` is clearing everything), and it can be run standalone:
+
+```bash
+python src/Application/Indexer/path_migration.py <sermon_folder> -d <sermon_index.db> [--dry-run]
+```
+
+It is idempotent, backs the database up first, and identifies the old root by locating the sermon folder's own name in the stored path -- which is what lets a Windows-indexed database migrate on macOS. Rows whose old root can't be identified, or that would collide with an existing row, are left untouched and reported (exit code 2) rather than guessed at.
+
 `src/ClaudeSource/` contains earlier, superseded prototypes of this system (a Flask API server variant, MCP server, standalone HTML browser, etc.) and is obsolete — not wired into the current Electron app. See its `CLAUDE.md`.

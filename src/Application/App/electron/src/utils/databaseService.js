@@ -10,10 +10,45 @@ const fs = require('fs');
 const path = require('path');
 
 class DatabaseService {
-    constructor(dbPath = null) {
+    constructor(dbPath = null, rootFolder = null) {
         this.dbPath = dbPath;
         this.db = null;
         this.SQL = null;
+        // Sermon folder that stored document paths are relative to
+        this.rootFolder = rootFolder;
+    }
+
+    /**
+     * Set the sermon folder used to resolve stored relative paths
+     * @param {string} rootFolder - Absolute path to the configured sermon folder
+     */
+    setRootFolder(rootFolder) {
+        this.rootFolder = rootFolder || null;
+    }
+
+    /**
+     * Resolve a stored document path to an absolute path on this machine.
+     * Paths are stored relative to the sermon folder with forward slashes.
+     * Values that are still absolute (from a database indexed before the move
+     * to relative paths) are returned unchanged.
+     * @param {string} storedPath - Path as held in the database
+     * @returns {string|null} Absolute path, or null when it cannot be resolved
+     */
+    resolveDocumentPath(storedPath) {
+        if (!storedPath) {
+            return null;
+        }
+
+        // POSIX absolute, Windows drive-absolute, or UNC
+        if (/^\//.test(storedPath) || /^[A-Za-z]:[\\/]/.test(storedPath) || /^\\\\/.test(storedPath)) {
+            return storedPath;
+        }
+
+        if (!this.rootFolder) {
+            return null;
+        }
+
+        return path.join(this.rootFolder, ...storedPath.split('/'));
     }
 
     /**
@@ -551,7 +586,10 @@ class DatabaseService {
             INNER JOIN sermons ser ON s.id = ser.series_id
             GROUP BY s.id
             ORDER BY s.name
-        `);
+        `).map(series => ({
+            ...series,
+            absolute_path: this.resolveDocumentPath(series.folder_path)
+        }));
     }
 
     /**
@@ -634,7 +672,10 @@ class DatabaseService {
             INNER JOIN sermons ser ON s.id = ser.series_id
             GROUP BY s.id, s.name, s.description, s.folder_path
             ORDER BY s.name
-        `);
+        `).map(series => ({
+            ...series,
+            absolute_path: this.resolveDocumentPath(series.folder_path)
+        }));
     }
 
     /**
@@ -765,6 +806,7 @@ class DatabaseService {
             id: sermon.id,
             filename: sermon.filename,
             filepath: sermon.filepath,
+            absolute_path: this.resolveDocumentPath(sermon.filepath),
             title: sermon.title,
             summary: sermon.summary,
             series: sermon.series_name,
