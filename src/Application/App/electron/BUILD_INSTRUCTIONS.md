@@ -58,9 +58,11 @@ npm run build:win
 ```
 
 This will:
-1. Run the Python setup (prebuild step)
+1. Build the renderer (`npm run build:renderer`: Vite compiles `src/renderer` into `renderer-dist/`)
 2. Build the Electron app
 3. Package everything into an installer
+
+Run `npm run setup-python` first if `python-embedded/` doesn't exist yet (see above).
 
 The installer will be created in the `dist/` directory.
 
@@ -92,8 +94,9 @@ This will:
 1. Run `setup-python-mac.sh`, which downloads a standalone CPython 3.13 build for arm64
    ([python-build-standalone](https://github.com/astral-sh/python-build-standalone)) into
    `python-embedded/` and installs `../../requirements.txt` into it
-2. Build the Electron app for arm64
-3. Sign the app (see below) and package it into a DMG
+2. Build the renderer (`npm run build:renderer`: Vite compiles `src/renderer` into `renderer-dist/`)
+3. Build the Electron app for arm64
+4. Sign the app (see below) and package it into a DMG
 
 **Installer Location:** `dist/Preach It-X.X.X-arm64.dmg`
 
@@ -148,12 +151,14 @@ compiled and the same binary works with any Electron version.
 For development without bundled Python:
 
 ```powershell
-npm start
-# or with dev tools
-npm run dev
+npm run dev          # new UI from the Vite dev server (hot reload), with DevTools
+npm run dev:legacy   # the original UI, with DevTools
+npm start            # builds the renderer, then runs without DevTools
 ```
 
 Development mode uses your system Python installation and doesn't require the bundled Python.
+`renderer-dist/` is generated and git-ignored; every build script rebuilds it. Electron's
+`--new-ui` / `--legacy-ui` arguments override the interface saved in Settings.
 
 ## Troubleshooting
 

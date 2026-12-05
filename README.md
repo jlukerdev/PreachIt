@@ -12,8 +12,9 @@ src/
     App/
       electron/                # The Electron desktop application
         src/
-          main/                # Electron main process
-          renderer/             # UI (HTML/CSS/JS) for browsing the sermon library
+          main/                # Electron main process, preload, query layer
+          renderer/             # New UI: Svelte 5 + TypeScript, built by Vite into renderer-dist/
+          renderer-legacy/      # Original UI (HTML/CSS/JS), the default until the new one is complete
           utils/                # Config, logging, process management, DB access
         build/                  # Icons, entitlements, packaging assets
         setup.ps1 / setup.sh    # Installs npm deps, verifies prerequisites
@@ -30,7 +31,7 @@ See [`Env Setup Readme.md`](Env%20Setup%20Readme.md) for full setup steps. In sh
 
 1. Create a Python virtualenv and install `src/Application/requirements.txt` (used by the indexer).
 2. `cd src/Application/App/electron && ./setup.ps1` (or the equivalent) to install npm dependencies.
-3. Run `npm run dev` (with DevTools) or `npm start` from `src/Application/App/electron`.
+3. Run `npm run dev` (new UI with hot reload and DevTools), `npm run dev:legacy` (original UI) or `npm start` from `src/Application/App/electron`. The installed app shows the original UI until you choose **Use the new interface** in Settings.
 
 ## Building
 

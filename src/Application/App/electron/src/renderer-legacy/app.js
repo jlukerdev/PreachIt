@@ -925,6 +925,13 @@ function saveConfiguration() { app.saveConfiguration(); }
 function startIndexing() { app.startIndexing(); }
 function stopIndexing() { app.stopIndexing(); }
 function upgradeDatabase() { app.upgradeDatabase(); }
+// Saves the choice and reloads the window with the new (Svelte) renderer
+async function switchToNewUi() {
+    const result = await window.electronAPI.switchUi('v2');
+    if (!result.success) {
+        alert('Could not switch: ' + result.error);
+    }
+}
 function exportReport() { app.exportReport(); }
 function openBrowserExternal() { app.openBrowserExternal(); }
 

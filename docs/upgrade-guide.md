@@ -2,7 +2,7 @@
 
 Do this once, after the UI refresh is finished and built.
 
-**Current state:** up to date through Phase 1, app version 1.1.0, database schema v5. Phases 2–6 are not built yet. This guide gets updated as each phase lands.
+**Current state:** up to date through Phase 2, app version 1.2.0, database schema v5 (Phase 2 adds no migration). Phases 3–6 are not built yet. This guide gets updated as each phase lands.
 
 ## 1. Before you start
 1. Quit Preach It.
@@ -30,14 +30,22 @@ Your custom prompt (`~/.sermon-index/prompt_template.txt`) still asks for the ol
 1. In Settings → Prompt template, click **Reset to Default**. Copy out any custom wording first if you want to keep it, then merge it back in.
 2. In Indexing, choose **Re-analyze scripture roles** and run it. It makes one Claude call per non-archived sermon (about 250).
 
-## 5. Check it worked
+## 5. Optional: try the new interface
+The app still opens in the original interface. The new one has Overview, Sermons, Series, Indexing and Settings so far; Search, Scriptures and Topics arrive in Phase 3, and they open the original interface for now.
+1. In Settings → Interface, click **Use the new interface**. The window reloads; the choice is saved.
+2. In the new Settings → Appearance, pick **Dark**, **Light** or **System**.
+3. To go back, click **Use classic interface** in the new Settings → Interface (or **Use the classic interface** on a page that isn’t built yet).
+
+Your settings, edits and archived sermons are shared by both interfaces. Edits made in the new one are stored the same way (as overrides), so the original interface shows them too.
+
+## 6. Check it worked
 - [ ] The upgrade banner is gone.
 - [ ] Your sermon count matches what it was before.
 - [ ] Edited titles and summaries, and archived sermons, are still the same.
 - [ ] A scripture search for `Rom 8:30` returns sermons, and so does a full-text search such as `forgivness` (misspelled on purpose).
 - [ ] **Open document** opens the file in Word.
 
-## 6. If something goes wrong
+## 7. If something goes wrong
 1. Quit the app.
 2. Rename the broken `sermon_index.db` out of the way.
 3. Put back your copy from step 1.3, or the newest `sermon_index.db.pre-v<N>.backup` (renamed to `sermon_index.db`).

@@ -30,8 +30,77 @@ const IPC_HANDLERS = {
   'stats:overview': (svc, opts) => overviewStats(svc, options(opts)),
 };
 
+const EDITABLE = {
+  title: 'title',
+  summary: 'summary',
+  preachedDate: 'preached_date',
+  preachedLocation: 'preached_location',
+};
+
+/**
+ * Sermon edits from the new UI, camelCase field names → DatabaseService's
+ * column names. Values: string, '' / null to clear (see updateSermon).
+ * @param {Record<string, unknown>} changes
+ */
+function editableColumn(field) {
+  if (typeof field !== 'string' || !Object.hasOwn(EDITABLE, field)) {
+    throw new Error(`Not an editable field: ${field}`);
+  }
+  return EDITABLE[field];
+}
+
+function toColumnUpdates(changes) {
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes)) {
+    throw new Error('Invalid changes');
+  }
+  const updates = {};
+  for (const [key, value] of Object.entries(changes)) {
+    if (value !== null && typeof value !== 'string') throw new Error(`Invalid value for ${key}`);
+    updates[editableColumn(key)] = value;
+  }
+  if (!Object.keys(updates).length) throw new Error('No changes');
+  return updates;
+}
+
+// The detail after a write; a missing sermon is an error, not a null result
+function freshDetail(svc, id) {
+  const detail = getSermonDetail(svc, id);
+  if (!detail) throw new Error('Sermon not found');
+  return detail;
+}
+
+function sermonId(value) {
+  if (!Number.isInteger(value) || value <= 0) throw new Error('Invalid sermon id');
+  return value;
+}
+
+/**
+ * Write channels: main.js wraps each in the same envelope and refuses them
+ * while the indexer runs. Each returns the sermon's fresh SermonDetail.
+ * @type {Record<string, (svc: any, ...args: any[]) => any>}
+ */
+const WRITE_HANDLERS = {
+  // changes: {title?, summary?, preachedDate?, preachedLocation?}
+  'sermons:update': (svc, id, changes) => {
+    svc.updateSermon(sermonId(id), toColumnUpdates(changes));
+    return freshDetail(svc, id);
+  },
+  // field: 'title' | 'summary' | 'preachedDate' | 'preachedLocation'
+  'sermons:revert': (svc, id, field) => {
+    svc.revertSermonField(sermonId(id), editableColumn(field));
+    return freshDetail(svc, id);
+  },
+  // archived: boolean (set, not toggled, so Undo is exact)
+  'sermons:setArchived': (svc, id, archived) => {
+    if (typeof archived !== 'boolean') throw new Error('archived must be true or false');
+    svc.updateSermon(sermonId(id), { archived });
+    return freshDetail(svc, id);
+  },
+};
+
 module.exports = {
   IPC_HANDLERS,
+  WRITE_HANDLERS,
   searchUnified,
   findEntities,
   scripturePassage,
