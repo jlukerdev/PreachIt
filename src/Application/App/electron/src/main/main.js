@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron')
 const path = require('path');
 const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
+const { IPC_HANDLERS } = require('./db/queries');
 const isDev = process.argv.includes('--dev');
 
 // Disable hardware acceleration to prevent GPU crashes
@@ -698,6 +699,19 @@ ipcMain.handle('db-toggle-archive', async (event, sermonId) => {
     return { success: false, error: error.message };
   }
 });
+
+// ===== Query layer (new UI; shapes in src/main/db/queries/types.js) =====
+// search:query, scripture:*, sermons:*, series:list, locations:list,
+// stats:overview: read-only, same {success, data|error} envelope as above
+for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    try {
+      return { success: true, data: handler(databaseService, ...args) };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  });
+}
 
 // ===== Sermon documents =====
 // Keyed by sermon id: the path is resolved here from the database, so the

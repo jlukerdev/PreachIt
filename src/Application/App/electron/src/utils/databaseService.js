@@ -14,6 +14,7 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const { createParser, normalizeAlias } = require('../main/db/scripture');
 const fts = require('../main/db/fts');
+const passageQueries = require('../main/db/queries/passage');
 
 // Schema version this app's queries are written for. Must equal the Python
 // indexer's migrations.CURRENT_VERSION (tests/python/test_schema_version_sync.py
@@ -570,47 +571,27 @@ class DatabaseService {
      * @param {{start_idx: number, end_idx: number, start_ord: number|null, end_ord: number|null}[]} ranges
      */
     scripturePassage(ranges) {
-        const values = ranges.map(() => '(?, ?, ?, ?)').join(', ');
-        const params = ranges.flatMap(r => [r.start_idx, r.end_idx, r.start_ord, r.end_ord]);
-        const rows = this.queryAll(`
-            WITH q(qs, qe, qso, qeo) AS (VALUES ${values}),
-            m AS (
-                SELECT r.id, r.sermon_id, r.role, r.display, r.context, r.ordinal,
-                       ${roleWeightSql('r')} AS role_w,
-                       r.end_ord - r.start_ord + 1 AS width,
-                       MAX((MIN(r.end_ord, q.qeo) - MAX(r.start_ord, q.qso) + 1) * 1.0
-                           / (q.qeo - q.qso + 1)) AS coverage,
-                       MAX((MIN(r.end_ord, q.qeo) - MAX(r.start_ord, q.qso) + 1) * 1.0
-                           / (MAX(r.end_ord, q.qeo) - MIN(r.start_ord, q.qso) + 1)) AS relevance
-                FROM q
-                JOIN scripture_refs r ON r.start_idx <= q.qe AND r.end_idx >= q.qs
-                GROUP BY r.id
-            ),
-            best AS (
-                SELECT m.*, ROW_NUMBER() OVER (
-                    PARTITION BY m.sermon_id
-                    ORDER BY m.role_w DESC, m.relevance DESC, m.width ASC, m.ordinal) AS rn
-                FROM m
-            ),
-            agg AS (
-                SELECT sermon_id, json_group_array(json_object(
-                    'ref', display, 'role', role, 'context', context, 'ordinal', ordinal,
-                    'coverage', coverage, 'relevance', relevance, 'width', width)) AS matches
-                FROM m
-                GROUP BY sermon_id
-            )
+        // The overlap query and its ranking live in the query layer
+        const ranked = passageQueries.overlapMatches(this, ranges);
+        if (ranked.length === 0) {
+            return [];
+        }
+        const cards = new Map(this.queryAll(`
             SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
-                   s.preached_date, s.preached_location, ser.name AS series_name,
-                   b.role, b.coverage, b.relevance, b.width, agg.matches
-            FROM best b
-            JOIN agg ON agg.sermon_id = b.sermon_id
-            JOIN v_sermons s ON s.id = b.sermon_id AND s.archived = 0
+                   s.preached_date, s.preached_location, ser.name AS series_name
+            FROM v_sermons s
             LEFT JOIN series ser ON ser.id = s.series_id
-            WHERE b.rn = 1
-            ORDER BY b.role_w DESC, b.relevance DESC, b.width ASC, date(s.preached_date) DESC, s.title
-        `, params);
+            WHERE s.id IN (SELECT value FROM json_each(?))
+        `, [JSON.stringify(ranked.map(r => r.id))]).map(row => [row.id, row]));
 
-        return rows.map(row => ({ ...row, matches: sortMatches(JSON.parse(row.matches)) }));
+        return ranked.map(r => ({
+            ...cards.get(r.id),
+            role: r.role,
+            coverage: r.coverage,
+            relevance: r.relevance,
+            width: r.width,
+            matches: r.matches
+        }));
     }
 
     /**

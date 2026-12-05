@@ -1,0 +1,346 @@
+'use strict';
+
+/**
+ * Payload shapes of the query layer and its IPC channels: the contract the
+ * Phase 2 renderer codes against. Types only; nothing is exported at runtime.
+ *
+ * Conventions:
+ * - Every channel answers `{success: true, data}` or `{success: false, error}`
+ *   (IpcResult<T> below); `data` is the return value of the query function.
+ * - Field names are camelCase (the legacy `db-*` channels keep snake_case).
+ * - Dates are 'YYYY-MM-DD' strings or null (undated sermons).
+ * - Archived sermons are left out everywhere unless `filters.includeArchived`
+ *   is true. Every count a query returns equals the number of rows its click
+ *   returns under the same filters (see each count's doc for "its click").
+ * - Scripture positions: `startIdx`/`endIdx` = bookId*1e6 + chapter*1e3 + verse
+ *   (inclusive). Book ids are canonical 1..66 (Genesis = 1, Psalms one book).
+ * - Only parsed scripture references take part in passage search and in
+ *   book/chapter counts; a reference the parser could not read is kept and
+ *   shown in the sermon's citations (`parsed: false`) but has no position.
+ *
+ * Channels (main.js) → query functions (src/main/db/queries/index.js), and
+ * `window.electronAPI.v2` (preload.js):
+ *
+ * | channel            | v2 method          | argument                          | data              |
+ * |--------------------|--------------------|-----------------------------------|-------------------|
+ * | search:query       | search             | SearchParams                      | SearchResult      |
+ * | scripture:passage  | scripturePassage   | PassageParams                     | PassageResult     |
+ * | scripture:books    | scriptureBooks     | {filters?}                        | BookStat[]        |
+ * | scripture:chapters | scriptureChapters  | bookId, {filters?}                | ChapterStats      |
+ * | scripture:parse    | scriptureParse     | text, {prefix?}                   | ParsedScripture   |
+ * | sermons:list       | listSermons        | {filters?, sort?}                 | SermonRow[]       |
+ * | sermons:detail     | sermonDetail       | sermonId                          | SermonDetail|null |
+ * | series:list        | listSeries         | {filters?}                        | SeriesSummary[]   |
+ * | locations:list     | listLocations      | {filters?}                        | LocationCount[]   |
+ * | stats:overview     | overviewStats      | {today?, includeArchived?}        | OverviewStats     |
+ */
+
+/**
+ * @template T
+ * @typedef {{success: true, data: T} | {success: false, error: string}} IpcResult
+ */
+
+// ---------------------------------------------------------------- filters
+
+/**
+ * Filters shared by every list/search/count query. All optional; values
+ * combine with AND; a list value matches any of its entries (OR), except
+ * `topic`, where a sermon must have every listed topic.
+ * @typedef {Object} Filters
+ * @property {boolean} [includeArchived]  default false
+ * @property {number|number[]} [year]      preached in this year (any of these years)
+ * @property {boolean} [undated]           only sermons with no preached date
+ * @property {string} [dateFrom]           'YYYY', 'YYYY-MM' or 'YYYY-MM-DD', inclusive
+ * @property {string} [dateTo]             same forms, inclusive ('2023' = to the end of 2023)
+ * @property {string|string[]} [location]  exact effective location (as LocationCount.name)
+ * @property {number|number[]} [seriesId]
+ * @property {number|number[]} [bookId]    cites the book (any role)
+ * @property {'OT'|'NT'} [testament]       cites a book of that testament
+ * @property {string|string[]} [topic]     theme or category name (case-insensitive); all must match
+ */
+
+/** @typedef {'relevance'|'newest'|'oldest'} SearchSort */
+/** @typedef {'newest'|'oldest'|'title'|'series'} ListSort  'series': series name, part, date */
+/** @typedef {'main'|'reading'|'supporting'|'mention'} Role */
+
+// ---------------------------------------------------------------- sermons
+
+/**
+ * One sermon as listed anywhere (Sermons table, search results, overview).
+ * @typedef {Object} SermonRow
+ * @property {number} id
+ * @property {string|null} title             effective (an edit wins)
+ * @property {string} filename
+ * @property {string|null} preachedDate      effective
+ * @property {number|null} year
+ * @property {string|null} preachedLocation  effective
+ * @property {number|null} seriesId
+ * @property {string|null} seriesName
+ * @property {number|null} seriesOrder       part number within the series
+ * @property {boolean} archived
+ * @property {boolean} edited                any field has a user edit
+ * @property {string[]} editedFields         of 'title'|'summary'|'preached_date'|'preached_location'
+ * @property {string[]} mainTexts            main-text citations ("Romans 8:28-30"; a list citation joined with "; ")
+ * @property {string[]} topics               theme names then category names, de-duplicated
+ * @property {number[]} bookIds              books cited (any role), ascending: client-side book filtering
+ */
+
+/**
+ * @typedef {Object} PassageMatch  one cited reference that overlaps the searched passage
+ * @property {string} ref           display ("Romans 8:28-30")
+ * @property {Role} role
+ * @property {string|null} context  the sentence explaining the citation
+ * @property {number} ordinal       citation order within the sermon
+ * @property {number} coverage      overlap / searched verses (0..1)
+ * @property {number} relevance     overlap / union of the two ranges, in verses (0..1)
+ * @property {number} width         verses in the cited reference
+ */
+
+/**
+ * @typedef {SermonRow & {
+ *   role: Role, coverage: number, relevance: number, width: number,
+ *   matches: PassageMatch[]
+ * }} PassageHit  `role` etc. are the sermon's best match (matches[0])
+ */
+
+/**
+ * @typedef {SermonRow & {
+ *   snippet: string, matchedIn: string[], score: number
+ * }} TextHit
+ * snippet: HTML; all text escaped, `<mark>…</mark>` the only tags (from the
+ * body when it matched, else the best-matching field). matchedIn: index
+ * columns the terms were found in (title, summary, topics, scriptures,
+ * application_points, series, body). score: bm25, lower is better.
+ */
+
+// ---------------------------------------------------------------- scripture
+
+/**
+ * A parsed passage (one range in one book).
+ * @typedef {Object} PassageRef
+ * @property {number} bookId
+ * @property {string} book
+ * @property {number} chapterStart
+ * @property {number} verseStart
+ * @property {number} chapterEnd
+ * @property {number} verseEnd
+ * @property {number} startIdx
+ * @property {number} endIdx
+ * @property {number|null} startOrd   verse number across the canon (Genesis 1:1 = 1)
+ * @property {number|null} endOrd
+ * @property {string} display         "Romans 8", "John 3:16-18"
+ */
+
+/**
+ * @typedef {Object} ParsedScripture  scripture:parse
+ * @property {PassageRef[]} refs       empty when nothing was recognised
+ * @property {string|null} display     refs' displays joined with "; "
+ * @property {string|null} rest        prefix mode: the text after the references
+ * @property {string|null} error       why the input isn't a reference (full mode), or null
+ */
+
+/**
+ * scripture:passage. Give one of: `q` (text, parsed whole: "Rom 8:28-30; 12"),
+ * `refs` (from scripture:parse), `qs`+`qe` (positions, same book), or
+ * `bookId` [+ `chapter`] (a whole book or chapter, as BookStat/ChapterStat
+ * clicks).
+ * @typedef {Object} PassageParams
+ * @property {string} [q]
+ * @property {Array<{startIdx: number, endIdx: number}>} [refs]
+ * @property {number} [qs]
+ * @property {number} [qe]
+ * @property {number} [bookId]
+ * @property {number} [chapter]
+ * @property {Filters} [filters]
+ * @property {SearchSort} [sort]   default 'relevance': role, then relevance, width, newest
+ */
+
+/**
+ * @typedef {Object} PassageResult
+ * @property {PassageRef[]} refs
+ * @property {string|null} display
+ * @property {string|null} error          input that couldn't be read as a passage
+ * @property {PassageHit[]} hits           one per sermon, all of them (no paging)
+ * @property {number} total                hits.length
+ * @property {Record<Role, number>} byRole hits by their best role (Preached from = main + reading)
+ */
+
+/**
+ * scripture:books, in canonical order (always 66 entries).
+ * @typedef {Object} BookStat
+ * @property {number} id
+ * @property {string} name
+ * @property {'OT'|'NT'} testament
+ * @property {number} chapterCount
+ * @property {number} sermonCount   distinct sermons citing the book; its click,
+ *                                  scripturePassage({bookId}), returns this many
+ * @property {number} mainCount     of those, sermons with a main text in the book
+ *                                  (= that click's hits with role 'main')
+ */
+
+/**
+ * @typedef {Object} ChapterStat
+ * @property {number} chapter
+ * @property {number} sermonCount   = scripturePassage({bookId, chapter}).total
+ * @property {number} mainCount     = that click's hits with role 'main'
+ */
+
+/**
+ * scripture:chapters; one entry per chapter, zeros included.
+ * @typedef {{book: BookStat, chapters: ChapterStat[]}} ChapterStats
+ */
+
+// ---------------------------------------------------------------- search
+
+/**
+ * search:query
+ * @typedef {Object} SearchParams
+ * @property {string} q
+ * @property {Filters} [filters]
+ * @property {SearchSort} [sort]   default 'relevance'
+ * @property {number} [limit]      text hits per page, default 50 (max 500)
+ * @property {number} [offset]     default 0
+ */
+
+/**
+ * The query is read as: a scripture reference at its start (→ passage), and
+ * the rest as text (→ text, and it narrows the passage hits). "rom 8
+ * suffering": passage Romans 8 narrowed to sermons matching "suffering"; text
+ * hits for "suffering". With no reference, all of q is text.
+ * @typedef {Object} SearchResult
+ * @property {{q: string, passage: string|null, text: string}} query  how q was read
+ * @property {(PassageResult & {passageTotal: number, textFilter: string|null})|null} passage
+ *   null when q doesn't start with a reference. textFilter: the words that
+ *   narrowed hits (null = none); passageTotal: hits before that narrowing.
+ * @property {{hits: TextHit[], total: number, mode: 'all'|'any'|null}} text
+ *   total: all matches (hits is one page). mode 'all' = every word matched;
+ *   'any' = nothing matched them all, so any word counts; null = no text.
+ * @property {{topics: EntityTopic[], series: EntitySeries[]}} entities
+ * @property {Facets|null} facets
+ */
+
+/**
+ * Topic whose name contains every word of the text part's search terms
+ * (exclusions ignored; for a bare passage, the book names); an exact name
+ * first, then most used; at most 8 topics and 5 series. count = listSermons({filters: {topic: name,
+ * includeArchived}}).length: only `includeArchived` of the search's filters
+ * applies, since a click opens Topics, not the filtered search.
+ * @typedef {{name: string, count: number}} EntityTopic
+ */
+/** Same rule; count = listSermons({filters: {seriesId: id, includeArchived}}).length.
+ * @typedef {{id: number, name: string, count: number}} EntitySeries */
+
+/**
+ * Counts over the whole result set of one section (all pages, after the
+ * filters): `source` 'text' when there is text, else 'passage'. Each count is
+ * what that section's total becomes when the value is added to the filters
+ * (year → filters.year, location → .location, series → .seriesId, book → .bookId).
+ * @typedef {Object} Facets
+ * @property {'text'|'passage'} source
+ * @property {Array<{value: number, count: number}>} years            newest first
+ * @property {Array<{value: string, count: number}>} locations        most used first
+ * @property {Array<{id: number, name: string, count: number}>} series   most used first
+ * @property {Array<{id: number, name: string, testament: 'OT'|'NT', count: number}>} books  canonical order
+ */
+
+// ---------------------------------------------------------------- detail
+
+/**
+ * @typedef {Object} Citation  one citation as the sermon gives it (a list
+ *   such as "Psalm 51:2,7" is one citation of two refs)
+ * @property {number} ordinal
+ * @property {string} reference      displays joined with "; " (raw text when unparsed)
+ * @property {string} raw            as stored by the indexer
+ * @property {Role} role
+ * @property {string|null} context
+ * @property {boolean} parsed
+ * @property {PassageRef[]} refs     empty when unparsed
+ */
+
+/**
+ * @typedef {Object} SeriesSibling
+ * @property {number} id
+ * @property {string|null} title
+ * @property {number|null} seriesOrder
+ * @property {string|null} preachedDate
+ * @property {boolean} archived
+ * @property {boolean} current       the sermon this detail is for
+ */
+
+/**
+ * sermons:detail. null when there is no such sermon (archived ones load).
+ * @typedef {Object} SermonDetail
+ * @property {number} id
+ * @property {string} filename
+ * @property {string} filepath        as stored (relative to the sermon folder)
+ * @property {string|null} absolutePath
+ * @property {string|null} title             effective values (an edit wins) ...
+ * @property {string|null} summary
+ * @property {string|null} preachedDate
+ * @property {number|null} year
+ * @property {string|null} preachedLocation
+ * @property {{title: string|null, summary: string|null, preachedDate: string|null, preachedLocation: string|null}} indexed
+ *   ... and what the indexer found, for "Edited" / revert
+ * @property {boolean} edited
+ * @property {string[]} editedFields  'title'|'summary'|'preached_date'|'preached_location'
+ * @property {boolean} archived
+ * @property {string|null} indexedAt
+ * @property {string|null} lastModified
+ * @property {Citation[]} mainTexts   main-role citations (also in `citations`)
+ * @property {Citation[]} citations   all, main → reading → supporting → mention, then citation order
+ * @property {string[]} topics        themes then categories, de-duplicated
+ * @property {string[]} themes
+ * @property {string[]} categories
+ * @property {Array<{point: string, description: string|null}>} applicationPoints  sermon points
+ * @property {string[]} tone
+ * @property {{id: number, name: string, folderPath: string, absolutePath: string|null,
+ *   position: number, count: number, prev: SeriesSibling|null, next: SeriesSibling|null,
+ *   sermons: SeriesSibling[]}|null} series
+ *   sermons: non-archived members plus this one, in series order (part, then
+ *   date); position is this sermon's 1-based place in it; prev/next neighbours.
+ */
+
+// ---------------------------------------------------------------- series, locations, overview
+
+/**
+ * series:list, by name. Only series with at least one sermon under the filters.
+ * @typedef {Object} SeriesSummary
+ * @property {number} id
+ * @property {string} name
+ * @property {string} group          first folder of its path ("Holidays")
+ * @property {string} folderPath
+ * @property {string|null} absolutePath
+ * @property {string|null} description
+ * @property {number} sermonCount    = listSermons({filters: {...filters, seriesId: id}}).length
+ * @property {string|null} firstDate
+ * @property {string|null} lastDate
+ * @property {Array<{id: number, name: string, sermonCount: number}>} books
+ *   books its sermons take a main text from, canonical order
+ */
+
+/**
+ * locations:list, most used first. Sermons with no location (NULL or '') have no entry.
+ * @typedef {Object} LocationCount
+ * @property {string} name
+ * @property {number} count          = listSermons({filters: {...filters, location: name}}).length
+ * @property {string|null} lastPreached
+ */
+
+/**
+ * stats:overview. `today` ('YYYY-MM-DD', default the local date) anchors
+ * "this week in past years".
+ * @typedef {Object} OverviewStats
+ * @property {SermonRow[]} recent        last 8 preached (dated), newest first
+ * @property {Array<SermonRow & {yearsAgo: number}>} thisWeek
+ *   preached in an earlier year within 3 days of today's month/day, newest first
+ * @property {Array<{year: number, count: number}>} perYear   ascending; count = listSermons({filters: {year}}).length
+ * @property {number} undated             = listSermons({filters: {undated: true}}).length
+ * @property {BookStat[]} bookCoverage    scripture:books
+ * @property {{sermons: number, archived: number, series: number, locations: number,
+ *   booksPreached: number, booksWithMainText: number}} totals
+ *   sermons = listSermons().length; series = series:list length; locations =
+ *   locations:list length; archived = sermons hidden by the archive filter
+ * @property {string|null} lastIndexed    ISO timestamp of the last indexer run
+ */
+
+module.exports = {};

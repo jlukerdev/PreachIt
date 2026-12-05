@@ -73,5 +73,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
     updateSermon: (sermonId, updates) => ipcRenderer.invoke('db-update-sermon', sermonId, updates),
     revertSermonField: (sermonId, field) => ipcRenderer.invoke('db-revert-sermon-field', sermonId, field),
     toggleArchive: (sermonId) => ipcRenderer.invoke('db-toggle-archive', sermonId)
+  },
+
+  // Query layer for the new UI. Each returns {success, data|error}; argument
+  // and data shapes: src/main/db/queries/types.js
+  v2: {
+    search: (params) => ipcRenderer.invoke('search:query', params),
+    scripturePassage: (params) => ipcRenderer.invoke('scripture:passage', params),
+    scriptureBooks: (options) => ipcRenderer.invoke('scripture:books', options),
+    scriptureChapters: (bookId, options) => ipcRenderer.invoke('scripture:chapters', bookId, options),
+    scriptureParse: (text, options) => ipcRenderer.invoke('scripture:parse', text, options),
+    listSermons: (options) => ipcRenderer.invoke('sermons:list', options),
+    sermonDetail: (sermonId) => ipcRenderer.invoke('sermons:detail', sermonId),
+    listSeries: (options) => ipcRenderer.invoke('series:list', options),
+    listLocations: (options) => ipcRenderer.invoke('locations:list', options),
+    overviewStats: (options) => ipcRenderer.invoke('stats:overview', options)
   }
 });
