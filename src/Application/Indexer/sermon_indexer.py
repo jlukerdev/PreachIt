@@ -20,22 +20,14 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 
-# Bible Books mapping to Testament (in biblical order)
-OLD_TESTAMENT_BOOKS = [
-    'Genesis', 'Exodus', 'Leviticus', 'Numbers', 'Deuteronomy', 'Joshua', 'Judges',
-    'Ruth', '1 Samuel', '2 Samuel', '1 Kings', '2 Kings', '1 Chronicles', '2 Chronicles',
-    'Ezra', 'Nehemiah', 'Esther', 'Job', 'Psalm', 'Psalms', 'Proverbs', 'Ecclesiastes',
-    'Isaiah', 'Jeremiah', 'Lamentations', 'Ezekiel', 'Daniel', 'Hosea', 'Joel', 'Amos',
-    'Obadiah', 'Jonah', 'Micah', 'Nahum', 'Habakkuk', 'Zephaniah', 'Haggai', 'Zechariah',
-    'Malachi'
-]
+# The embedded Windows Python (python._pth) doesn't put the script's folder on
+# sys.path, so sibling modules (migrations, path_migration) wouldn't import.
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
 
-NEW_TESTAMENT_BOOKS = [
-    'Matthew', 'Mark', 'Luke', 'John', 'Acts', 'Romans', '1 Corinthians', '2 Corinthians',
-    'Galatians', 'Ephesians', 'Philippians', 'Colossians', '1 Thessalonians', '2 Thessalonians',
-    '1 Timothy', '2 Timothy', 'Titus', 'Philemon', 'Hebrews', 'James', '1 Peter', '2 Peter',
-    '1 John', '2 John', '3 John', 'Jude', 'Revelation'
-]
+from migrations import MigrationError, run_migrations  # noqa: E402
+
 
 @dataclass
 class IndexerSettings:
@@ -45,6 +37,7 @@ class IndexerSettings:
     is_running_as_app: bool = False
     enable_claude_integration: bool = False
     force_reindex: bool = False
+    migrate_only: bool = False
     prompt_template: str = ""
     claude_model: str = "claude-haiku-4-5"
 
@@ -61,7 +54,7 @@ class OutputHandler:
         """
         self._is_running_as_app = is_running_as_app
     
-    def send(self, message: str, output_type: str = "log", level: str = "info"):
+    def send(self, message: str, output_type: str = "log", level: str = "info", data: Optional[Dict] = None):
         """
         Send output message, formatted appropriately based on environment.
         
@@ -73,13 +66,17 @@ class OutputHandler:
             message: The message to output
             output_type: Type of output (default: "log")
             level: Log level (default: "info", can be "trace", "warning", "error")
+            data: Optional machine-readable details, sent as "data" (app only)
         """
         if self._is_running_as_app:
-            output = json.dumps({
+            event = {
                 "type": output_type,
                 "level": level,
                 "payload": message
-            })
+            }
+            if data is not None:
+                event["data"] = data
+            output = json.dumps(event)
             print(output)
             sys.stdout.flush()
         else:
@@ -97,14 +94,22 @@ class EnhancedSermonIndexer:
         self.settings = settings
         self.conn = None
         self.output_handler = OutputHandler(is_running_as_app=settings.is_running_as_app)
-        self.client = self._create_claude_client() if settings.enable_claude_integration else None
-        self.prompt_template = settings.prompt_template or (
-            self._get_default_prompt_template() if settings.enable_claude_integration else ""
-        )
+        self.client = None
+        self.prompt_template = ""
+        if not settings.migrate_only:
+            self.client = self._create_claude_client() if settings.enable_claude_integration else None
+            self.prompt_template = settings.prompt_template or (
+                self._get_default_prompt_template() if settings.enable_claude_integration else ""
+            )
+            self._backup_database()
 
-        self._backup_database()
         self._init_database()
-        self._init_database_schema()
+        # Schema first: nothing may touch tables (or clear them) before this.
+        # Raises MigrationError, leaving the database at its prior version.
+        self.schema_versions = self._run_migrations()
+
+        if settings.migrate_only:
+            return
 
         # Clear all data if force reindex is enabled
         if settings.force_reindex:
@@ -166,175 +171,6 @@ class EnhancedSermonIndexer:
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.row_factory = sqlite3.Row
 
-    def _init_database_schema(self):
-        """Initialize database schema."""
-        cursor = self.conn.cursor()
-        
-        # Create series table
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS series (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                folder_path TEXT NOT NULL UNIQUE,
-                description TEXT,
-                created_at TIMESTAMP
-            )
-        """)
-        
-        # Enhanced sermons table
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS sermons (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                filename TEXT NOT NULL,
-                filepath TEXT NOT NULL,
-                file_hash TEXT NOT NULL,
-                last_modified TIMESTAMP,
-                indexed_at TIMESTAMP,
-                title TEXT,
-                summary TEXT,
-                series_id INTEGER,
-                series_order INTEGER,
-                preached_date DATE,
-                preached_location TEXT,
-                additional_metadata TEXT,
-                archived INTEGER DEFAULT 0,
-                UNIQUE(filepath),
-                FOREIGN KEY (series_id) REFERENCES series(id) ON DELETE SET NULL
-            )
-        """)
-        
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS themes (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                theme_name TEXT NOT NULL UNIQUE COLLATE NOCASE
-            )
-        """)
-        
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS categories (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                category_name TEXT NOT NULL UNIQUE COLLATE NOCASE
-            )
-        """)
-        
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS scriptures (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                reference TEXT NOT NULL UNIQUE,
-                book TEXT,
-                chapter INTEGER,
-                verse_start INTEGER,
-                verse_end INTEGER,
-                testament TEXT
-            )
-        """)
-        
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS sermon_themes (
-                sermon_id INTEGER,
-                theme_id INTEGER,
-                PRIMARY KEY (sermon_id, theme_id),
-                FOREIGN KEY (sermon_id) REFERENCES sermons(id) ON DELETE CASCADE,
-                FOREIGN KEY (theme_id) REFERENCES themes(id) ON DELETE CASCADE
-            )
-        """)
-        
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS sermon_categories (
-                sermon_id INTEGER,
-                category_id INTEGER,
-                PRIMARY KEY (sermon_id, category_id),
-                FOREIGN KEY (sermon_id) REFERENCES sermons(id) ON DELETE CASCADE,
-                FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
-            )
-        """)
-        
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS sermon_scriptures (
-                sermon_id INTEGER,
-                scripture_id INTEGER,
-                context TEXT,
-                primary_scripture BOOLEAN DEFAULT 0,
-                PRIMARY KEY (sermon_id, scripture_id),
-                FOREIGN KEY (sermon_id) REFERENCES sermons(id) ON DELETE CASCADE,
-                FOREIGN KEY (scripture_id) REFERENCES scriptures(id) ON DELETE CASCADE
-            )
-        """)
-        
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS index_metadata (
-                key TEXT PRIMARY KEY,
-                value TEXT
-            )
-        """)
-        
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS bible_books (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                book_name TEXT NOT NULL UNIQUE,
-                testament TEXT NOT NULL,
-                sort_order INTEGER NOT NULL
-            )
-        """)
-        
-        # Create indexes
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_sermons_filename ON sermons(filename)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_sermons_series ON sermons(series_id)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_sermons_preached_date ON sermons(preached_date)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_series_name ON series(name)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_themes_name ON themes(theme_name)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_scriptures_book ON scriptures(book)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_scriptures_testament ON scriptures(testament)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_categories_name ON categories(category_name)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_bible_books_name ON bible_books(book_name)")
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_bible_books_testament ON bible_books(testament)")
-        # cursor.execute("CREATE INDEX IF NOT EXISTS idx_bible_books_order ON bible_books(sort_order)")
-        
-        # Full-text search
-        cursor.execute("""
-            CREATE VIRTUAL TABLE IF NOT EXISTS sermons_fts USING fts5(
-                filename, summary, content=sermons, content_rowid=id
-            )
-        """)
-        
-        self.conn.commit()
-        
-        # Populate bible_books table if empty
-        self._populate_bible_books()
-    
-    
-    def _populate_bible_books(self):
-        """Populate bible_books table with master data if empty."""
-        cursor = self.conn.cursor()
-        
-        # Check if table is already populated
-        cursor.execute("SELECT COUNT(*) FROM bible_books")
-        if cursor.fetchone()[0] > 0:
-            return
-        
-        # Create list of books with their testament and sort order
-        books_data = []
-        sort_order = 1
-        
-        # Old Testament books (1-39)
-        for book in OLD_TESTAMENT_BOOKS:
-            books_data.append((book, 'OT', sort_order))
-            sort_order += 1
-        
-        # New Testament books (40-66)
-        sort_order = 1
-        for book in NEW_TESTAMENT_BOOKS:
-            books_data.append((book, 'NT', sort_order))
-            sort_order += 1
-        
-        # Insert all books
-        cursor.executemany("""
-            INSERT INTO bible_books (book_name, testament, sort_order)
-            VALUES (?, ?, ?)
-        """, books_data)
-        
-        self.conn.commit()
-    
     def _clear_database(self):
         """Clear all sermon data from the database (keeps bible_books master data)."""
         cursor = self.conn.cursor()
@@ -678,6 +514,18 @@ class EnhancedSermonIndexer:
         """Wrapper to send output using instance output handler."""
         self.output_handler.send(message, output_type, level)
 
+    def _run_migrations(self) -> Tuple[int, int]:
+        """Apply pending schema migrations; returns (from_version, to_version)."""
+        try:
+            return run_migrations(
+                self.conn,
+                self.settings.db_path,
+                output=lambda message, level="info": self.SendOutput(message, level=level)
+            )
+        except MigrationError:
+            self.close()
+            raise
+
     def _migrate_paths_to_relative(self):
         """Convert any absolute paths left in the database to relative paths."""
         try:
@@ -926,8 +774,9 @@ def main():
         documents_dir = options.get('sermonFolder', '')
         database = options.get('databaseLocation', 'sermon_index.db')
         force_reindex = options.get('reindex', False)
+        migrate_only = bool(options.get('migrateOnly', False))
         api_key = options.get('anthropicApiKey', '')
-        enable_claude = options.get('enableClaudeIntegration', False)
+        enable_claude = options.get('enableClaudeIntegration', False) and not migrate_only
         prompt_template = options.get('promptTemplate', '')
         claude_model = options.get('claudeModel') or IndexerSettings.claude_model
 
@@ -935,7 +784,7 @@ def main():
         if enable_claude and api_key:
             os.environ['ANTHROPIC_API_KEY'] = api_key
 
-        if not documents_dir:
+        if not documents_dir and not migrate_only:
             print("Error: sermonFolder is required in options")
             sys.exit(1)
         
@@ -945,42 +794,68 @@ def main():
             is_running_as_app=True,
             enable_claude_integration=enable_claude,
             force_reindex=force_reindex,
+            migrate_only=migrate_only,
             prompt_template=prompt_template,
             claude_model=claude_model
         )
     else:
         # Standard CLI usage
         parser = argparse.ArgumentParser(description="Enhanced Sermon Indexer with Series Support")
-        parser.add_argument("documents_dir", help="Root directory containing sermon documents")
+        parser.add_argument("documents_dir", nargs="?", default="",
+                           help="Root directory containing sermon documents (optional with --migrate-only)")
         parser.add_argument("--database", "-d", default="sermon_index.db",
                            help="SQLite database file (default: sermon_index.db)")
         parser.add_argument("--reindex", action="store_true",
                            help="Force reindex of all documents")
+        parser.add_argument("--migrate-only", action="store_true",
+                           help="Upgrade the database schema, then exit without indexing")
         parser.add_argument("--claude", action="store_true",
                            help="Enable Claude integration")
         parser.add_argument("--model", default=IndexerSettings.claude_model,
                            help=f"Claude model for sermon analysis (default: {IndexerSettings.claude_model})")
 
         args = parser.parse_args()
+        if not args.documents_dir and not args.migrate_only:
+            parser.error("documents_dir is required unless --migrate-only is given")
         
         settings = IndexerSettings(
             documents_dir=args.documents_dir,
             db_path=args.database,
             is_running_as_app=False,
-            enable_claude_integration=args.claude,
+            enable_claude_integration=args.claude and not args.migrate_only,
             force_reindex=args.reindex,
+            migrate_only=args.migrate_only,
             claude_model=args.model
         )
     
-    if not Path(settings.documents_dir).is_dir():
-        OutputHandler(settings.is_running_as_app).send(
-            f"Sermon folder not found: {settings.documents_dir}", level="error")
+    output = OutputHandler(settings.is_running_as_app)
+
+    if settings.migrate_only:
+        # Upgrading a database that isn't there would silently create a new one
+        if not Path(settings.db_path).is_file():
+            output.send(f"Database not found: {settings.db_path}", level="error")
+            sys.exit(1)
+    elif not Path(settings.documents_dir).is_dir():
+        output.send(f"Sermon folder not found: {settings.documents_dir}", level="error")
         sys.exit(1)
 
-    indexer = EnhancedSermonIndexer(settings)
+    try:
+        indexer = EnhancedSermonIndexer(settings)
+    except MigrationError as e:
+        output.send(f"Database upgrade failed: {e}", level="error")
+        sys.exit(1)
 
     try:
-        indexer.index_documents()
+        if settings.migrate_only:
+            from_version, to_version = indexer.schema_versions
+            if from_version == to_version:
+                message = f"Database schema is up to date (version {to_version})"
+            else:
+                message = f"Database schema upgraded from version {from_version} to {to_version}"
+            output.send(message, output_type="schema",
+                        data={"from": from_version, "to": to_version})
+        else:
+            indexer.index_documents()
     finally:
         indexer.close()
 

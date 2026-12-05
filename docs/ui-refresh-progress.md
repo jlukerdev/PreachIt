@@ -21,7 +21,7 @@ Each task: implement → code review → fixes → commit.
 | Task | Status | Commit | Notes |
 |---|---|---|---|
 | 1.1 Electron upgrade + better-sqlite3 | | | |
-| 1.2 Migration framework | | | |
+| 1.2 Migration framework | Done (Python) |  | Runner + m0001 baseline (legacy DBs stamped v1), --migrate-only, backups, packaging copies migrations/ + data/. 21 pytest. App-side upgrade prompt pending (after 1.1 merge) |
 | 1.3 `sermon_overrides` + `v_sermons` | | | |
 | 1.4 Fix `bible_books` + aliases | | | |
 | 1.5 Scripture parser (Py + TS) | | | |

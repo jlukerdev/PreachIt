@@ -1,0 +1,2 @@
+# Development-only dependencies (tests). Runtime deps are in requirements.txt.
+pytest>=8,<9

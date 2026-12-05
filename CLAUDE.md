@@ -33,7 +33,13 @@ source .venv/bin/activate          # or .\.venv\Scripts\Activate.ps1 on Windows
 pip install -r src/Application/requirements.txt
 ```
 
-There is no automated test suite or linter configured in this repo.
+Tests (pytest, from the repo root; install `src/Application/requirements-dev.txt` first):
+
+```bash
+.venv/bin/python -m pytest tests -q
+```
+
+There is no linter configured.
 
 ## Architecture
 
@@ -50,7 +56,7 @@ There is no automated test suite or linter configured in this repo.
 
 **Packaged vs. dev Python resolution:** in development the app shells out to the system `python3`/`python` and the indexer script at `src/Application/Indexer/sermon_indexer.py`. In a packaged build it instead uses a bundled Python runtime and a copy of the indexer script under `process.resourcesPath` (see `npm run setup-python(-mac)` and `BUILD_INSTRUCTIONS.md`); this bundled runtime is rebuilt on every build and is git-ignored.
 
-**Database schema** (created by the indexer, consumed read/write by `databaseService.js`): `sermons`, `series`, `themes`, `categories`, `scriptures`, plus join tables `sermon_themes`, `sermon_categories`, `sermon_scriptures`, an `sermons_fts` full-text index, `index_metadata` (e.g. last-indexed timestamp), and a `bible_books` lookup used to sort scripture references in canonical (testament/book) order.
+**Database schema** (created and upgraded by numbered migrations in `src/Application/Indexer/migrations/`, which the indexer runs on startup and alone with `--migrate-only`; the version is recorded in `schema_version`; consumed read/write by `databaseService.js`): `sermons`, `series`, `themes`, `categories`, `scriptures`, plus join tables `sermon_themes`, `sermon_categories`, `sermon_scriptures`, an `sermons_fts` full-text index, `index_metadata` (e.g. last-indexed timestamp), and a `bible_books` lookup used to sort scripture references in canonical (testament/book) order.
 
 **Document paths are stored relative to the sermon folder.** `sermons.filepath` and `series.folder_path` hold paths relative to the configured sermon folder (`sermonFolder` in the config), always with forward slashes, so an index built on one machine or OS stays valid on another. The indexer converts with `_to_relative_path()` and keeps absolute `Path` objects for all filesystem work; only what goes into the database is relative. On the Electron side `databaseService.resolveDocumentPath()` joins the stored path back onto the sermon folder (and passes still-absolute values through unchanged, for databases predating this change), exposed as `absolute_path` alongside the raw `filepath`/`folder_path`. `main.js` supplies the root via `setRootFolder()` on `db-open` and `save-config`.
 
