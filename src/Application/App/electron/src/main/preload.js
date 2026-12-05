@@ -111,6 +111,34 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // Writes (refused while the indexer runs); each returns the SermonDetail
     updateSermon: (sermonId, changes) => ipcRenderer.invoke('sermons:update', sermonId, changes),
     revertSermonField: (sermonId, field) => ipcRenderer.invoke('sermons:revert', sermonId, field),
-    setArchived: (sermonId, archived) => ipcRenderer.invoke('sermons:setArchived', sermonId, archived)
+    setArchived: (sermonId, archived) => ipcRenderer.invoke('sermons:setArchived', sermonId, archived),
+    deleteSermon: (sermonId) => ipcRenderer.invoke('sermons:delete', sermonId),
+    // Topics (reads, then writes refused while the indexer runs)
+    listTopics: (options) => ipcRenderer.invoke('topics:list', options),
+    browseTopics: (params) => ipcRenderer.invoke('topics:browse', params),
+    topicSuggestions: () => ipcRenderer.invoke('topics:suggestions'),
+    setSermonTopics: (sermonId, topicIds) => ipcRenderer.invoke('sermons:setTopics', sermonId, topicIds),
+    revertSermonTopics: (sermonId) => ipcRenderer.invoke('sermons:revertTopics', sermonId),
+    createTopic: (fields) => ipcRenderer.invoke('topics:create', fields),
+    updateTopic: (id, changes) => ipcRenderer.invoke('topics:update', id, changes),
+    mergeTopics: (sourceId, targetId) => ipcRenderer.invoke('topics:merge', sourceId, targetId),
+    deleteTopic: (id) => ipcRenderer.invoke('topics:delete', id),
+    addTopicAlias: (id, alias) => ipcRenderer.invoke('topics:addAlias', id, alias),
+    removeTopicAlias: (id, alias) => ipcRenderer.invoke('topics:removeAlias', id, alias),
+    createGroup: (fields) => ipcRenderer.invoke('groups:create', fields),
+    updateGroup: (id, changes) => ipcRenderer.invoke('groups:update', id, changes),
+    reorderGroups: (ids) => ipcRenderer.invoke('groups:reorder', ids),
+    deleteGroup: (id) => ipcRenderer.invoke('groups:delete', id),
+    approveSuggestion: (name, options) => ipcRenderer.invoke('suggestions:approve', name, options),
+    mapSuggestion: (name, topicId) => ipcRenderer.invoke('suggestions:map', name, topicId),
+    rejectSuggestion: (name) => ipcRenderer.invoke('suggestions:reject', name),
+    unrejectSuggestion: (name) => ipcRenderer.invoke('suggestions:unreject', name)
+  },
+
+  // Topic consolidation proposal beside the open database ({success, data|error})
+  topicsProposal: {
+    get: () => ipcRenderer.invoke('topics-proposal-get'),
+    reveal: () => ipcRenderer.invoke('topics-proposal-reveal'),
+    discard: () => ipcRenderer.invoke('topics-proposal-discard')
   }
 });

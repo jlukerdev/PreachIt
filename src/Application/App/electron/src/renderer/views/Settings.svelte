@@ -1,7 +1,8 @@
 <!--
   Settings: one page, saved as you go (each change is saved on its own and
   confirmed with a toast). Series folder markers are written to disk, so
-  they apply with a button.
+  they apply with a button. #/settings/topics is the topic vocabulary
+  (TopicSettings), summarised here in the Topics card.
 -->
 <script lang="ts">
   import Moon from '@lucide/svelte/icons/moon';
@@ -24,14 +25,16 @@
   import EmptyState from '../lib/components/EmptyState.svelte';
   import FolderTreeChecklist from '../lib/domain/FolderTreeChecklist.svelte';
   import ShortcutsDialog from '../lib/shell/ShortcutsDialog.svelte';
-  import { bridge } from '../lib/api';
-  import { app, switchToClassic, updateConfig } from '../lib/stores/app.svelte';
+  import TopicSettings from './TopicSettings.svelte';
+  import { bridge, db } from '../lib/api';
+  import { app, canQuery, switchToClassic, updateConfig } from '../lib/stores/app.svelte';
+  import { href, route } from '../lib/router.svelte';
   import { indexer } from '../lib/stores/indexer.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
   import { markerChanges } from '../lib/folders';
   import { joinPath, pathPlaceholders } from '../lib/format';
-  import type { ClaudeModel, ConfigChanges, FolderEntry, Theme } from '../lib/types';
+  import type { ClaudeModel, ConfigChanges, FolderEntry, Theme, TopicVocabulary } from '../lib/types';
 
   let { active }: { active: boolean } = $props();
 
@@ -202,12 +205,37 @@
     claudeOn = config?.enableClaudeIntegration ?? false;
   });
 
+  // ---- Topics (the summary; the page itself is TopicSettings)
+  // Which page: kept while another view shows, so Settings › Topics stays as it was left
+  let topicsPage = $state(false);
+  $effect(() => {
+    if (route.name === 'settings') topicsPage = route.params[0] === 'topics';
+  });
+  let topicSummary = $state<TopicVocabulary | null>(null);
+  let topicSummaryError = $state<string | null>(null);
+  $effect(() => {
+    void app.dataVersion;
+    if (!active || topicsPage || !canQuery()) return;
+    db.listTopics()
+      .then((v) => {
+        topicSummary = v;
+        topicSummaryError = null;
+      })
+      .catch((e: Error) => {
+        topicSummary = null;
+        topicSummaryError = e.message;
+      });
+  });
+
   // ---- Interface
   let shortcutsOpen = $state(false);
 
   const useClassic = () => switchToClassic();
 </script>
 
+{#if topicsPage}
+  <TopicSettings {active} />
+{:else}
 <div class="view">
   <TopBar title="Settings" />
   <div class="scroll">
@@ -317,7 +345,7 @@
           </div>
           <Button icon={RefreshCw} iconOnly label="Reload models" onclick={loadModels} />
         </div>
-        <Textarea label="Prompt template" bind:value={prompt} rows={14} mono onblur={savePrompt} hint="{'{text}'} is replaced by the sermon. Saved when you leave the field.">
+        <Textarea label="Prompt template" bind:value={prompt} rows={14} mono onblur={savePrompt} hint="{'{text}'} is replaced by the sermon and {'{topics}'} by the topic list. Saved when you leave the field.">
           {#snippet aside()}
             {#if customPrompt}<Badge kind="accent">Custom</Badge>{:else}<Badge>Default</Badge>{/if}
           {/snippet}
@@ -327,8 +355,42 @@
             This custom template predates scripture roles, so new sermons get only main/supporting roles. Reset to the default (and merge your changes back in) to get readings and mentions too.
           </InlineAlert>
         {/if}
+        {#if customPrompt && !prompt.includes('{topics}')}
+          <InlineAlert kind="info">
+            This custom template has no {'{topics}'} placeholder. Once the topics are consolidated, the topic list and how to use it are added after the sermon text instead.
+          </InlineAlert>
+        {/if}
         <div class="row-actions">
           <Button variant="secondary" disabled={!customPrompt} onclick={resetPrompt}>Reset to default</Button>
+        </div>
+      </Card>
+
+      <Card title="Topics" id="topics" description="One short list of topics, in groups, used to tag and browse sermons.">
+        <div class="setting">
+          <div>
+            {#if !app.connected}
+              <p class="setting-hint">No database yet.</p>
+            {:else if app.schema?.needsUpgrade}
+              <p class="setting-hint">The database needs upgrading first: run indexing once (Indexing page).</p>
+            {:else if topicSummaryError}
+              <p class="setting-hint">Couldn’t load the topics: {topicSummaryError}</p>
+            {:else if !topicSummary}
+              <p class="setting-hint">Loading…</p>
+            {:else if topicSummary.curated}
+              <p class="setting-label">{topicSummary.topicCount} topics in {topicSummary.groups.length} groups</p>
+              <p class="setting-hint">
+                {#if topicSummary.pendingSuggestions}
+                  <Badge kind="warning">{topicSummary.pendingSuggestions} to review</Badge>
+                {:else}
+                  Nothing waiting for review.
+                {/if}
+              </p>
+            {:else}
+              <p class="setting-label">{topicSummary.topicCount} topics, not yet consolidated</p>
+              <p class="setting-hint">Claude can merge the themes and categories from indexing into a short grouped list.</p>
+            {/if}
+          </div>
+          <Button href={href('/settings/topics')}>Manage topics</Button>
         </div>
       </Card>
 
@@ -359,6 +421,8 @@
     {/if}
   </div>
 </div>
+
+{/if}
 
 <ShortcutsDialog bind:open={shortcutsOpen} />
 

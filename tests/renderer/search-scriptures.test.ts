@@ -273,7 +273,7 @@ describe('Search page', () => {
     await waitFor(() => expect(api.v2.search).toHaveBeenCalledWith({ q: 'rom 8 grace', filters: {}, sort: 'relevance', limit: 50 }));
     expect(await screen.findByText('2 of 5 sermons also match “grace”')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open in Scriptures' }).getAttribute('href')).toBe('#/scriptures/45/8');
-    expect(screen.getByRole('link', { name: /Grace/ }).getAttribute('href')).toBe('#/sermons?topic=Grace');
+    expect(screen.getByRole('link', { name: /Grace/ }).getAttribute('href')).toBe('#/topics?t=Grace');
     expect(screen.getByText('grace', { selector: 'mark' })).toBeTruthy();
     // The address follows the query (replace, not a history entry)
     await waitFor(() => expect(route.query.q).toBe('rom 8 grace'));

@@ -23,7 +23,8 @@ export type IndexerSummary = Record<string, number | string | null>;
 export type ParsedLine =
   | { kind: 'log'; level: LogLevel; text: string }
   | { kind: 'progress'; progress: Progress }
-  | { kind: 'summary'; level: LogLevel; text: string; data: IndexerSummary };
+  | { kind: 'summary'; level: LogLevel; text: string; data: IndexerSummary }
+  | { kind: 'topics'; step: 'propose' | 'apply'; level: LogLevel; text: string; data: Record<string, unknown> };
 
 const LEVELS: LogLevel[] = ['info', 'warning', 'error', 'debug', 'success'];
 
@@ -55,6 +56,15 @@ export function parseLine(line: string): ParsedLine | null {
         }
         if (entry.type === 'summary' && entry.data && typeof entry.data === 'object') {
           return { kind: 'summary', level: level(entry.level), text: String(entry.payload ?? ''), data: entry.data };
+        }
+        if ((entry.type === 'topics-proposal' || entry.type === 'topics-apply') && entry.data && typeof entry.data === 'object') {
+          return {
+            kind: 'topics',
+            step: entry.type === 'topics-proposal' ? 'propose' : 'apply',
+            level: level(entry.level),
+            text: String(entry.payload ?? ''),
+            data: entry.data,
+          };
         }
         if ('payload' in entry) {
           return { kind: 'log', level: level(entry.level), text: String(entry.payload ?? '') };
@@ -95,6 +105,8 @@ export function describeSummary(data: IndexerSummary): string {
   parts.push(`${n('skipped')} skipped`);
   parts.push(plural(n('errors'), 'error'));
   if (n('empty')) parts.push(`${n('empty')} without text`);
+  if (n('moved')) parts.push(`${n('moved')} found again after a rename or move`);
+  if (n('missing')) parts.push(`${plural(n('missing'), 'sermon')} with a missing document`);
   if (data.calls !== undefined && data.calls !== null) parts.push(plural(n('calls'), 'Claude call'));
   return parts.join(', ');
 }

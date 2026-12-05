@@ -9,6 +9,9 @@
 const { searchUnified, findEntities } = require('./search');
 const { scripturePassage, bookStats, chapterStats, verseStats, parseScripture } = require('./passage');
 const { listSermons, getSermonDetail, listSeries, listLocations, overviewStats } = require('./library');
+const { listTopics, browseTopics, listSuggestions, proposalPreview } = require('./topics');
+const topicWrites = require('../topic-writes');
+const { forgetVocabulary } = require('./suggest');
 
 const options = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 
@@ -29,6 +32,9 @@ const IPC_HANDLERS = {
   'series:list': (svc, opts) => listSeries(svc, options(opts)),
   'locations:list': (svc, opts) => listLocations(svc, options(opts)),
   'stats:overview': (svc, opts) => overviewStats(svc, options(opts)),
+  'topics:list': (svc, opts) => listTopics(svc, options(opts)),
+  'topics:browse': (svc, params) => browseTopics(svc, options(params)),
+  'topics:suggestions': (svc) => listSuggestions(svc),
 };
 
 const EDITABLE = {
@@ -97,6 +103,36 @@ const WRITE_HANDLERS = {
     svc.updateSermon(sermonId(id), { archived });
     return freshDetail(svc, id);
   },
+  // Removes the sermon from the library (not its document); returns null
+  'sermons:delete': (svc, id) => {
+    svc.deleteSermon(sermonId(id));
+    forgetVocabulary(svc);
+    return null;
+  },
+  // topicIds: number[] (at least one), in order: the user's choice of topics
+  'sermons:setTopics': (svc, id, topicIds) => {
+    topicWrites.setSermonTopics(svc, sermonId(id), topicIds);
+    return freshDetail(svc, id);
+  },
+  'sermons:revertTopics': (svc, id) => {
+    topicWrites.revertSermonTopics(svc, sermonId(id));
+    return freshDetail(svc, id);
+  },
+  // Vocabulary and review queue: each returns null, or {id} for a create
+  'topics:create': (svc, fields) => topicWrites.createTopic(svc, options(fields)),
+  'topics:update': (svc, id, changes) => { topicWrites.updateTopic(svc, id, options(changes)); return null; },
+  'topics:merge': (svc, sourceId, targetId) => { topicWrites.mergeTopics(svc, sourceId, targetId); return null; },
+  'topics:delete': (svc, id) => { topicWrites.deleteTopic(svc, id); return null; },
+  'topics:addAlias': (svc, id, alias) => { topicWrites.addAlias(svc, id, alias); return null; },
+  'topics:removeAlias': (svc, id, alias) => { topicWrites.removeAlias(svc, id, alias); return null; },
+  'groups:create': (svc, fields) => topicWrites.createGroup(svc, options(fields)),
+  'groups:update': (svc, id, changes) => { topicWrites.updateGroup(svc, id, options(changes)); return null; },
+  'groups:reorder': (svc, ids) => { topicWrites.reorderGroups(svc, ids); return null; },
+  'groups:delete': (svc, id) => { topicWrites.deleteGroup(svc, id); return null; },
+  'suggestions:approve': (svc, name, opts) => topicWrites.approveSuggestion(svc, name, options(opts)),
+  'suggestions:map': (svc, name, topicId) => { topicWrites.mapSuggestion(svc, name, topicId); return null; },
+  'suggestions:reject': (svc, name) => { topicWrites.rejectSuggestion(svc, name); return null; },
+  'suggestions:unreject': (svc, name) => { topicWrites.unrejectSuggestion(svc, name); return null; },
 };
 
 module.exports = {
@@ -114,4 +150,8 @@ module.exports = {
   listSeries,
   listLocations,
   overviewStats,
+  listTopics,
+  browseTopics,
+  listSuggestions,
+  proposalPreview,
 };

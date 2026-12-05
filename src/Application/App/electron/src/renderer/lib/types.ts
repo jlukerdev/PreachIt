@@ -33,7 +33,27 @@ export type {
   SeriesSummary,
   LocationCount,
   OverviewStats,
+  TopicTag,
+  TopicSummary,
+  TopicGroupSummary,
+  TopicVocabulary,
+  TopicBrowseParams,
+  TopicBrowseResult,
+  TopicSuggestion,
+  ProposalTopic,
+  ProposalPreview,
 } from '../../main/db/queries/types.js';
+
+import type { ProposalPreview as Preview } from '../../main/db/queries/types.js';
+
+/** topics-proposal-get: the consolidation proposal beside the database */
+export interface ProposalFile {
+  exists: boolean;
+  path: string;
+  modifiedAt?: string;
+  preview?: Preview | null;
+  error?: string | null;
+}
 
 export type Theme = 'dark' | 'light' | 'system';
 export type UiVersion = 'legacy' | 'v2';
@@ -111,6 +131,8 @@ export interface IndexerOptions {
   reparseScripture?: boolean;
   reanalyze?: boolean;
   reanalyzeOnly?: string;
+  proposeTopics?: boolean;
+  applyTopics?: boolean;
 }
 
 export interface IndexerComplete {

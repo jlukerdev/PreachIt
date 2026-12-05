@@ -151,4 +151,9 @@ function suggestText(svc, text, params, { anyFound = false } = {}) {
   return finds(all) || (!anyFound && finds(any)) ? corrected.trim() : null;
 }
 
-module.exports = { suggestText, editDistance, closestWord, vocabulary };
+/** Drop the cached vocabulary (after a write that changes the searchable text, e.g. a topic rename). */
+function forgetVocabulary(svc) {
+  if (svc.db) vocabularies.delete(svc.db);
+}
+
+module.exports = { suggestText, editDistance, closestWord, vocabulary, forgetVocabulary };

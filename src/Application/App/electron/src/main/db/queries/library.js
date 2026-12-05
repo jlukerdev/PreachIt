@@ -9,7 +9,16 @@ const {
   FILTER_SQL, ROLE_WEIGHT, filterParams, sortOption, fetchSermonRows, rowComparator, uniqueNames,
   yearOf, localToday,
 } = require('./common');
+const fs = require('node:fs');
 const { bookStats } = require('./passage');
+
+const documentExists = (absolutePath) => {
+  try {
+    return !!absolutePath && fs.statSync(absolutePath).isFile();
+  } catch {
+    return false;
+  }
+};
 
 /** @typedef {import('./types').Filters} Filters */
 /** @typedef {import('./types').SermonRow} SermonRow */
@@ -41,14 +50,17 @@ WHERE r.sermon_id = :id
 ORDER BY r.ordinal, r.id
 `;
 const DETAIL_TOPICS_SQL = `
-SELECT 'theme' AS kind, t.theme_name AS name
-FROM sermon_themes st JOIN themes t ON t.id = st.theme_id
+SELECT t.id, t.name, g.id AS group_id, g.name AS group_name, st.source
+FROM sermon_topics st
+JOIN topics t ON t.id = st.topic_id
+LEFT JOIN topic_groups g ON g.id = t.parent_id
 WHERE st.sermon_id = :id
-UNION ALL
-SELECT 'category', c.category_name
-FROM sermon_categories sc JOIN categories c ON c.id = sc.category_id
-WHERE sc.sermon_id = :id
-ORDER BY 1 DESC, 2 COLLATE NOCASE
+ORDER BY st.rank, t.id
+`;
+const DETAIL_RAW_TOPICS_SQL = `
+SELECT raw FROM sermon_raw_themes
+WHERE sermon_id = :id AND kind != 'suggestion'
+ORDER BY CASE kind WHEN 'topic' THEN 0 WHEN 'theme' THEN 1 ELSE 2 END, ordinal
 `;
 // Non-archived members, plus the sermon itself even when archived
 const DETAIL_SIBLINGS_SQL = `
@@ -133,8 +145,6 @@ function getSermonDetail(svc, sermonId) {
 
   const citations = toCitations(svc.statement(DETAIL_REFS_SQL).all({ id }));
   const tags = svc.statement(DETAIL_TOPICS_SQL).all({ id });
-  const themes = tags.filter((t) => t.kind === 'theme').map((t) => t.name);
-  const categories = tags.filter((t) => t.kind === 'category').map((t) => t.name);
   const metadata = parseMetadata(s.additional_metadata);
   const editedFields = s.edited_fields ? s.edited_fields.split(',') : [];
 
@@ -171,6 +181,7 @@ function getSermonDetail(svc, sermonId) {
     filename: s.filename,
     filepath: s.filepath,
     absolutePath: svc.resolveDocumentPath(s.filepath),
+    documentExists: documentExists(svc.resolveDocumentPath(s.filepath)),
     title: s.title,
     summary: s.summary,
     preachedDate: s.preached_date ?? null,
@@ -189,9 +200,10 @@ function getSermonDetail(svc, sermonId) {
     lastModified: s.last_modified ?? null,
     mainTexts: citations.filter((c) => c.role === 'main'),
     citations,
-    topics: uniqueNames([...themes, ...categories]),
-    themes,
-    categories,
+    topics: tags.map((t) => t.name),
+    topicTags: tags.map((t) => ({ id: t.id, name: t.name, groupId: t.group_id ?? null, groupName: t.group_name ?? null })),
+    topicsEdited: tags.some((t) => t.source === 'user'),
+    rawTopics: uniqueNames(svc.statement(DETAIL_RAW_TOPICS_SQL).all({ id }).map((r) => r.raw)),
     applicationPoints: applicationPoints(metadata),
     tone: toneList(metadata),
     series,

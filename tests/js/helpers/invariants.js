@@ -62,10 +62,60 @@ function checkCountsMatchClicks(Q, svc, { filters = {}, queries = [] } = {}) {
     expect('total locations', overview.totals.locations, Q.listLocations(svc, { filters }).length);
   }
 
-  // Every topic chip (theme or category name) vs the topic filter
-  const names = svc.db.prepare(
-    'SELECT theme_name AS name FROM themes UNION SELECT category_name FROM categories'
-  ).all().map((r) => r.name);
+  // Topics page: every topic and group count vs the topic filter
+  const vocabulary = Q.listTopics(svc, { filters });
+  for (const group of vocabulary.groups) {
+    const groupTopics = group.topics.map((t) => t.name);
+    expect(`group ${group.name}`, group.count,
+      groupTopics.length ? listed({ topic: groupTopics, topicMatch: 'any' }) : 0);
+    for (const t of group.topics) expect(`topic list ${t.name}`, t.count, listed({ topic: t.name }));
+  }
+  for (const t of vocabulary.ungrouped) expect(`topic list ${t.name}`, t.count, listed({ topic: t.name }));
+
+  // Topic browser: with one topic chosen (matching all), each count is the
+  // total once that topic is added; with nothing chosen, the total alone
+  const used = [...vocabulary.groups.flatMap((g) => g.topics), ...vocabulary.ungrouped]
+    .filter((t) => t.count > 0).sort((a, b) => b.count - a.count).slice(0, 4);
+  const browse = (topics, match = 'all') => Q.browseTopics(svc, { topics, match, filters, limit: 1 });
+  const none = browse([]);
+  for (const t of used) {
+    expect(`browse ${t.name} alone`, none.counts[t.id] ?? 0, browse([t.name]).total);
+    const withIt = browse([t.name]);
+    for (const other of used) {
+      if (other.id === t.id) continue;
+      expect(`browse ${t.name} + ${other.name}`, withIt.counts[other.id] ?? 0, browse([t.name, other.name]).total);
+    }
+    for (const r of withIt.related) expect(`related ${t.name} → ${r.name}`, r.count, browse([t.name, r.name]).total);
+    for (const f of withIt.facets.years) {
+      expect(`browse ${t.name} year ${f.value}`, f.count,
+        Q.browseTopics(svc, { topics: [t.name], filters: { ...filters, year: f.value }, limit: 1 }).total);
+    }
+  }
+  // Matching any: each count is the union once that topic is added; with
+  // words too, every count is what the click gives under the same words
+  const everyTopic = [...vocabulary.groups.flatMap((g) => g.topics), ...vocabulary.ungrouped].slice(0, 30);
+  if (used.length >= 2) {
+    const pair = [used[0].name, used[1].name];
+    const anyOf = browse(pair, 'any');
+    for (const t of everyTopic) {
+      if (pair.includes(t.name)) continue;
+      expect(`browse any ${pair.join(' | ')} + ${t.name}`, anyOf.counts[t.id] ?? 0, browse([...pair, t.name], 'any').total);
+    }
+    for (const q of queries.slice(0, 2)) {
+      const withText = (topics, match = 'all') => Q.browseTopics(svc, { topics, match, q, filters, limit: 1 });
+      for (const [chosen, match] of [[[], 'all'], [[pair[0]], 'all'], [pair, 'any']]) {
+        const result = withText(chosen, match);
+        for (const t of used) {
+          if (chosen.includes(t.name)) continue;
+          expect(`browse "${q}" ${match} ${chosen.join(' | ') || '(none)'} + ${t.name}`, result.counts[t.id] ?? 0,
+            withText([...chosen, t.name], match).total);
+        }
+      }
+    }
+  }
+
+  // Every topic chip vs the topic filter
+  const names = svc.db.prepare('SELECT name FROM topics').all().map((r) => r.name);
   for (const name of names) {
     const chip = Q.findEntities(svc, name, !!filters.includeArchived).topics
       .find((t) => t.name.toLowerCase() === name.toLowerCase());

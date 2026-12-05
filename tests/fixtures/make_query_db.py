@@ -34,6 +34,7 @@ if str(INDEXER_DIR) not in sys.path:
     sys.path.insert(0, str(INDEXER_DIR))
 
 import search_index  # noqa: E402
+import topics  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("make_search_db", FIXTURES / "make_search_db.py")
 make_search_db = importlib.util.module_from_spec(_spec)
@@ -76,6 +77,8 @@ def build(path):
                          [(sid, theme_id) for sid in sermon_ids])
     conn.execute("INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('last_updated', ?)", (LAST_UPDATED,))
     # Topics changed: re-read the whole search view
+    # The old tables were written: bring the topic tables (v6) in step
+    topics.import_legacy_terms(conn)
     search_index.rebuild(conn)
     conn.commit()
     conn.close()

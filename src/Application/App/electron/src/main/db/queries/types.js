@@ -34,6 +34,17 @@
  * | series:list        | listSeries         | {filters?}                        | SeriesSummary[]   |
  * | locations:list     | listLocations      | {filters?}                        | LocationCount[]   |
  * | stats:overview     | overviewStats      | {today?, includeArchived?}        | OverviewStats     |
+ * | topics:list        | listTopics         | {filters?}                        | TopicVocabulary   |
+ * | topics:browse      | browseTopics       | TopicBrowseParams                 | TopicBrowseResult |
+ * | topics:suggestions | topicSuggestions   | -                                 | {pending: TopicSuggestion[], rejected: string[]} |
+ *
+ * Writes (WRITE_HANDLERS; refused while the indexer runs): sermons:update,
+ * sermons:revert, sermons:setArchived, sermons:setTopics(id, topicIds),
+ * sermons:revertTopics(id) return the SermonDetail; sermons:delete(id) returns
+ * null (the sermon leaves the library; its document stays); topics:*, groups:* and
+ * suggestions:* (src/main/db/topic-writes.js) return null or {id}.
+ * The consolidation proposal is read by main.js (topics-proposal-get →
+ * {exists, path, modifiedAt?, preview: ProposalPreview|null, error?}).
  */
 
 /**
@@ -57,7 +68,8 @@
  * @property {number|number[]} [seriesId]
  * @property {number|number[]} [bookId]    cites the book (any role)
  * @property {'OT'|'NT'} [testament]       cites a book of that testament
- * @property {string|string[]} [topic]     theme or category name (case-insensitive); all must match
+ * @property {string|string[]} [topic]     topic name (case-insensitive); all must match, or any with topicMatch 'any'
+ * @property {'all'|'any'} [topicMatch]   default 'all'
  */
 
 /** @typedef {'relevance'|'newest'|'oldest'} SearchSort */
@@ -82,7 +94,7 @@
  * @property {boolean} edited                any field has a user edit
  * @property {string[]} editedFields         of 'title'|'summary'|'preached_date'|'preached_location'
  * @property {string[]} mainTexts            main-text citations ("Romans 8:28-30"; a list citation joined with "; ")
- * @property {string[]} topics               theme names then category names, de-duplicated
+ * @property {string[]} topics               topic names by rank
  * @property {number[]} bookIds              books cited (any role), ascending: client-side book filtering
  */
 
@@ -243,7 +255,7 @@
  */
 
 /**
- * Topic whose name contains every word of the text part's search terms
+ * Topic whose name (or an alias: an old term merged into it) contains every word of the text part's search terms
  * (exclusions ignored; for a bare passage, the book names); an exact name
  * first, then most used; at most 8 topics and 5 series. count = listSermons({filters: {topic: name,
  * includeArchived}}).length: only `includeArchived` of the search's filters
@@ -259,7 +271,7 @@
  * what that section's total becomes when the value is added to the filters
  * (year → filters.year, location → .location, series → .seriesId, book → .bookId).
  * @typedef {Object} Facets
- * @property {'text'|'passage'} source
+ * @property {'text'|'passage'|'topics'} source
  * @property {Array<{value: number, count: number}>} years            newest first
  * @property {Array<{value: string, count: number}>} locations        most used first
  * @property {Array<{id: number, name: string, count: number}>} series   most used first
@@ -297,6 +309,7 @@
  * @property {string} filename
  * @property {string} filepath        as stored (relative to the sermon folder)
  * @property {string|null} absolutePath
+ * @property {boolean} documentExists  whether the document is at absolutePath (false: moved, renamed or deleted)
  * @property {string|null} title             effective values (an edit wins) ...
  * @property {string|null} summary
  * @property {string|null} preachedDate
@@ -311,9 +324,10 @@
  * @property {string|null} lastModified
  * @property {Citation[]} mainTexts   main-role citations (also in `citations`)
  * @property {Citation[]} citations   all, main → reading → supporting → mention, then citation order
- * @property {string[]} topics        themes then categories, de-duplicated
- * @property {string[]} themes
- * @property {string[]} categories
+ * @property {string[]} topics        topic names by rank (as topicTags)
+ * @property {TopicTag[]} topicTags
+ * @property {boolean} topicsEdited    the user chose these topics (re-indexing keeps them; revert re-derives)
+ * @property {string[]} rawTopics      what Claude returned when indexing (themes, category or topics), as written
  * @property {Array<{point: string, description: string|null}>} applicationPoints  sermon points
  * @property {string[]} tone
  * @property {{id: number, name: string, folderPath: string, absolutePath: string|null,
@@ -321,6 +335,111 @@
  *   sermons: SeriesSibling[]}|null} series
  *   sermons: non-archived members plus this one, in series order (part, then
  *   date); position is this sermon's 1-based place in it; prev/next neighbours.
+ */
+
+/**
+ * @typedef {Object} TopicTag
+ * @property {number} id
+ * @property {string} name
+ * @property {number|null} groupId
+ * @property {string|null} groupName
+ */
+
+// ---------------------------------------------------------------- topics
+
+/**
+ * @typedef {Object} TopicSummary
+ * @property {number} id
+ * @property {string} name
+ * @property {string} slug
+ * @property {string|null} description
+ * @property {number|null} groupId
+ * @property {string|null} groupName
+ * @property {number} count       sermons with the topic under the filters
+ *                                (= listSermons({filters: {...filters, topic: name}}).length)
+ * @property {string[]} aliases   other names that map to it (old terms, former names)
+ */
+
+/**
+ * @typedef {Object} TopicGroupSummary
+ * @property {number} id
+ * @property {string} name
+ * @property {string} slug
+ * @property {string|null} description
+ * @property {number} count       distinct sermons with any of its topics
+ * @property {TopicSummary[]} topics   by name
+ */
+
+/**
+ * topics:list. `curated`: a consolidated vocabulary has been applied
+ * (before that, topics are the raw themes and categories, ungrouped).
+ * @typedef {Object} TopicVocabulary
+ * @property {boolean} curated
+ * @property {string|null} appliedAt
+ * @property {number} topicCount
+ * @property {TopicGroupSummary[]} groups   in their order
+ * @property {TopicSummary[]} ungrouped
+ * @property {number} pendingSuggestions    distinct names waiting for review
+ */
+
+/**
+ * topics:browse
+ * @typedef {Object} TopicBrowseParams
+ * @property {string[]} [topics]       selected topic names (case-insensitive)
+ * @property {'all'|'any'} [match]     default 'all'
+ * @property {string} [q]              optional text, searched as on the Search page
+ * @property {Filters} [filters]       any topic filters in here are ignored
+ * @property {'relevance'|'newest'|'oldest'|'title'} [sort]  default relevance with text, else newest
+ * @property {number} [limit]          default and max 500
+ */
+
+/**
+ * @typedef {Object} TopicBrowseResult
+ * @property {TopicTag[]} selected     the selection as resolved
+ * @property {string[]} missing        selected names that aren't topics (renamed or deleted)
+ * @property {'all'|'any'} match
+ * @property {string} q
+ * @property {number} total            sermons in the result
+ * @property {Array<SermonRow|TextHit>} hits   SermonRow without text, TextHit with it
+ * @property {'all'|'any'|null} textMode
+ * @property {Record<number, number>} counts   topic id → the total once it is chosen too
+ *   (what clicking it gives). Nothing chosen: sermons with it under the filters and text.
+ *   'all': sermons in the result that have it. 'any': the result plus its sermons outside
+ *   it (so a count equal to `total` means choosing it adds nothing). A chosen topic: its
+ *   own sermons under the filters and text.
+ * @property {Record<number, number>} groupCounts  group id → distinct sermons with any of its
+ *   topics, in the result with 'all', else under the filters and text
+ * @property {Array<{id: number, name: string, count: number}>} related  'all' only: topics
+ *   most often found with the selection in the result (count = sermons in the result having
+ *   it, the total once it is added), at most 8
+ * @property {Facets} facets           over the result
+ */
+
+/**
+ * A name waiting for review: the indexer met it and no topic or alias covers it.
+ * origins: 'unknown' (Claude used a name outside the vocabulary) and/or 'suggested'
+ * (Claude proposed it as a new topic).
+ * @typedef {Object} TopicSuggestion
+ * @property {string} name
+ * @property {Array<'unknown'|'suggested'>} origins
+ * @property {string} firstSeen
+ * @property {Array<{id: number, title: string}>} sermons
+ */
+
+/**
+ * What applying a consolidation proposal would give (see proposalPreview).
+ * Counts are non-archived sermons.
+ * @typedef {{name: string, description: string|null, count: number,
+ *   terms: Array<{term: string, sermons: number}>}} ProposalTopic
+ * @typedef {Object} ProposalPreview
+ * @property {string|null} createdAt
+ * @property {string|null} model
+ * @property {Array<{name: string, description: string|null, topics: ProposalTopic[]}>} groups
+ * @property {ProposalTopic[]} ungrouped
+ * @property {{groups: number, topics: number, terms: number, termsMapped: number,
+ *   sermonsTagged: number, sermonsUntagged: number, singleUse: string[], unused: string[]}} stats
+ * @property {Array<{term: string, sermons: number}>} unmapped
+ * @property {string[]} warnings
  */
 
 // ---------------------------------------------------------------- series, locations, overview

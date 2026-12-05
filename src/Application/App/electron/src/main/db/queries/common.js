@@ -35,19 +35,22 @@ const FILTER_SQL = `(
     AND (:f_testament IS NULL OR EXISTS (
         SELECT 1 FROM scripture_refs fr JOIN bible_books fb ON fb.id = fr.book_id
         WHERE fr.sermon_id = s.id AND fb.testament = :f_testament))
-    AND (:f_topics IS NULL OR json_array_length(:f_topics) = (
-        SELECT COUNT(DISTINCT n) FROM (
-            SELECT lower(t.theme_name) AS n
-            FROM sermon_themes st JOIN themes t ON t.id = st.theme_id
-            WHERE st.sermon_id = s.id
-            UNION
-            SELECT lower(c.category_name)
-            FROM sermon_categories sc JOIN categories c ON c.id = sc.category_id
-            WHERE sc.sermon_id = s.id)
-        WHERE n IN (SELECT value FROM json_each(:f_topics))))
+    AND (:f_topics IS NULL OR (
+        SELECT COUNT(*) FROM sermon_topics ft JOIN topics t ON t.id = ft.topic_id
+        WHERE ft.sermon_id = s.id AND lower(t.name) IN (SELECT value FROM json_each(:f_topics))
+    ) >= CASE WHEN :f_topic_any = 1 THEN 1 ELSE json_array_length(:f_topics) END)
 )`;
 
 // SQLite's lower() folds ASCII only; fold user input the same way
+// Topic and group names: at most this long (topics.MAX_NAME_LENGTH)
+const MAX_NAME_LENGTH = 60;
+
+// Which of a sermon's raw terms count (keep in step with topics.EFFECTIVE_KIND):
+// once an analysis returned a topics list, only those and the suggestions;
+// older analyses (themes and a category) count whole.
+const EFFECTIVE_KIND = "(r.kind IN ('topic', 'suggestion') OR NOT EXISTS ("
+  + "SELECT 1 FROM sermon_raw_themes r2 WHERE r2.sermon_id = r.sermon_id AND r2.kind = 'topic'))";
+
 const asciiLower = (text) => String(text).replace(/[A-Z]/g, (c) => c.toLowerCase());
 
 function invalid(name) {
@@ -90,6 +93,8 @@ function filterParams(filters) {
   const testament = f.testament === undefined || f.testament === null || f.testament === '' ? null : f.testament;
   if (testament !== null && testament !== 'OT' && testament !== 'NT') throw invalid('testament');
   const dateTo = toDate(f.dateTo, 'dateTo');
+  const topicMatch = f.topicMatch === undefined || f.topicMatch === null || f.topicMatch === '' ? 'all' : f.topicMatch;
+  if (topicMatch !== 'all' && topicMatch !== 'any') throw invalid('topicMatch');
   return {
     f_archived: f.includeArchived ? 1 : 0,
     f_years: json(toList(f.year, 'year', toInt(1, 9999))),
@@ -102,6 +107,7 @@ function filterParams(filters) {
     f_books: json(toList(f.bookId, 'bookId', toInt(1, 66))),
     f_testament: testament,
     f_topics: json(toList(f.topic, 'topic', (v) => (toText(v) ? asciiLower(v) : undefined))),
+    f_topic_any: topicMatch === 'any' ? 1 : 0,
   };
 }
 
@@ -151,17 +157,10 @@ books AS (
     GROUP BY sermon_id
 ),
 tags AS (
-    SELECT sermon_id, json_group_array(name ORDER BY kind, name COLLATE NOCASE) AS topics
-    FROM (
-        SELECT st.sermon_id, 0 AS kind, t.theme_name AS name
-        FROM sermon_themes st JOIN themes t ON t.id = st.theme_id
-        WHERE st.sermon_id IN (SELECT id FROM picked)
-        UNION ALL
-        SELECT sc.sermon_id, 1, c.category_name
-        FROM sermon_categories sc JOIN categories c ON c.id = sc.category_id
-        WHERE sc.sermon_id IN (SELECT id FROM picked)
-    )
-    GROUP BY sermon_id
+    SELECT st.sermon_id, json_group_array(t.name ORDER BY st.rank, t.id) AS topics
+    FROM sermon_topics st JOIN topics t ON t.id = st.topic_id
+    WHERE st.sermon_id IN (SELECT id FROM picked)
+    GROUP BY st.sermon_id
 )
 SELECT p.*, ser.name AS series_name, mains.main_texts, books.book_ids, tags.topics
 FROM picked p
@@ -273,6 +272,8 @@ function localToday() {
 }
 
 module.exports = {
+  EFFECTIVE_KIND,
+  MAX_NAME_LENGTH,
   ROLE_WEIGHT,
   ROLES,
   FILTER_SQL,

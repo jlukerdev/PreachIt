@@ -61,18 +61,14 @@ FROM scripture_refs r JOIN ids ON ids.id = r.sermon_id JOIN bible_books b ON b.i
 GROUP BY b.id
 `;
 
-// Topic (theme/category) and series names with their sermon counts
+// Topic and series names with their sermon counts
 const TOPIC_NAMES_SQL = `
-SELECT MIN(name) AS name, COUNT(DISTINCT sermon_id) AS count
-FROM (
-    SELECT t.theme_name AS name, st.sermon_id
-    FROM themes t JOIN sermon_themes st ON st.theme_id = t.id
-    UNION ALL
-    SELECT c.category_name, sc.sermon_id
-    FROM categories c JOIN sermon_categories sc ON sc.category_id = c.id
-) n
-JOIN v_sermons s ON s.id = n.sermon_id AND ${FILTER_SQL}
-GROUP BY lower(name)
+SELECT t.name, COUNT(*) AS count,
+       (SELECT group_concat(a.alias, char(1)) FROM topic_aliases a WHERE a.topic_id = t.id) AS aliases
+FROM topics t
+JOIN sermon_topics st ON st.topic_id = t.id
+JOIN v_sermons s ON s.id = st.sermon_id AND ${FILTER_SQL}
+GROUP BY t.id
 `;
 const SERIES_NAMES_SQL = `
 SELECT ser.id, ser.name, COUNT(*) AS count
@@ -84,8 +80,8 @@ GROUP BY ser.id
  * Full-text hits for `text` under the filters.
  * @returns {{hits: import('./types').TextHit[], total: number, mode: 'all'|'any'|null, ids: number[]}}
  */
-function textSearch(svc, text, { params, sort, limit, offset }) {
-  const none = { hits: [], total: 0, mode: null, ids: [] };
+function textSearch(svc, text, { params, sort, limit, offset, keep = null }) {
+  const none = { hits: [], total: 0, mode: null, ids: [], matchedIds: [] };
   if (!text || !svc.hasSearchIndex()) return none;
   const { all, any } = fts.buildMatchQueries(text);
   if (!all) return none;
@@ -99,6 +95,10 @@ function textSearch(svc, text, { params, sort, limit, offset }) {
     match = any;
     rows = stmt.all({ ...params, match });
   }
+  // `keep` narrows the rows after the all/any choice, so a narrowed search
+  // uses the same mode as the one it narrows (matchedIds: before narrowing)
+  const matchedIds = rows.map((r) => r.id);
+  if (keep) rows = rows.filter((r) => keep(r.id));
   if (sort === 'newest' || sort === 'oldest') {
     const dir = sort === 'newest' ? -1 : 1;
     rows.sort((a, b) => byDate(a.preached_date, b.preached_date, dir) || a.score - b.score || a.id - b.id);
@@ -122,7 +122,7 @@ function textSearch(svc, text, { params, sort, limit, offset }) {
       score,
     };
   });
-  return { hits, total: rows.length, mode, ids: rows.map((r) => r.id) };
+  return { hits, total: rows.length, mode, ids: rows.map((r) => r.id), matchedIds };
 }
 
 /**
@@ -170,8 +170,11 @@ function findEntities(svc, text, includeArchived) {
   const exact = (name) => (entityWords(name).join(' ') === whole ? 0 : 1);
   const rank = (a, b) => exact(a.name) - exact(b.name) || b.count - a.count
     || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  // A topic is found by its name or by an old term merged into it (an alias)
   const topics = svc.statement(TOPIC_NAMES_SQL).all(params)
-    .filter((t) => matches(t.name)).sort(rank).slice(0, MAX_TOPIC_ENTITIES);
+    .filter((t) => matches(t.name) || (t.aliases ? t.aliases.split('\u0001').some(matches) : false))
+    .map(({ name, count }) => ({ name, count }))
+    .sort(rank).slice(0, MAX_TOPIC_ENTITIES);
   const series = svc.statement(SERIES_NAMES_SQL).all(params)
     .filter((s) => matches(s.name)).sort(rank).slice(0, MAX_SERIES_ENTITIES);
   return { topics, series };

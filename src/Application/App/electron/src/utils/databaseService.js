@@ -20,7 +20,7 @@ const passageQueries = require('../main/db/queries/passage');
 // indexer's migrations.CURRENT_VERSION (tests/python/test_schema_version_sync.py
 // checks this). The app never migrates: an older database is upgraded by
 // running the indexer with migrateOnly.
-const REQUIRED_SCHEMA_VERSION = 5;
+const REQUIRED_SCHEMA_VERSION = 6;
 
 // Sermon fields a user can edit. Edits are stored in sermon_overrides (never
 // written by the indexer) and read back through the v_sermons view.
@@ -1422,6 +1422,27 @@ class DatabaseService {
             ).changes > 0;
             this.searchIndexAdd(sermonId);
             return reverted;
+        });
+    }
+
+    /**
+     * Delete a sermon from the library: its row and everything hanging off
+     * it (analysis, scripture references, topics, body text, the user's
+     * edits; all ON DELETE CASCADE) and its full-text entry. The document on
+     * disk is left alone, so if it still exists the next indexing run adds
+     * it back as a new sermon.
+     * @param {number} sermonId - The sermon ID
+     */
+    deleteSermon(sermonId) {
+        if (!this.isConnected()) {
+            throw new Error('Database not connected');
+        }
+        this.transaction(() => {
+            if (!this.queryOne('SELECT 1 AS present FROM sermons WHERE id = ?', [sermonId])) {
+                throw new Error('Sermon not found');
+            }
+            this.searchIndexRemove(sermonId);
+            this.run('DELETE FROM sermons WHERE id = ?', [sermonId]);
         });
     }
 

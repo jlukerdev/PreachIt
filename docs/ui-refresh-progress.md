@@ -1,6 +1,6 @@
 # UI Refresh: Progress
 
-Tracks [ui-refresh-plan.md](ui-refresh-plan.md). Phases 0–1 built on `feature/ui-refresh-ph0-1`, merged into `ui-refresh-plan` (fd0dd7f). Phase 2 built on `feature/ui-refresh-ph2`, merged into `ui-refresh-plan` (PR #2, f7e709b). Phase 3 built on `feature/ui-refresh-ph3`.
+Tracks [ui-refresh-plan.md](ui-refresh-plan.md). Phases 0–1 built on `feature/ui-refresh-ph0-1`, merged into `ui-refresh-plan` (fd0dd7f). Phase 2 built on `feature/ui-refresh-ph2`, merged into `ui-refresh-plan` (PR #2, f7e709b). Phase 3 built on `feature/ui-refresh-ph3`, merged into `ui-refresh-plan` (PR #3, 2367c82). Phase 4 built on `feature/ui-refresh-ph4`.
 Each task: implement → code review → fixes → commit. Any task that changes what upgrading requires also updates [upgrade-guide.md](upgrade-guide.md).
 
 ## Phase 0: Quick wins and data safety
@@ -144,6 +144,55 @@ Like Phase 2, one implementation commit (the views share the result lists, store
 - **Keyboard:** ⌘K → type → ↓ → ↵ opens the sermon on the Search page; ↓ from the box into results, ↑/↓ select, Esc closes the pane and returns focus to the result; ⌘K on Search focuses its box; Esc in the palette returns focus; ⌘F in Scriptures focuses the passage box; ←/→ along the verse bars, ↵ opens the verse.
 - **Working DMG:** `npm run build:mac` built `Preach It-2.0.0-arm64.dmg`. The packaged app opens the new UI under the production CSP, the palette finds `rom 8 suffering`, and Romans 8 shows its strip, 39 verse bars and sermons, with no console errors.
 - **Default UI:** a config without `uiVersionChosen` opens the new UI (test config and `tests/js/config.test.js`); `--legacy-ui` and Settings still reach the classic one.
+- **Not verified here:** Developer ID signing and the Windows build.
+
+## Phase 4: Topics consolidation and Topics UI
+
+One implementation commit again (the migration, indexer, query layer and views share the topic model), with the review fixes folded in.
+
+| Task | Status | Commit | Notes |
+|---|---|---|---|
+| 4.1 Migration | Done | c3c91f9 | m0006: `topic_groups`, `topics`, `topic_aliases`, `sermon_raw_themes`, `sermon_topics` (`source` ai\|user, `rank`), `topic_suggestions`, `topic_rejections` (apart from sermons, so `--reindex` keeps them). Backfill: raw terms from the old themes (in order) and categories, names cleaned as `clean_name` (spaces, `\|`→`/`, 60 characters); one topic per distinct name (case-insensitive as NOCASE, ASCII only; first spelling); sermons tagged by first mention. `v_search_docs.topics` now reads `sermon_topics`; FTS rebuilt. Real library copy: 599 topics |
+| 4.2 Consolidation proposal | **Waiting for review** | c3c91f9 | `topics.py` + `consolidate_topics.py propose/check/apply`; the app runs the same through the indexer (JSON `proposeTopics`, `applyTopics`) from Settings › Topics › Consolidation. One streamed call (old SDK 0.76: no structured outputs), answer normalised (unknown groups/targets dropped or fixed, missing terms mapped to a same-named topic). On a copy of the real library: 118 topics in 15 groups, 594 of 599 old names mapped (unmapped: False Leadership, False Prophets, False Teachers, Family Structure, God's Character & Goodness); one single-sermon topic (God's Discipline) |
+| 4.3 Apply | Done | c3c91f9 | `apply_proposal`: backup (`<db>.pre-topics-<stamp>.backup`, a new one per apply), replace groups/topics/aliases (aliases made in the app since carry over when the proposal doesn't map that name and keeps its topic), re-tag every sermon from its raw terms, keep user topics that still resolve, queue unmapped names, stamp `topics_applied` (curated from then on), rebuild FTS. Re-runnable. The old `themes`/`categories` are still written (legacy UI) and go with the classic UI |
+| 4.4 Topics view | Done | c3c91f9 | `#/topics?t=A\|B&match=any&q=&sermon=`: grouped / A–Z / most-used list where each count is the total once that topic is chosen too (All: within the result; Any: the union; nothing chosen: the topic alone), topics that wouldn't change the result hidden unless chosen; pills, All/Any, related topics (“often with these”), words (as Search), year/book/archived, results with the detail pane. New `topics:list`, `topics:browse`, `topics:suggestions`; `Filters.topic` takes a list with `topicMatch` |
+| 4.5 Admin and pane editing | Done | c3c91f9 | `#/settings/topics` (`TopicSettings.svelte`, summary card on Settings): Vocabulary (rename keeps the old name as an alias, regroup, describe, aliases, merge, delete; groups create/rename/reorder/delete), Review (add as topic, map, reject, un-reject), Consolidation (propose, preview, apply, show file, discard). Detail pane: **Edit topics** (by id, `source='user'`, re-indexing keeps them) and **Revert**. Writes in `topic-writes.js`, refused while indexing |
+| 4.6 Indexer prompt and mapping | Done | c3c91f9 | Default prompt asks for 2–4 `topics` from `{topics}` plus at most one `new_topic_suggestions`. Raw vocabulary: new names become topics; curated: names are mapped by topic name then alias, unknown ones queued (`unknown`/`suggested`), rejected ones never again. A custom template without `{topics}` gets the list appended once curated. `--reindex` saves and restores user topics; the vocabulary survives it |
+| 4.7 FTS and entity chips | Done | c3c91f9 | FTS `topics` column from `sermon_topics` (by rank); Search entity chips match topic names and aliases and open the Topics view; the palette and detail-pane chips too |
+
+**After review, from using it on the real library:**
+- **Renamed or moved documents** kept their old sermon (pointing at a missing file) and were indexed again as a new one. The indexer now adopts a new path when its content (hash) matches exactly one sermon whose document is gone: same id, edits, topics and archived flag, series and part number from the new location, no Claude call. A document renamed *and* changed can't be matched; every normal run reports sermons with a missing document (summary `moved`, `missing`).
+- **Delete a sermon** (detail pane, after confirming): `sermons:delete` removes it and everything on it, not its document. The dialog says an existing document comes back at the next indexing run (Archive keeps it out); the pane flags a missing document (`documentExists`).
+- The two sermons left behind by earlier renames in the real library (Jesus Says Part 15, How Can We Know?) were repointed at their files by hand, with backups.
+
+**Code review** (three reviewers: indexer, main process, renderer). Fixed:
+- `--reindex` lost rejected names (they were `topic_suggestions` rows that cascade with sermons): new `topic_rejections` table.
+- Re-applying a proposal dropped aliases made in the app and overwrote the only backup: aliases carry over (`carried_aliases`, also in `check` and the app's preview); timestamped backups; the Apply confirmation says what is replaced.
+- The migration stored names uncleaned and de-duplicated with `.lower()` (NOCASE only folds ASCII, so "Église"/"église" lost one): frozen `_clean`/`_fold` in m0006, `import_legacy_terms` cleans too.
+- A custom template that asks for themes as well as topics tagged sermons with every matching theme and flooded the review queue: `EFFECTIVE_KIND` (once a sermon has `topic` rows, only those and its suggestions count) in derive, unmapped, queueing, `collect_terms`, projected counts and the preview.
+- Proposal robustness: non-list `groups`/`topics` and invalid JSON raise `ProposalError`; `consolidate_topics.py` prints API errors instead of a traceback.
+- `topics:browse` with words and topics ran two text searches that could pick different all/any word modes: one search, narrowed (`textSearch` `keep`).
+- Any-mode counts weren't what the click gives: each is now the union once added (a topic already covered is hidden); related topics only with All. `invariants.js` checks Any and words too.
+- Topic writes: deleting a topic in the raw vocabulary re-created it (re-derive never creates topics now); a rename didn't tag sermons using the new name or clear it from review; deleting a sermon's only user topic left it with none (it goes back to its indexed topics); alias decisions used Unicode `toLowerCase` (now `asciiLower`).
+- Preview parity with apply: suggestion terms count, repeated mapping terms merge, names cleaned with `|` and the length cut.
+- Renderer: the Topics view's navigation guard held every other view after a Discard (now only navigation within Topics, as the other views); a topic draft in the detail pane, the topic dialog and Review's map choice could act on reused ids after **Apply** (the draft is checked against the fresh list and dropped, the dialog and choices reset when `appliedAt` changes, rows disabled while indexing); Settings › Topics stays as left when visiting another view; the Topics card said "Loading…" forever before the upgrade or on an error; focus returns to **Edit topics** after saving or cancelling and goes into the box when editing starts; chips name their topics while the list loads; a window reload during Propose/Apply restores the topic step (`get-indexer-status` `topicStep`); `role="group"` on the chosen-topic pills.
+- Left as is: with one topic chosen the list only shows topics found with it (Any is offered once two are chosen, or after an empty All result); list loads have no stale-response guard (IPC answers arrive in order).
+
+## Phase 4 conventions (decided during implementation)
+
+- **Topic model:** raw terms are the source; `sermon_topics` is derived (`DERIVE_SQL`, identical in `topics.py` and `topic-writes.js`; `tests/js/topics.test.js` compares the SQL and the behaviour) except user rows. Any change to names or aliases re-derives the sermons that use the term and rebuilds FTS. Names never contain `|` (replaced with `/`): it separates topics in links.
+- **Counts:** `TopicSummary.count` = `listSermons({topic: name})`; group count = any of its topics; in `topics:browse`, a topic's count is the total once it is chosen too (All: within the result; Any: the union; nothing chosen: alone). `invariants.js` checks all of them, with and without words, plus related topics and the browse facets.
+- **Effective terms:** once an analysis returned a `topics` list, that sermon's themes and category no longer count (`EFFECTIVE_KIND`, same text in `topics.py` and `queries/common.js`).
+- **Indexer events:** `topics-proposal` / `topics-apply` with `data` (the run summary); the renderer's indexer store has `runTopicStep('propose'|'apply')` and `topicStep` while one runs.
+
+**Phase 4 acceptance** (v2.1.0), on a copy of the real library upgraded to v6 with the proposal applied (`tests/acceptance/phase4.js`):
+- **≤ 150 topics:** 118 in 15 groups, none ungrouped; no sermon left without a topic.
+- **No single-sermon topic unless kept:** one, God's Discipline (2 sermons once archived ones count). For you to decide in review.
+- **Trust in God + Suffering:** 3 sermons (How Long, O Lord?; Delivered From Every Trouble; Navigating Troubled Waters); the count beside Suffering with Trust chosen is 3 and the list filter gives 3. Any gives 37 = 26 + 14 − 3.
+- **User topics survive:** re-applying keeps a sermon's own topics; `tests/python/test_topics.py` covers `--reindex` and a changed document (same id, user topics kept, raw terms refreshed).
+- **Count = click:** ~15,900 checks per filter set on the real copy, topics (All, Any, with words) included. Re-deriving every sermon in the app changes nothing. Topic calls 0.5–3.5 ms.
+- **In the app** (CDP, copy): Topics view, detail-pane topic editing, Settings › Topics (vocabulary, consolidation preview) render with no console errors.
+- **DMG:** `npm run build:mac` builds `Preach It-2.1.0-arm64.dmg` (ad-hoc signed); its bundled Python applied the proposal to a copy (118 topics, 264 sermons tagged).
 - **Not verified here:** Developer ID signing and the Windows build.
 
 **Phase 0 acceptance** (v1.0.5): re-index keeps id + archived (scripted test against a temp library); clicking all 8 nav items loads the DB once (CDP check, `[db]` log); Open/Reveal wired with error path checked. Open-in-Word was not launched in automated checks. Note for release: a summary edited in the app is still overwritten when Claude re-analyses a changed document, until overrides land in 1.3.

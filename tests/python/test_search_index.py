@@ -12,6 +12,7 @@ import pytest
 
 import migrations
 import search_index
+import topics
 from migrations import CURRENT_VERSION, MIGRATIONS, get_schema_version, run_migrations
 
 docx = pytest.importorskip("docx")
@@ -104,7 +105,7 @@ def test_view_columns(search_db):
     row = doc_row(search_db, 1)
     assert row["title"] == "Called and Justified"
     assert row["summary"] == "Summary"
-    assert row["topics"] == "Assurance, Predestination, Salvation"     # themes, then categories
+    assert row["topics"] == "Assurance, Predestination, Salvation"     # topics by rank: themes, then category
     assert row["scriptures"] == "Romans 8:28-30; John 3:16-18"
     assert row["application_points"] == "Rest in His purpose Trust the golden chain Pray without ceasing"
     assert row["series"] == "Romans Road"
@@ -161,6 +162,7 @@ def test_view_values_are_stable_however_rows_were_inserted(tmp_path):
     for name in ("Zeal", "Assurance 2", "Mercy"):
         theme_id = conn.execute("INSERT INTO themes (theme_name) VALUES (?)", (name,)).lastrowid
         conn.execute("INSERT INTO sermon_themes (sermon_id, theme_id) VALUES (3, ?)", (theme_id,))
+    topics.import_legacy_terms(conn)
     search_index.rebuild(conn)
     conn.commit()
 
@@ -172,7 +174,7 @@ def test_view_values_are_stable_however_rows_were_inserted(tmp_path):
         # Rows read in the opposite order give the same values
     reverse = {r[0]: r[1:] for r in conn.execute(f"SELECT id, {columns} FROM v_search_docs ORDER BY id DESC")}
     assert reverse == full_scan
-    assert full_scan[3][2] == "Assurance 2, Hope, Mercy, Zeal"
+    assert full_scan[3][2] == "Hope, Zeal, Assurance 2, Mercy"  # by rank (order cited)
     # Removing and re-adding every row leaves the index exactly right
     for sermon_id in full_scan:
         search_index.fts_remove(conn, sermon_id)
