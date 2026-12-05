@@ -112,6 +112,30 @@ class EnhancedSermonIndexer:
             # absolute paths; rewrite them relative to the documents root.
             self._migrate_paths_to_relative()
         
+    def _get_default_prompt_template(self) -> str:
+        """
+        Load the default prompt template shipped with the app. Used when the
+        caller (CLI, or an app without a saved template) supplies none.
+        """
+        script_dir = Path(__file__).resolve().parent
+        candidates = [
+            # Packaged app: resources/python/scripts/ -> resources/
+            script_dir.parent.parent / "default_prompt_template.txt",
+            # Development: src/Application/Indexer -> src/Application/App/electron/resources
+            script_dir.parent / "App" / "electron" / "resources" / "default_prompt_template.txt",
+        ]
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate.read_text(encoding="utf-8")
+
+        self.SendOutput("Default prompt template not found; using a minimal built-in prompt", level="warning")
+        return (
+            "Analyze this sermon and return only JSON with the keys: title, summary, "
+            "category, themes (list of strings), scriptures (list of objects with "
+            "reference, book, context, primary), preached (object with date as "
+            "YYYY-MM-DD and location), additional_metadata (object).\n\n{text}"
+        )
+
     def _create_claude_client(self):
         """
         Create the Anthropic client. The package is imported here rather than
