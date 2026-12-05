@@ -108,6 +108,22 @@ class OutputHandler:
             sys.stdout.flush()
 
 
+# The schema's views use group_concat(... ORDER BY ...) (migrations/m0005_search.py)
+MIN_SQLITE_VERSION = (3, 44, 0)
+
+
+def sqlite_version_problem(version_info=None, version=None) -> Optional[str]:
+    """Why this Python's SQLite can't run the indexer, or None if it can."""
+    version_info = version_info or sqlite3.sqlite_version_info
+    version = version or sqlite3.sqlite_version
+    if tuple(version_info) >= MIN_SQLITE_VERSION:
+        return None
+    needed = ".".join(map(str, MIN_SQLITE_VERSION))
+    return (f"The indexer needs SQLite {needed} or newer, but this Python ({sys.executable}) "
+            f"has SQLite {version}. Use a newer Python (3.12+ from python.org includes one), "
+            f"or the app's bundled Python.")
+
+
 REANALYZE_ONLY_CHOICES = ("scripture-roles",)
 
 
@@ -159,6 +175,9 @@ class EnhancedSermonIndexer:
         self.client = None
         self.prompt_template = ""
         self._scripture_parser = None
+        # Saved --reindex data put back on re-created rows this run
+        self._restored_edits = 0
+        self._restored_archived = 0
         if not settings.migrate_only:
             if not settings.reparse_scripture and not settings.rebuild_search:
                 self.client = self._create_claude_client() if settings.enable_claude_integration else None
@@ -294,7 +313,15 @@ class EnhancedSermonIndexer:
         row = self.conn.execute(
             "SELECT value FROM index_metadata WHERE key = ?", (self.PRESERVED_KEY,)
         ).fetchone()
-        return json.loads(row[0]) if row else None
+        if not row:
+            return None
+        # Entries saved by an older indexer may be keyed by absolute paths
+        preserved = json.loads(row[0])
+        key = self._relative_key
+        return {
+            "overrides": [dict(o, filepath=key(o["filepath"])) for o in preserved["overrides"]],
+            "archived": [key(f) for f in preserved["archived"]],
+        }
 
     def _snapshot_user_data(self) -> Dict:
         """
@@ -335,16 +362,70 @@ class EnhancedSermonIndexer:
         root = Path(self.settings.documents_dir)
         return to_relative_path(filepath, root.name, str(root)) or filepath
 
-    def _restore_preserved(self):
-        """
-        Put back user data saved by --reindex onto the re-created rows.
+    def _save_preserved(self, preserved: Dict) -> None:
+        """Store what's still waiting to be restored (no commit)."""
+        if preserved["overrides"] or preserved["archived"]:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO index_metadata (key, value) VALUES (?, ?)",
+                (self.PRESERVED_KEY, json.dumps(preserved)),
+            )
+        else:
+            self.conn.execute("DELETE FROM index_metadata WHERE key = ?", (self.PRESERVED_KEY,))
 
-        Data for a document that no longer exists is dropped. Data for a
-        document that exists but has no row yet (e.g. its analysis failed this
-        run) stays saved and is restored by a later run.
+    def _restore_for_new_row(self, relative_path: str, sermon_id: int) -> None:
+        """
+        Put back user data saved by --reindex for a document whose row has
+        just been (re)created, in the same transaction (no commit).
+
+        This is the only point where saved data is applied in full: the row
+        is brand new, so nothing the user has done since the snapshot can be
+        overwritten, and once its transaction commits the row never exists
+        without its edits and archived flag, even if the run is interrupted.
         """
         preserved = self._load_preserved()
         if not preserved:
+            return
+        mine = [o for o in preserved["overrides"] if o["filepath"] == relative_path]
+        archived = relative_path in preserved["archived"]
+        if not mine and not archived:
+            return
+        for item in mine:
+            self.conn.execute("""
+                INSERT INTO sermon_overrides (sermon_id, field, value, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(sermon_id, field) DO NOTHING
+            """, (sermon_id, item["field"], item["value"], item["updated_at"]))
+        if archived:
+            self.conn.execute("UPDATE sermons SET archived = 1 WHERE id = ?", (sermon_id,))
+        self._save_preserved({
+            "overrides": [o for o in preserved["overrides"] if o["filepath"] != relative_path],
+            "archived": [f for f in preserved["archived"] if f != relative_path],
+        })
+        self._restored_edits += len(mine)
+        self._restored_archived += int(archived)
+
+    def _restore_preserved(self):
+        """
+        End of a run: settle user data saved by --reindex that wasn't put back
+        as rows were re-created (_restore_for_new_row did that).
+
+        - A document that no longer exists: its data is dropped.
+        - A document with no row yet (e.g. its analysis failed): its data
+          stays saved for a later run.
+        - A row that exists but never had its data restored (only possible
+          when an older indexer was interrupted mid --reindex): the row has
+          been visible and editable since, so nothing the user did is
+          overwritten. A saved edit is added only for a field with no edit
+          now; a saved archived flag is not re-applied (the row's current
+          state is the user's) and is reported instead.
+        """
+        restored_edits, restored_archived = self._restored_edits, self._restored_archived
+        self._restored_edits = self._restored_archived = 0
+        preserved = self._load_preserved()
+        if not preserved:
+            if restored_edits or restored_archived:
+                self.SendOutput(f"Restored {restored_edits} edit(s) and {restored_archived} archived flag(s) "
+                                f"after re-indexing")
             return
 
         cursor = self.conn.cursor()
@@ -354,21 +435,21 @@ class EnhancedSermonIndexer:
             row = cursor.execute("SELECT id FROM sermons WHERE filepath = ?", (filepath,)).fetchone()
             return row[0] if row else None
 
-        restored_edits = restored_archived = dropped = 0
+        dropped = 0
+        not_rearchived = []
         kept = {"overrides": [], "archived": []}
 
         for item in preserved["overrides"]:
             row_id = sermon_id(item["filepath"])
             if row_id is not None:
                 search_index.fts_remove(self.conn, row_id)
-                cursor.execute("""
+                added = cursor.execute("""
                     INSERT INTO sermon_overrides (sermon_id, field, value, updated_at)
                     VALUES (?, ?, ?, ?)
-                    ON CONFLICT(sermon_id, field) DO UPDATE SET
-                        value = excluded.value, updated_at = excluded.updated_at
-                """, (row_id, item["field"], item["value"], item["updated_at"]))
+                    ON CONFLICT(sermon_id, field) DO NOTHING
+                """, (row_id, item["field"], item["value"], item["updated_at"])).rowcount
                 search_index.fts_add(self.conn, row_id)
-                restored_edits += 1
+                restored_edits += max(added, 0)
             elif (root / item["filepath"]).is_file():
                 kept["overrides"].append(item)
             else:
@@ -376,23 +457,22 @@ class EnhancedSermonIndexer:
 
         for filepath in preserved["archived"]:
             if sermon_id(filepath) is not None:
-                cursor.execute("UPDATE sermons SET archived = 1 WHERE filepath = ?", (filepath,))
-                restored_archived += 1
+                not_rearchived.append(filepath)
             elif (root / filepath).is_file():
                 kept["archived"].append(filepath)
             else:
                 dropped += 1
 
-        if kept["overrides"] or kept["archived"]:
-            cursor.execute(
-                "INSERT OR REPLACE INTO index_metadata (key, value) VALUES (?, ?)",
-                (self.PRESERVED_KEY, json.dumps(kept)),
-            )
-        else:
-            cursor.execute("DELETE FROM index_metadata WHERE key = ?", (self.PRESERVED_KEY,))
+        self._save_preserved(kept)
         self.conn.commit()
 
         self.SendOutput(f"Restored {restored_edits} edit(s) and {restored_archived} archived flag(s) after re-indexing")
+        if not_rearchived:
+            self.SendOutput(
+                f"Not re-archived (re-created by an interrupted re-index, so possibly changed since; "
+                f"archive again if needed): {', '.join(not_rearchived)}",
+                level="warning",
+            )
         if dropped:
             self.SendOutput(
                 f"Dropped {dropped} saved edit(s)/archived flag(s) for documents that no longer exist",
@@ -938,6 +1018,9 @@ class EnhancedSermonIndexer:
 
             self.SendOutput(f"Found {len(analysis.get('themes', []))} themes, {len(citations)} scriptures", level="trace")
 
+        if existing_id is None:
+            # A re-created row gets back the user's edits/archived flag saved by --reindex
+            self._restore_for_new_row(relative_path, sermon_id)
         search_index.store_body(self.conn, sermon_id, document.body)
         search_index.fts_add(self.conn, sermon_id)
         return sermon_id, existing_id is None
@@ -1476,6 +1559,11 @@ def main():
         )
     
     output = OutputHandler(settings.is_running_as_app)
+
+    problem = sqlite_version_problem()
+    if problem:
+        output.send(problem, level="error")
+        sys.exit(1)
 
     if settings.migrate_only or settings.reparse_scripture:
         # Upgrading a database that isn't there would silently create a new one

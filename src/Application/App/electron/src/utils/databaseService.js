@@ -43,6 +43,10 @@ function sortMatches(matches) {
         || a.ordinal - b.ordinal);
 }
 
+// A LIKE pattern matching `text` anywhere, its wildcards taken literally
+// (use with ESCAPE '\\')
+const likeContains = (text) => `%${String(text).replace(/[\\%_]/g, c => `\\${c}`)}%`;
+
 // SQLite's LIKE folds ASCII case only
 const asciiLower = (text) => String(text).replace(/[A-Z]/g, c => c.toLowerCase());
 const TESTAMENT_NAMES = { OT: 'Old Testament', NT: 'New Testament' };
@@ -68,6 +72,8 @@ class DatabaseService {
         // Scripture parser for the open database (undefined = not built yet)
         this.scriptureParser = undefined;
         this.aliasesByLength = null;
+        // Unparsed refs with their book (unparsedRefBooks), per connection
+        this.unparsedBooks = null;
         // Whether the open database has the v5 search index (undefined = not checked yet)
         this.searchIndexPresent = undefined;
         // Sermon folder that stored document paths are relative to
@@ -155,6 +161,7 @@ class DatabaseService {
         this.statements.clear();
         this.scriptureParser = undefined;
         this.aliasesByLength = null;
+        this.unparsedBooks = null;
         this.searchIndexPresent = undefined;
         if (this.db) {
             this.db.close();
@@ -500,6 +507,20 @@ class DatabaseService {
         return hit ? hit.book_id : null;
     }
 
+    /**
+     * Every unparsed scripture_refs row with the book its text starts with
+     * (bookOfRawReference), once per connection: scripture_refs only changes
+     * when the indexer runs, after which the database is reopened.
+     * @returns {{id: number, raw: string, book_id: number|null}[]}
+     */
+    unparsedRefBooks() {
+        if (!this.unparsedBooks) {
+            this.unparsedBooks = this.queryAll('SELECT id, raw FROM scripture_refs WHERE start_idx IS NULL')
+                .map(r => ({ ...r, book_id: this.bookOfRawReference(r.raw) }));
+        }
+        return this.unparsedBooks;
+    }
+
     /** Theme names of a sermon */
     sermonThemes(sermonId) {
         return this.queryAll(`
@@ -601,10 +622,10 @@ class DatabaseService {
      * @param {boolean} unparsedOnly - Only references the parser couldn't read
      */
     scriptureTextMatches(text, unparsedOnly) {
-        const like = `%${text}%`;
+        const like = likeContains(text);
         const where = unparsedOnly
-            ? 'r.start_idx IS NULL AND r.raw LIKE ?'
-            : "(COALESCE(r.display, '') LIKE ? OR r.raw LIKE ?)";
+            ? "r.start_idx IS NULL AND r.raw LIKE ? ESCAPE '\\'"
+            : "(COALESCE(r.display, '') LIKE ? ESCAPE '\\' OR r.raw LIKE ? ESCAPE '\\')";
         const rows = this.queryAll(`
             SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location, ser.name AS series_name,
@@ -646,13 +667,22 @@ class DatabaseService {
 
         const sermons = this.scripturePassage(parsed.refs);
         const byId = new Map(sermons.map(s => [s.id, s]));
+        let merged = false;
         for (const extra of this.scriptureTextMatches(text, true)) {
+            merged = true;
             const found = byId.get(extra.id);
             if (found) {
-                found.matches = found.matches.concat(extra.matches);
+                // Best match first again; the sermon's role (and the context
+                // shown) come from it
+                found.matches = sortMatches(found.matches.concat(extra.matches));
+                found.role = found.matches[0].role;
             } else {
                 sermons.push(extra);
             }
+        }
+        if (merged) {
+            // Stable: within a role the passage ranking (then text matches) stays
+            sermons.sort((a, b) => ROLE_WEIGHT[b.role] - ROLE_WEIGHT[a.role]);
         }
         return sermons;
     }
@@ -721,8 +751,8 @@ class DatabaseService {
             return [];
         }
         const wanted = new Set(bookIds);
-        const unparsedIds = this.queryAll('SELECT id, raw FROM scripture_refs WHERE start_idx IS NULL')
-            .filter(r => wanted.has(this.bookOfRawReference(r.raw)))
+        const unparsedIds = this.unparsedRefBooks()
+            .filter(r => wanted.has(r.book_id))
             .map(r => r.id);
 
         const sermons = this.queryAll(`
@@ -927,6 +957,48 @@ class DatabaseService {
     }
 
     /**
+     * How many sermons clicking each reference returns (the number of
+     * findScriptureSermons(reference) results), for many references in one
+     * grouped query: a reference the parser reads matches overlapping refs
+     * plus unparsed refs whose text contains it; any other matches refs
+     * whose display or raw text contains it. Non-archived sermons only.
+     * @param {string[]} references
+     * @returns {Map<string, number>}
+     */
+    clickCounts(references) {
+        const counts = new Map();
+        const parser = this.getScriptureParser();
+        const needles = [...new Set(references.map(r => String(r ?? '').trim()).filter(Boolean))]
+            .map(text => {
+                const parsed = parser ? parser.parse(text) : null;
+                const ranges = parsed && !parsed.error ? parsed.refs.map(r => [r.start_idx, r.end_idx]) : null;
+                return { text, like: likeContains(text), ranges: ranges || [], all: ranges ? 0 : 1 };
+            });
+        if (needles.length === 0) {
+            return counts;
+        }
+        const rows = this.queryAll(`
+            WITH live AS (SELECT id FROM v_sermons WHERE archived = 0),
+            needles AS (SELECT value AS v FROM json_each(?))
+            SELECT n.v ->> '$.text' AS text, COUNT(DISTINCT o.sermon_id) AS count
+            FROM needles n
+            JOIN scripture_refs o ON o.sermon_id IN live
+            WHERE EXISTS (
+                      SELECT 1 FROM json_each(n.v, '$.ranges') g
+                      WHERE o.start_idx <= g.value ->> 1 AND o.end_idx >= g.value ->> 0)
+               OR (o.start_idx IS NULL AND o.raw LIKE n.v ->> '$.like' ESCAPE '\\')
+               OR (n.v ->> '$.all' = 1
+                   AND (COALESCE(o.display, '') LIKE n.v ->> '$.like' ESCAPE '\\'
+                        OR o.raw LIKE n.v ->> '$.like' ESCAPE '\\'))
+            GROUP BY n.v ->> '$.text'
+        `, [JSON.stringify(needles)]);
+        for (const row of rows) {
+            counts.set(row.text, row.count);
+        }
+        return counts;
+    }
+
+    /**
      * Every cited reference, grouped by testament ("Old Testament" first) and
      * book in canonical order, then by range. Each count is the number of
      * sermons that clicking the reference (searchByScripture on it) returns:
@@ -971,13 +1043,17 @@ class DatabaseService {
         };
 
         // A click also returns sermons whose unparsed text contains the
-        // reference (LIKE: ASCII case-insensitive); rare, so recount those
+        // reference (LIKE: ASCII case-insensitive). Those few references, and
+        // every unparsed one, are counted together in one grouped query.
         const unparsedLower = unparsed.map(asciiLower);
+        const recount = parsed.filter(row =>
+            unparsedLower.some(raw => raw.includes(asciiLower(row.reference))));
+        const counts = this.clickCounts([
+            ...recount.map(row => row.reference),
+            ...unparsed
+        ]);
         parsed.forEach(row => {
-            const needle = asciiLower(row.reference);
-            const count = unparsedLower.some(raw => raw.includes(needle))
-                ? this.findScriptureSermons(row.reference).length
-                : row.count;
+            const count = counts.has(row.reference) ? counts.get(row.reference) : row.count;
             add(TESTAMENT_NAMES[row.testament] || row.testament, row.book, {
                 reference: row.reference,
                 count,
@@ -994,7 +1070,7 @@ class DatabaseService {
         unparsed.forEach(reference => {
             add('Unknown Testament', 'Unknown Book', {
                 reference,
-                count: this.findScriptureSermons(reference).length,
+                count: counts.get(reference) || 0,
                 sort_order: null,
                 chapter: null,
                 verse_start: null,

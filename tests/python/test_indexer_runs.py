@@ -537,3 +537,24 @@ def test_json_flag_validation(tmp_path, extra, message):
     [event] = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
     assert event["level"] == "error" and message in event["payload"]
     assert not (tmp_path / "x.db").exists()
+
+
+def test_old_sqlite_is_refused_at_startup(tmp_path):
+    code = (
+        "import runpy, sqlite3, sys\n"
+        "sqlite3.sqlite_version_info = (3, 40, 1)\n"
+        "sqlite3.sqlite_version = '3.40.1'\n"
+        f"sys.argv = [{str(INDEXER_SCRIPT)!r}, {str(tmp_path)!r}, '-d', {str(tmp_path / 'x.db')!r}]\n"
+        f"runpy.run_path({str(INDEXER_SCRIPT)!r}, run_name='__main__')\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 1
+    message = result.stdout + result.stderr
+    assert "SQLite 3.44.0 or newer" in message and "3.40.1" in message
+    assert not (tmp_path / "x.db").exists()
+
+
+def test_sqlite_version_problem():
+    assert sermon_indexer.sqlite_version_problem((3, 44, 0), "3.44.0") is None
+    assert sermon_indexer.sqlite_version_problem((3, 54, 0), "3.54.0") is None
+    assert "3.43.2" in sermon_indexer.sqlite_version_problem((3, 43, 2), "3.43.2")

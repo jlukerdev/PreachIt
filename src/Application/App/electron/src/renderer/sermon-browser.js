@@ -113,6 +113,16 @@ class SermonBrowser {
     }
 
     attachEventListeners() {
+        // Theme, category and scripture links carry their search in data-
+        // attributes (escaped as attribute text), never inside inline JS:
+        // stored text such as an unparsed reference can contain anything
+        this.handleSearchLinkClick = (event) => {
+            const link = event.target.closest('[data-search-type]');
+            if (link && this.container && this.container.contains(link)) {
+                this.searchAndNavigate(link.dataset.searchType, link.dataset.searchQuery);
+            }
+        };
+        this.container.addEventListener('click', this.handleSearchLinkClick);
         // Search input enter key
         const searchQuery = this.container.querySelector('#searchQuery');
         if (searchQuery) {
@@ -343,19 +353,6 @@ class SermonBrowser {
     }
 
     /**
-     * Escape special characters for use in HTML attributes
-     * @param {string} str - String to escape
-     * @returns {string} Escaped string safe for HTML attributes
-     */
-    escapeHtml(str) {
-        if (!str) return '';
-        return str.replace(/'/g, "\\'")
-                  .replace(/"/g, '&quot;')
-                  .replace(/</g, '&lt;')
-                  .replace(/>/g, '&gt;');
-    }
-
-    /**
      * Escape text for HTML content or a double-quoted attribute value
      * @param {*} value - Text to escape (null/undefined become '')
      * @returns {string} Escaped text
@@ -534,7 +531,7 @@ class SermonBrowser {
             themesList.innerHTML = `
                 <div class="sermon-browser-card" style="display: flex; flex-wrap: wrap; gap: 12px; padding: 20px;">
                     ${themes.map(t => `
-                        <div onclick="window.sermonBrowser.searchAndNavigate('theme', '${this.escapeHtml(t.theme)}');" 
+                        <div data-search-type="theme" data-search-query="${this.escapeText(t.theme)}" 
                              style="cursor: pointer; background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px; padding: 8px 14px; display: flex; align-items: center; gap: 8px; transition: all 0.2s; flex-shrink: 0;"
                              onmouseover="this.style.backgroundColor='#d4a574'; this.style.borderColor='#d4a574'; this.style.color='white';"
                              onmouseout="this.style.backgroundColor='#f8f8f8'; this.style.borderColor='#e0e0e0'; this.style.color='inherit';">
@@ -574,7 +571,7 @@ class SermonBrowser {
             categoriesList.innerHTML = `
                 <div class="sermon-browser-card" style="display: flex; flex-wrap: wrap; gap: 12px; padding: 20px;">
                     ${categories.map(c => `
-                        <div onclick="window.sermonBrowser.searchAndNavigate('category', '${this.escapeHtml(c.category)}');" 
+                        <div data-search-type="category" data-search-query="${this.escapeText(c.category)}" 
                              style="cursor: pointer; background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px; padding: 8px 14px; display: flex; align-items: center; gap: 8px; transition: all 0.2s; flex-shrink: 0;"
                              onmouseover="this.style.backgroundColor='#d4a574'; this.style.borderColor='#d4a574'; this.style.color='white';"
                              onmouseout="this.style.backgroundColor='#f8f8f8'; this.style.borderColor='#e0e0e0'; this.style.color='inherit';">
@@ -623,7 +620,7 @@ class SermonBrowser {
                     refs.forEach(ref => {
                         html += `
                             <div class="scripture-item" style="padding: 6px 0;">
-                                <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('scripture', '${this.escapeHtml(ref.reference)}');" style="cursor: pointer; color: #d4a574;">
+                                <span class="item-name" data-search-type="scripture" data-search-query="${this.escapeText(ref.reference)}" style="cursor: pointer; color: #d4a574;">
                                     ${this.escapeText(ref.reference)}
                                 </span>
                                 <span class="item-count">${ref.count}</span>
@@ -1635,6 +1632,10 @@ class SermonBrowser {
             sermonsContainer.removeEventListener('scroll', this.handleSermonsScroll);
         }
         
+        if (this.container && this.handleSearchLinkClick) {
+            this.container.removeEventListener('click', this.handleSearchLinkClick);
+        }
+
         // Clear all references
         this.container = null;
         this.loadedSeries.clear();

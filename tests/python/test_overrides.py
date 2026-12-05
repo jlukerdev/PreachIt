@@ -391,3 +391,123 @@ def test_reindex_relativises_data_saved_by_an_older_run(tmp_path):
     a = view_row(conn, ids_by_file(conn)["A.docx"])
     assert (a["title"], a["archived"]) == ("Mine", 1)
     conn.close()
+
+
+def test_interrupted_reindex_restores_each_row_as_it_is_recreated(tmp_path):
+    """Rows re-created before an interruption already have their data; a later run never overwrites
+    what the user changed on them in between."""
+    import json
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    make_doc(docs / "A.docx", "a")
+    make_doc(docs / "B.docx", "b")
+    db_path = tmp_path / "sermon_index.db"
+    run_indexer(docs, db_path, ANALYSIS)
+    conn = connect(db_path)
+    ids = ids_by_file(conn)
+    override(conn, ids["A.docx"], "summary", "Old A summary")
+    override(conn, ids["B.docx"], "title", "My B title")
+    conn.execute("UPDATE sermons SET archived = 1", ())
+    conn.commit()
+    conn.close()
+
+    def interrupted(name):
+        if name == "B.docx":
+            raise KeyboardInterrupt   # the run stops after A was written
+        return ANALYSIS
+
+    with pytest.raises(KeyboardInterrupt):
+        run_indexer(docs, db_path, interrupted, reindex=True)
+
+    conn = connect(db_path)
+    ids = ids_by_file(conn)
+    assert set(ids) == {"A.docx"}
+    a = view_row(conn, ids["A.docx"])
+    assert (a["summary"], a["archived"]) == ("Old A summary", 1)
+    saved = json.loads(conn.execute(
+        "SELECT value FROM index_metadata WHERE key = 'reindex_preserved'").fetchone()[0])
+    assert saved == {"overrides": [{"filepath": "B.docx", "field": "title", "value": "My B title",
+                                    "updated_at": saved["overrides"][0]["updated_at"]}],
+                     "archived": ["B.docx"]}
+
+    # The user edits and unarchives A before the next run
+    override(conn, ids["A.docx"], "summary", "Newer A summary")
+    conn.execute("UPDATE sermons SET archived = 0 WHERE id = ?", (ids["A.docx"],))
+    conn.commit()
+    conn.close()
+
+    run_indexer(docs, db_path, ANALYSIS)
+
+    conn = connect(db_path)
+    ids = ids_by_file(conn)
+    a = view_row(conn, ids["A.docx"])
+    assert (a["summary"], a["archived"]) == ("Newer A summary", 0)
+    b = view_row(conn, ids["B.docx"])
+    assert (b["title"], b["archived"]) == ("My B title", 1)
+    assert conn.execute("SELECT COUNT(*) FROM index_metadata WHERE key = 'reindex_preserved'").fetchone()[0] == 0
+    conn.close()
+
+
+def test_saved_data_for_an_existing_row_never_overwrites_the_user(tmp_path, capsys):
+    """Data left saved for a row that already exists (an older indexer interrupted mid --reindex)
+    only fills fields with no edit and doesn't re-archive."""
+    import json
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    make_doc(docs / "A.docx", "a")
+    db_path = tmp_path / "sermon_index.db"
+    run_indexer(docs, db_path, ANALYSIS)
+    conn = connect(db_path)
+    sermon_id = ids_by_file(conn)["A.docx"]
+    override(conn, sermon_id, "summary", "Newer summary")
+    saved = {
+        "overrides": [{"filepath": "A.docx", "field": "summary", "value": "Old summary", "updated_at": "x"},
+                      {"filepath": "A.docx", "field": "title", "value": "Old title", "updated_at": "x"}],
+        "archived": ["A.docx"],
+    }
+    conn.execute("INSERT INTO index_metadata (key, value) VALUES ('reindex_preserved', ?)", (json.dumps(saved),))
+    conn.commit()
+    conn.close()
+
+    capsys.readouterr()
+    run_indexer(docs, db_path, ANALYSIS)
+    output = capsys.readouterr().out
+
+    conn = connect(db_path)
+    a = view_row(conn, sermon_id)
+    assert (a["summary"], a["title"], a["archived"]) == ("Newer summary", "Old title", 0)
+    assert conn.execute("SELECT COUNT(*) FROM index_metadata WHERE key = 'reindex_preserved'").fetchone()[0] == 0
+    # The added title edit is searchable
+    assert conn.execute("SELECT COUNT(*) FROM sermons_fts WHERE sermons_fts MATCH 'title:old'").fetchone()[0] == 1
+    conn.close()
+    assert "Restored 1 edit(s) and 0 archived flag(s)" in output
+    assert "Not re-archived" in output and "A.docx" in output
+
+
+def test_ordinary_run_restores_data_saved_with_absolute_paths(tmp_path):
+    import json
+
+    docs = tmp_path / "Sermon_Library"
+    docs.mkdir()
+    db_path = tmp_path / "sermon_index.db"
+    make_doc(docs / "A.docx", "a")
+    run_indexer(docs, db_path, ANALYSIS)
+    make_doc(docs / "B.docx", "b")       # B's row was lost by an older, interrupted --reindex
+    conn = connect(db_path)
+    saved = {
+        "overrides": [{"filepath": str(docs / "B.docx"), "field": "title", "value": "Mine", "updated_at": "x"}],
+        "archived": [r"D:\Old\Sermon_Library\B.docx"],
+    }
+    conn.execute("INSERT INTO index_metadata (key, value) VALUES ('reindex_preserved', ?)", (json.dumps(saved),))
+    conn.commit()
+    conn.close()
+
+    run_indexer(docs, db_path, ANALYSIS)
+
+    conn = connect(db_path)
+    b = view_row(conn, ids_by_file(conn)["B.docx"])
+    assert (b["title"], b["archived"]) == ("Mine", 1)
+    assert conn.execute("SELECT COUNT(*) FROM index_metadata WHERE key = 'reindex_preserved'").fetchone()[0] == 0
+    conn.close()
