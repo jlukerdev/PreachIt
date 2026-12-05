@@ -98,7 +98,9 @@ class EnhancedSermonIndexer:
         self.conn = None
         self.output_handler = OutputHandler(is_running_as_app=settings.is_running_as_app)
         self.client = self._create_claude_client() if settings.enable_claude_integration else None
-        self.prompt_template = settings.prompt_template if settings.prompt_template else self._get_default_prompt_template()
+        self.prompt_template = settings.prompt_template or (
+            self._get_default_prompt_template() if settings.enable_claude_integration else ""
+        )
 
         self._backup_database()
         self._init_database()
@@ -461,8 +463,8 @@ class EnhancedSermonIndexer:
                 hash_md5.update(chunk)
         return hash_md5.hexdigest()
     
-    def _analyze_sermon_with_claude(self, text: str, filename: str) -> Dict:
-        """Use Claude to analyze sermon content."""
+    def _analyze_sermon_with_claude(self, text: str, filename: str) -> Optional[Dict]:
+        """Use Claude to analyze sermon content. Returns None if analysis failed."""
         # Use the loaded prompt template and substitute {text} with the actual sermon text
         prompt = self.prompt_template.replace('{text}', text)
 
@@ -492,12 +494,19 @@ class EnhancedSermonIndexer:
             if response_text.endswith("```"):
                 response_text = response_text[:-3]
             
-            import json
-            return json.loads(response_text.strip())
+            analysis = json.loads(response_text.strip())
+            if not isinstance(analysis, dict):
+                raise ValueError("expected a JSON object")
+            # Drop malformed items rather than failing on them later
+            analysis['themes'] = [t for t in analysis.get('themes') or [] if isinstance(t, str) and t.strip()]
+            analysis['scriptures'] = [s for s in analysis.get('scriptures') or [] if isinstance(s, dict) and s.get('reference')]
+            if not isinstance(analysis.get('category'), (str, type(None))):
+                analysis['category'] = None
+            return analysis
             
         except Exception as e:
             self.SendOutput(f"Error analyzing sermon: {e}", level="error")
-            return {"category": None, "themes": [], "scriptures": [], "summary": ""}
+            return None
     
     def _determine_series_order(self, filepath: Path, series_folder: Path) -> Optional[int]:
         """
@@ -679,6 +688,7 @@ class EnhancedSermonIndexer:
         
         total_processed = 0
         total_skipped = 0
+        total_errors = 0
         
         cursor = self.conn.cursor()
         
@@ -708,11 +718,7 @@ class EnhancedSermonIndexer:
                 self.SendOutput(f"Processing {filepath.name} ({i} of {fileCount})...")
 
                 # Check if already indexed and unchanged, or if archived
-                sermon_id = self._sermon_exists(filepath)
-                if sermon_id:
-                    # Check if it's archived - increment counter but don't log individual skips
-                    cursor.execute("SELECT archived FROM sermons WHERE id = ?", (sermon_id,))
-                    is_archived = cursor.fetchone()[0]
+                if self._sermon_exists(filepath):
                     total_skipped += 1
                     continue
                 
@@ -727,10 +733,16 @@ class EnhancedSermonIndexer:
                 if processAsSeries:
                     series_order = self._determine_series_order(filepath, sFolder)
                 
-                # Analyze with Claude
+                # Analyze with Claude. analysis stays None when Claude is off,
+                # in which case previously analysed fields are left as they are.
+                analysis = None
                 if self.settings.enable_claude_integration:  
                     self.SendOutput(f"Analyzing with Claude...", level="trace")
                     analysis = self._analyze_sermon_with_claude(text, filepath.name)
+                    if analysis is None:
+                        # Leave the row (and its hash) untouched so the file is retried next run
+                        total_errors += 1
+                        continue
                     
                     # Extract preached date and location from Claude's analysis if available
                     preached_data = analysis.get('preached', {})
@@ -740,44 +752,72 @@ class EnhancedSermonIndexer:
                     if preached_date:
                         self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""), level="trace")
                 else:
-                    self.SendOutput(f"Analyzing with Claude is disabled", level="trace")
+                    self.SendOutput("Claude integration is off: recorded without analysis; it will be analysed once Claude is on", level="trace")
 
-                    analysis = {
-                        "summary": "",
-                        "category": None,
-                        "themes": [],
-                        "scriptures": []
-                    }
-                    preached_date = None
-                    preached_location = None
+                relative_path = self._to_relative_path(filepath)
+                file_values = (
+                    filepath.name,
+                    relative_path,
+                    # Without analysis, record no hash: the file then counts as
+                    # changed and is analysed once Claude integration is on.
+                    self._get_file_hash(filepath) if analysis is not None else '',
+                    datetime.fromtimestamp(filepath.stat().st_mtime).isoformat(),
+                    datetime.now().isoformat(),
+                    series_id,
+                    series_order,
+                )
 
-                # Insert or update sermon
+                # Upsert keyed on filepath: an existing sermon keeps its id, its
+                # archived flag and (unless re-analysed) its themes/scriptures.
+                if analysis is None:
+                    cursor.execute("""
+                        INSERT INTO sermons
+                        (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
+                         title, summary)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, '', '')
+                        ON CONFLICT(filepath) DO UPDATE SET
+                            filename = excluded.filename,
+                            last_modified = excluded.last_modified,
+                            indexed_at = excluded.indexed_at,
+                            series_id = excluded.series_id,
+                            series_order = excluded.series_order
+                    """, file_values)
+                    self.conn.commit()
+                    total_processed += 1
+                    continue
+
                 additional_metadata_json = json.dumps(analysis.get('additional_metadata', {})) if analysis.get('additional_metadata') else None
                 
                 cursor.execute("""
-                    INSERT OR REPLACE INTO sermons 
-                    (filename, filepath, file_hash, last_modified, indexed_at, title, summary,
-                     series_id, series_order, preached_date, preached_location, additional_metadata, archived)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (
-                    filepath.name,
-                    self._to_relative_path(filepath),
-                    self._get_file_hash(filepath),
-                    datetime.fromtimestamp(filepath.stat().st_mtime).isoformat(),
-                    datetime.now().isoformat(),
+                    INSERT INTO sermons 
+                    (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
+                     title, summary, preached_date, preached_location, additional_metadata)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(filepath) DO UPDATE SET
+                        filename = excluded.filename,
+                        file_hash = excluded.file_hash,
+                        last_modified = excluded.last_modified,
+                        indexed_at = excluded.indexed_at,
+                        series_id = excluded.series_id,
+                        series_order = excluded.series_order,
+                        title = excluded.title,
+                        summary = excluded.summary,
+                        preached_date = excluded.preached_date,
+                        preached_location = excluded.preached_location,
+                        additional_metadata = excluded.additional_metadata
+                """, file_values + (
                     analysis.get('title', ''),
                     analysis.get('summary', ''),
-                    series_id,
-                    series_order,
                     preached_date,
                     preached_location,
                     additional_metadata_json,
-                    0
                 ))
                 
-                sermon_id = cursor.lastrowid
+                # lastrowid isn't reliable after an upsert that updated; look the id up
+                cursor.execute("SELECT id FROM sermons WHERE filepath = ?", (relative_path,))
+                sermon_id = cursor.fetchone()[0]
                 
-                # Clear existing relationships
+                # The sermon was re-analysed, so its relationships are replaced
                 cursor.execute("DELETE FROM sermon_themes WHERE sermon_id = ?", (sermon_id,))
                 cursor.execute("DELETE FROM sermon_categories WHERE sermon_id = ?", (sermon_id,))
                 cursor.execute("DELETE FROM sermon_scriptures WHERE sermon_id = ?", (sermon_id,))
@@ -795,7 +835,7 @@ class EnhancedSermonIndexer:
                 for theme in analysis.get('themes', []):
                     theme_id = self._get_or_create_theme(theme)
                     cursor.execute("""
-                        INSERT INTO sermon_themes (sermon_id, theme_id)
+                        INSERT OR IGNORE INTO sermon_themes (sermon_id, theme_id)
                         VALUES (?, ?)
                     """, (sermon_id, theme_id))
                 
@@ -811,7 +851,9 @@ class EnhancedSermonIndexer:
                     cursor.execute("""
                         INSERT INTO sermon_scriptures (sermon_id, scripture_id, context, primary_scripture)
                         VALUES (?, ?, ?, ?)
-                    """, (sermon_id, scripture_id, context, is_primary))
+                        ON CONFLICT(sermon_id, scripture_id) DO UPDATE SET
+                            primary_scripture = MAX(primary_scripture, excluded.primary_scripture)
+                    """, (sermon_id, scripture_id, context, bool(is_primary)))
                 
                 self.conn.commit()
                 
@@ -829,7 +871,7 @@ class EnhancedSermonIndexer:
         # Print final statistics
         # self.SendOutput(f"")
         self.SendOutput(f"{'='*15} INDEXING COMPLETE {'='*15}")
-        self.SendOutput(f"Processed: {total_processed}  Skipped: {total_skipped}")
+        self.SendOutput(f"Processed: {total_processed}  Skipped: {total_skipped}  Errors: {total_errors}")
         
         cursor.execute("SELECT COUNT(*) FROM sermons")
         self.SendOutput(f"Total sermons: {cursor.fetchone()[0]}")

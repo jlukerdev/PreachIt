@@ -1,0 +1,32 @@
+# UI Refresh: Progress
+
+Tracks [ui-refresh-plan.md](ui-refresh-plan.md). Branch: `feature/ui-refresh-ph0-1` → merges into `ui-refresh-plan`.
+Each task: implement → code review → fixes → commit.
+
+## Phase 0: Quick wins and data safety
+
+| Task | Status | Commit | Notes |
+|---|---|---|---|
+| 0.1 Indexer upsert keeps id/archived | Done |  | Upsert on filepath. Claude off: analysed fields kept, hash left stale so it's analysed later. Claude error: row untouched, retried. Review fixes: non-dict JSON guard, primary flag merge |
+| 0.2 `_get_default_prompt_template()` | Done | d850965 |  |
+| 0.3 Open / Reveal document | | | |
+| 0.4 Block edits while indexing | | | |
+| 0.5 Stop re-opening DB on nav | | | |
+| 0.6 `setWindowOpenHandler` | | | |
+| 0.7 `<main>` fix, failure status, Stop | | | |
+| 0.8 Lazy `anthropic` import (added) | Done | 0f9a1bd | Fixes `No module named 'anthropic'` when Claude is off; clear message when on |
+
+## Phase 1: Data platform
+
+| Task | Status | Commit | Notes |
+|---|---|---|---|
+| 1.1 Electron upgrade + better-sqlite3 | | | |
+| 1.2 Migration framework | | | |
+| 1.3 `sermon_overrides` + `v_sermons` | | | |
+| 1.4 Fix `bible_books` + aliases | | | |
+| 1.5 Scripture parser (Py + TS) | | | |
+| 1.6 `scripture_refs` + backfill | | | |
+| 1.7 Body text + FTS5 | | | |
+| 1.8 Query layer + typed IPC | | | |
+| 1.9 Indexer prompt / progress / run modes | | | |
+| 1.10 Tests | | | |
