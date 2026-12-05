@@ -9,7 +9,7 @@ Each task: implement → code review → fixes → commit.
 |---|---|---|---|
 | 0.1 Indexer upsert keeps id/archived | Done |  | Upsert on filepath. Claude off: analysed fields kept, hash left stale so it's analysed later. Claude error: row untouched, retried. Review fixes: non-dict JSON guard, primary flag merge |
 | 0.2 `_get_default_prompt_template()` | Done | d850965 |  |
-| 0.3 Open / Reveal document | | | |
+| 0.3 Open / Reveal document | Done |  | IPC takes a sermon id; main resolves the path from the DB |
 | 0.4 Block edits while indexing | | | |
 | 0.5 Stop re-opening DB on nav | | | |
 | 0.6 `setWindowOpenHandler` | | | |

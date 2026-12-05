@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSubfolders: (basePath) => ipcRenderer.invoke('get-subfolders', basePath),
   updateLibraryMarkers: (options) => ipcRenderer.invoke('update-library-markers', options),
 
+  // Sermon documents (by sermon id)
+  openDocument: (sermonId) => ipcRenderer.invoke('open-document', sermonId),
+  revealDocument: (sermonId) => ipcRenderer.invoke('reveal-document', sermonId),
+
   // Indexer control
   startIndexer: (options) => ipcRenderer.invoke('start-indexer', options),
   stopIndexer: () => ipcRenderer.invoke('stop-indexer'),

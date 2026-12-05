@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
@@ -525,6 +525,39 @@ ipcMain.handle('db-toggle-archive', async (event, sermonId) => {
   try {
     const newStatus = databaseService.toggleArchive(sermonId);
     return { success: true, data: newStatus };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// ===== Sermon documents =====
+// Keyed by sermon id: the path is resolved here from the database, so the
+// renderer can only open documents that are in the library.
+function resolveSermonDocument(sermonId) {
+  const fs = require('fs');
+  const sermon = databaseService.getSermonDetails(sermonId);
+  if (!sermon) {
+    throw new Error('Sermon not found');
+  }
+  if (!sermon.absolute_path || !fs.existsSync(sermon.absolute_path)) {
+    throw new Error(`Document not found: ${sermon.absolute_path || sermon.filepath}`);
+  }
+  return sermon.absolute_path;
+}
+
+ipcMain.handle('open-document', async (event, sermonId) => {
+  try {
+    const error = await shell.openPath(resolveSermonDocument(sermonId));
+    return error ? { success: false, error } : { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('reveal-document', async (event, sermonId) => {
+  try {
+    shell.showItemInFolder(resolveSermonDocument(sermonId));
+    return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
   }

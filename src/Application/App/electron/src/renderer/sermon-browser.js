@@ -1170,12 +1170,19 @@ class SermonBrowser {
 
             // Update action buttons
             const archiveLabel = sermon.archived ? 'Unarchive' : 'Archive';
+            const revealLabel = navigator.platform.startsWith('Mac') ? 'Reveal in Finder' : 'Show in Explorer';
             actions.innerHTML = `
                 <button class="sermon-detail-button archive-button" onclick="window.sermonBrowser.toggleArchiveSermon()" title="${archiveLabel} this sermon">
                     ${sermon.archived ? '📤' : '📦'} ${archiveLabel}
                 </button>
                 <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.toggleEditMode()">
                     ✏️ Edit
+                </button>
+                <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.revealSermonDocument()" title="Show the document in its folder">
+                    📁 ${revealLabel}
+                </button>
+                <button class="sermon-detail-button primary" onclick="window.sermonBrowser.openSermonDocument()" title="Open the Word document">
+                    📄 Open document
                 </button>
             `;
     }
@@ -1392,6 +1399,28 @@ class SermonBrowser {
         } catch (error) {
             console.error('Error refreshing sermon card:', error);
             // Don't show alert - this is a non-critical enhancement
+        }
+    }
+
+    /**
+     * Open the current sermon's document in its default app (e.g. Word)
+     */
+    async openSermonDocument() {
+        const sermonId = parseInt(document.getElementById('sermon-detail-overlay').dataset.sermonId);
+        const result = await window.electronAPI.openDocument(sermonId);
+        if (!result.success) {
+            alert('Could not open document: ' + result.error);
+        }
+    }
+
+    /**
+     * Show the current sermon's document in Finder / Explorer
+     */
+    async revealSermonDocument() {
+        const sermonId = parseInt(document.getElementById('sermon-detail-overlay').dataset.sermonId);
+        const result = await window.electronAPI.revealDocument(sermonId);
+        if (!result.success) {
+            alert('Could not show document: ' + result.error);
         }
     }
 
