@@ -184,7 +184,7 @@ def test_citations_from_analysis():
     ])
     assert citations == [
         Citation(0, "Romans 8:28", "main", "c"),
-        Citation(1, "John 3:16", "supporting", None),
+        Citation(1, "John 3:16", "supporting", None, "John"),
         Citation(2, "Ps 23", "reading", None),
         Citation(3, "Ps 1", "supporting", None),
     ]

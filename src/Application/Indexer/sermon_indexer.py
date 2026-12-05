@@ -28,7 +28,10 @@ if _SCRIPT_DIR not in sys.path:
 
 from migrations import MigrationError, run_migrations  # noqa: E402
 from scripture_parser import normalize_alias  # noqa: E402
-from scripture_refs import citations_from_analysis, parser_from_db, reparse_all, write_citations  # noqa: E402
+from scripture_refs import (  # noqa: E402
+    citations_from_analysis, merge_roles, parser_from_db, promote_heading_reference, reparse_all,
+    stored_citations, write_citations,
+)
 import search_index  # noqa: E402
 
 
@@ -46,6 +49,10 @@ class IndexerSettings:
     # Re-extract every sermon's body text from its document and rebuild the
     # full-text index (no Claude), then exit
     rebuild_search: bool = False
+    # Call Claude again for every non-archived sermon, ignoring file hashes,
+    # then exit. reanalyze_only: None (full analysis) or "scripture-roles".
+    reanalyze: bool = False
+    reanalyze_only: Optional[str] = None
     prompt_template: str = ""
     claude_model: str = "claude-haiku-4-5"
 
@@ -90,6 +97,53 @@ class OutputHandler:
         else:
             print(message)
 
+    def event(self, output_type: str, **fields):
+        """
+        A machine-readable event for the app, one JSON line: {"type", ...fields}
+        (e.g. progress). Nothing is printed on the command line, where the
+        log messages say the same.
+        """
+        if self._is_running_as_app:
+            print(json.dumps({"type": output_type, **fields}))
+            sys.stdout.flush()
+
+
+REANALYZE_ONLY_CHOICES = ("scripture-roles",)
+
+
+def reanalyze_only_error(value: Optional[str]) -> Optional[str]:
+    """Why a --only / reanalyzeOnly value can't be used, or None if it can."""
+    if value is None or value in REANALYZE_ONLY_CHOICES:
+        return None
+    if value == "topics":
+        return ("Re-analysing only topics isn't available yet: topics arrive in a later version. "
+                "Use --only scripture-roles, or no --only for a full re-analysis.")
+    return f"Unknown re-analysis part {value!r}; the only choice is 'scripture-roles'"
+
+
+# Asked once per sermon by --reanalyze --only scripture-roles. {references}
+# and {text} are filled in (plain replace, so other braces are literal).
+SCRIPTURE_ROLES_PROMPT = """Classify the Bible references in this sermon outline by the role each plays.
+
+Roles:
+- "main": the sermon's main text, the passage it is preached from (usually written beside the title or a main heading). Usually one; at most a few.
+- "reading": a passage read aloud in full during the sermon (e.g. "Read Ephesians 3:1-21").
+- "supporting": a verse quoted, explained or used to support a point.
+- "mention": a passing reference, including references in parentheses such as "(see Romans 5:8)".
+
+The references already recorded for this sermon are listed below. Return every one of them with exactly the same "reference" text, and its role. Also add any reference in the outline that the list misses (one in parentheses is a "mention"), with a one-sentence "context". Do not split a range that crosses chapters: "John 3:23-4:3" is one reference.
+
+Return ONLY a JSON object, no other text:
+{"scriptures": [{"reference": "John 3:16", "role": "supporting", "context": "How it is used"}]}
+
+RECORDED REFERENCES:
+{references}
+
+SERMON OUTLINE:
+{text}
+"""
+
+
 class EnhancedSermonIndexer:
    
     def __init__(self, settings: IndexerSettings):
@@ -128,7 +182,7 @@ class EnhancedSermonIndexer:
         self._migrate_paths_to_relative()
 
         # Clear all data if force reindex is enabled
-        if settings.force_reindex and not settings.rebuild_search:
+        if settings.force_reindex and not settings.rebuild_search and not settings.reanalyze:
             self._clear_database()
         
     def _get_default_prompt_template(self) -> str:
@@ -486,50 +540,61 @@ class EnhancedSermonIndexer:
                 hash_md5.update(chunk)
         return hash_md5.hexdigest()
     
+    def _ask_claude(self, prompt: str) -> Dict:
+        """Send one prompt; return Claude's JSON object. Raises on any failure."""
+        # No temperature: newer models reject sampling parameters with a 400.
+        # max_tokens leaves room for thinking, which newer models do by default.
+        message = self.client.messages.create(
+            model=self.settings.claude_model,
+            max_tokens=16000,
+            messages=[{"role": "user", "content": prompt}]
+        )
+
+        if message.stop_reason == "refusal":
+            raise ValueError("model declined to analyze this sermon")
+
+        # Newer models may return a thinking block before the text
+        response_text = next(
+            (block.text for block in message.content if block.type == "text"), ""
+        ).strip()
+
+        # Clean up response
+        if response_text.startswith("```"):
+            lines = response_text.split('\n')
+            response_text = '\n'.join(lines[1:-1])
+        if response_text.startswith("```json"):
+            response_text = response_text[7:]
+        if response_text.endswith("```"):
+            response_text = response_text[:-3]
+
+        result = json.loads(response_text.strip())
+        if not isinstance(result, dict):
+            raise ValueError("expected a JSON object")
+        return result
+
+    @staticmethod
+    def _clean_scriptures(items) -> List[Dict]:
+        """Claude's scripture list with malformed items dropped and odd fields cleared."""
+        items = [
+            s for s in items or []
+            if isinstance(s, dict) and isinstance(s.get('reference'), str) and s['reference'].strip()
+        ]
+        for s in items:
+            for key in ('context', 'book', 'role'):
+                if not isinstance(s.get(key), (str, type(None))):
+                    s[key] = None
+        return items
+
     def _analyze_sermon_with_claude(self, text: str, filename: str) -> Optional[Dict]:
         """Use Claude to analyze sermon content. Returns None if analysis failed."""
         # Use the loaded prompt template and substitute {text} with the actual sermon text
         prompt = self.prompt_template.replace('{text}', text)
 
         try:
-            # No temperature: newer models reject sampling parameters with a 400.
-            # max_tokens leaves room for thinking, which newer models do by default.
-            message = self.client.messages.create(
-                model=self.settings.claude_model,
-                max_tokens=16000,
-                messages=[{"role": "user", "content": prompt}]
-            )
-
-            if message.stop_reason == "refusal":
-                raise ValueError("model declined to analyze this sermon")
-
-            # Newer models may return a thinking block before the text
-            response_text = next(
-                (block.text for block in message.content if block.type == "text"), ""
-            ).strip()
-            
-            # Clean up response
-            if response_text.startswith("```"):
-                lines = response_text.split('\n')
-                response_text = '\n'.join(lines[1:-1])
-            if response_text.startswith("```json"):
-                response_text = response_text[7:]
-            if response_text.endswith("```"):
-                response_text = response_text[:-3]
-            
-            analysis = json.loads(response_text.strip())
-            if not isinstance(analysis, dict):
-                raise ValueError("expected a JSON object")
+            analysis = self._ask_claude(prompt)
             # Drop malformed items rather than failing on them later
             analysis['themes'] = [t.strip() for t in analysis.get('themes') or [] if isinstance(t, str) and t.strip()]
-            analysis['scriptures'] = [
-                s for s in analysis.get('scriptures') or []
-                if isinstance(s, dict) and isinstance(s.get('reference'), str) and s['reference'].strip()
-            ]
-            for s in analysis['scriptures']:
-                for key in ('context', 'book'):
-                    if not isinstance(s.get(key), (str, type(None))):
-                        s[key] = None
+            analysis['scriptures'] = self._clean_scriptures(analysis.get('scriptures'))
             preached = analysis.get('preached')
             if isinstance(preached, dict):
                 for key in ('date', 'location'):
@@ -547,6 +612,20 @@ class EnhancedSermonIndexer:
         except Exception as e:
             self.SendOutput(f"Error analyzing sermon: {e}", level="error")
             return None
+
+    def _citations_for(self, scriptures, body: Optional[str], filename: str):
+        """
+        Citations from Claude's scripture list (roles, or `primary` from an
+        older prompt). With no main text among them, the reference written
+        in the sermon's title/heading is promoted (promote_heading_reference).
+        """
+        citations = citations_from_analysis(scriptures)
+        citations, promoted = promote_heading_reference(citations, body, self.scripture_parser)
+        if promoted is not None:
+            self.SendOutput(
+                f'No main text was identified in {filename}; using "{promoted.raw}" from its heading',
+                level="trace")
+        return citations
     
     def _determine_series_order(self, filepath: Path, series_folder: Path) -> Optional[int]:
         """
@@ -737,44 +816,176 @@ class EnhancedSermonIndexer:
         except Exception as e:
             self.SendOutput(f"Warning: Could not migrate stored paths: {e}", level="warning")
     
-    def index_documents(self):
-        """Index all documents, respecting series structure."""
-        # Find all series folders
-        sermon_folders = self._find_sermon_folders()
-        
-        self.SendOutput(f"Found {len(sermon_folders)} folders to process")
-        
-        total_processed = 0
-        total_skipped = 0
-        total_errors = 0
-        total_bodies_filled = 0
-        total_body_errors = 0
-        
+    def _write_document(self, filepath: Path, series_id: Optional[int], series_order: Optional[int],
+                        document: search_index.DocumentText, analysis: Optional[Dict]) -> Tuple[int, bool]:
+        """
+        Upsert one document: its sermons row, and (with an analysis) its
+        category, themes and scripture citations; its body text; and its
+        search-index entry. No commit. Returns (sermon_id, whether the row is new).
+
+        Without an analysis (Claude off), previously analysed fields are left
+        as they are and no hash is recorded, so the file counts as changed and
+        is analysed once Claude integration is on.
+        """
         cursor = self.conn.cursor()
+        relative_path = self._to_relative_path(filepath)
+        # The sermon's search-index entry is removed (with its current
+        # values) before they change, and re-added after
+        existing_id = self._sermon_id(relative_path)
+        if existing_id is not None:
+            search_index.fts_remove(self.conn, existing_id)
+        file_values = (
+            filepath.name,
+            relative_path,
+            self._get_file_hash(filepath) if analysis is not None else '',
+            datetime.fromtimestamp(filepath.stat().st_mtime).isoformat(),
+            datetime.now().isoformat(),
+            series_id,
+            series_order,
+        )
+
+        # Upsert keyed on filepath: an existing sermon keeps its id, its
+        # archived flag and (unless re-analysed) its themes/scriptures.
+        if analysis is None:
+            cursor.execute("""
+                INSERT INTO sermons
+                (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
+                 title, summary)
+                VALUES (?, ?, ?, ?, ?, ?, ?, '', '')
+                ON CONFLICT(filepath) DO UPDATE SET
+                    filename = excluded.filename,
+                    last_modified = excluded.last_modified,
+                    indexed_at = excluded.indexed_at,
+                    series_id = excluded.series_id,
+                    series_order = excluded.series_order
+            """, file_values)
+            sermon_id = self._sermon_id(relative_path)
+        else:
+            preached_data = analysis.get('preached', {})
+            preached_date = preached_data.get('date') if isinstance(preached_data, dict) else None
+            preached_location = preached_data.get('location') if isinstance(preached_data, dict) else None
+            if preached_date:
+                self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""), level="trace")
+
+            additional_metadata_json = json.dumps(analysis.get('additional_metadata', {})) if analysis.get('additional_metadata') else None
+
+            cursor.execute("""
+                INSERT INTO sermons
+                (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
+                 title, summary, preached_date, preached_location, additional_metadata)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(filepath) DO UPDATE SET
+                    filename = excluded.filename,
+                    file_hash = excluded.file_hash,
+                    last_modified = excluded.last_modified,
+                    indexed_at = excluded.indexed_at,
+                    series_id = excluded.series_id,
+                    series_order = excluded.series_order,
+                    title = excluded.title,
+                    summary = excluded.summary,
+                    preached_date = excluded.preached_date,
+                    preached_location = excluded.preached_location,
+                    additional_metadata = excluded.additional_metadata
+            """, file_values + (
+                analysis.get('title', ''),
+                analysis.get('summary', ''),
+                preached_date,
+                preached_location,
+                additional_metadata_json,
+            ))
+
+            # lastrowid isn't reliable after an upsert that updated; look the id up
+            sermon_id = self._sermon_id(relative_path)
+
+            # The sermon was re-analysed, so its relationships are replaced
+            cursor.execute("DELETE FROM sermon_themes WHERE sermon_id = ?", (sermon_id,))
+            cursor.execute("DELETE FROM sermon_categories WHERE sermon_id = ?", (sermon_id,))
+            cursor.execute("DELETE FROM sermon_scriptures WHERE sermon_id = ?", (sermon_id,))
+            # (scripture_refs rows are replaced by write_citations below)
+
+            category = analysis.get('category')
+            if category:
+                category_id = self._get_or_create_category(category)
+                cursor.execute("""
+                    INSERT INTO sermon_categories (sermon_id, category_id)
+                    VALUES (?, ?)
+                """, (sermon_id, category_id))
+
+            for theme in analysis.get('themes', []):
+                theme_id = self._get_or_create_theme(theme)
+                cursor.execute("""
+                    INSERT OR IGNORE INTO sermon_themes (sermon_id, theme_id)
+                    VALUES (?, ?)
+                """, (sermon_id, theme_id))
+
+            citations = self._citations_for(analysis.get('scriptures', []), document.body, filepath.name)
+
+            # The old tables are still written for one release: primary = main text
+            for c in citations:
+                scripture_id = self._get_or_create_scripture(c.raw, c.book or '')
+                cursor.execute("""
+                    INSERT INTO sermon_scriptures (sermon_id, scripture_id, context, primary_scripture)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(sermon_id, scripture_id) DO UPDATE SET
+                        primary_scripture = MAX(primary_scripture, excluded.primary_scripture)
+                """, (sermon_id, scripture_id, c.context or '', c.role == 'main'))
+
+            written = write_citations(self.conn, self.scripture_parser, sermon_id, citations)
+            for failure in written["failures"]:
+                self.SendOutput(
+                    f'Could not parse scripture reference "{failure.raw}" in {filepath.name}: '
+                    f'{failure.error}; kept unparsed', level="warning")
+
+            self.SendOutput(f"Found {len(analysis.get('themes', []))} themes, {len(citations)} scriptures", level="trace")
+
+        search_index.store_body(self.conn, sermon_id, document.body)
+        search_index.fts_add(self.conn, sermon_id)
+        return sermon_id, existing_id is None
+
+    def _progress(self, done: int, total: int, file: Optional[str] = None) -> None:
+        """JSON-lines progress for the app: {"type": "progress", "done", "total", "file"}."""
+        self.output_handler.event("progress", done=done, total=total, file=file)
+
+    def _collect_documents(self) -> List[Tuple[Path, str, bool, List[Path]]]:
+        """(folder, series name, is a series, .docx files) for every folder to index."""
+        root = Path(self.settings.documents_dir)
+        collected = []
+        for folder, name in self._find_sermon_folders():
+            files = sorted(
+                (f for f in folder.glob("*.docx") if not f.name.startswith("~$")),
+                key=lambda f: f.name.casefold(),
+            )
+            collected.append((folder, name, folder != root, files))
+        return collected
+
+    def index_documents(self) -> Dict:
+        """
+        Index all documents, respecting series structure.
+
+        Emits a progress event per document (total = every document in every
+        folder, counted first) and ends with a summary event; returns the
+        summary's counts.
+        """
+        folders = self._collect_documents()
+        total = sum(len(files) for _, _, _, files in folders)
         
-        for sFolder, sName in sermon_folders:
-            # self.SendOutput(f"")
+        self.SendOutput(f"Found {len(folders)} folders to process ({total} documents)")
+        
+        counts = {"new": 0, "updated": 0, "skipped": 0, "errors": 0, "empty": 0,
+                  "bodies_filled": 0, "body_errors": 0}
+        done = 0
+        self._progress(0, total)
+        
+        for sFolder, sName, processAsSeries, docx_files in folders:
             self.SendOutput(f"{'='*15} Folder: {sName} {'='*15}")
 
-            # Skip series classification if this is the main documents directory
-            processAsSeries = False
-            series_id = None
-
-            if sFolder != Path(self.settings.documents_dir):
-                # Get or create series
-                processAsSeries = True
-                series_id = self._get_or_create_series(sFolder, sName)
-            
-            # Find all .docx files in this series folder
-            docx_files = list(sFolder.glob("*.docx"))
-            docx_files = [f for f in docx_files if not f.name.startswith("~$")]
+            # The main documents directory isn't a series
+            series_id = self._get_or_create_series(sFolder, sName) if processAsSeries else None
             
             fileCount = len(docx_files)
-
             self.SendOutput(f"Found {fileCount} files in this folder", level="trace")
             
             for i, filepath in enumerate(docx_files, 1):
-                # self.SendOutput(f"")
                 self.SendOutput(f"Processing {filepath.name} ({i} of {fileCount})...")
 
                 try:
@@ -785,10 +996,10 @@ class EnhancedSermonIndexer:
                     if existing_id:
                         filled = self._fill_missing_body(existing_id, filepath)
                         if filled:
-                            total_bodies_filled += 1
+                            counts["bodies_filled"] += 1
                         elif filled is None:
-                            total_body_errors += 1
-                        total_skipped += 1
+                            counts["body_errors"] += 1
+                        counts["skipped"] += 1
                         continue
                 
                     # Extract text
@@ -796,12 +1007,10 @@ class EnhancedSermonIndexer:
                     text = document.prompt_text() if document else ""
                     if not text:
                         self.SendOutput(f"Warning: No text extracted", level="warning")
+                        counts["empty"] += 1
                         continue
                 
-                    # Determine series order
-                    series_order = None
-                    if processAsSeries:
-                        series_order = self._determine_series_order(filepath, sFolder)
+                    series_order = self._determine_series_order(filepath, sFolder) if processAsSeries else None
                 
                     # Analyze with Claude. analysis stays None when Claude is off,
                     # in which case previously analysed fields are left as they are.
@@ -816,160 +1025,30 @@ class EnhancedSermonIndexer:
                             if row_id is not None:
                                 self._write_body(row_id, document.body)
                                 self.conn.commit()
-                            total_errors += 1
+                            counts["errors"] += 1
                             continue
-                    
-                        # Extract preached date and location from Claude's analysis if available
-                        preached_data = analysis.get('preached', {})
-                        preached_date = preached_data.get('date') if isinstance(preached_data, dict) else None
-                        preached_location = preached_data.get('location') if isinstance(preached_data, dict) else None
-                    
-                        if preached_date:
-                            self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""), level="trace")
                     else:
                         self.SendOutput("Claude integration is off: recorded without analysis; it will be analysed once Claude is on", level="trace")
 
-                    relative_path = self._to_relative_path(filepath)
-                    # The sermon's search-index entry is removed (with its
-                    # current values) before they change, and re-added after
-                    existing_id = self._sermon_id(relative_path)
-                    if existing_id is not None:
-                        search_index.fts_remove(self.conn, existing_id)
-                    file_values = (
-                        filepath.name,
-                        relative_path,
-                        # Without analysis, record no hash: the file then counts as
-                        # changed and is analysed once Claude integration is on.
-                        self._get_file_hash(filepath) if analysis is not None else '',
-                        datetime.fromtimestamp(filepath.stat().st_mtime).isoformat(),
-                        datetime.now().isoformat(),
-                        series_id,
-                        series_order,
-                    )
-
-                    # Upsert keyed on filepath: an existing sermon keeps its id, its
-                    # archived flag and (unless re-analysed) its themes/scriptures.
-                    if analysis is None:
-                        cursor.execute("""
-                            INSERT INTO sermons
-                            (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
-                             title, summary)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, '', '')
-                            ON CONFLICT(filepath) DO UPDATE SET
-                                filename = excluded.filename,
-                                last_modified = excluded.last_modified,
-                                indexed_at = excluded.indexed_at,
-                                series_id = excluded.series_id,
-                                series_order = excluded.series_order
-                        """, file_values)
-                        sermon_id = self._sermon_id(relative_path)
-                        search_index.store_body(self.conn, sermon_id, document.body)
-                        search_index.fts_add(self.conn, sermon_id)
-                        self.conn.commit()
-                        total_processed += 1
-                        continue
-
-                    additional_metadata_json = json.dumps(analysis.get('additional_metadata', {})) if analysis.get('additional_metadata') else None
-                
-                    cursor.execute("""
-                        INSERT INTO sermons 
-                        (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
-                         title, summary, preached_date, preached_location, additional_metadata)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(filepath) DO UPDATE SET
-                            filename = excluded.filename,
-                            file_hash = excluded.file_hash,
-                            last_modified = excluded.last_modified,
-                            indexed_at = excluded.indexed_at,
-                            series_id = excluded.series_id,
-                            series_order = excluded.series_order,
-                            title = excluded.title,
-                            summary = excluded.summary,
-                            preached_date = excluded.preached_date,
-                            preached_location = excluded.preached_location,
-                            additional_metadata = excluded.additional_metadata
-                    """, file_values + (
-                        analysis.get('title', ''),
-                        analysis.get('summary', ''),
-                        preached_date,
-                        preached_location,
-                        additional_metadata_json,
-                    ))
-                
-                    # lastrowid isn't reliable after an upsert that updated; look the id up
-                    cursor.execute("SELECT id FROM sermons WHERE filepath = ?", (relative_path,))
-                    sermon_id = cursor.fetchone()[0]
-                
-                    # The sermon was re-analysed, so its relationships are replaced
-                    cursor.execute("DELETE FROM sermon_themes WHERE sermon_id = ?", (sermon_id,))
-                    cursor.execute("DELETE FROM sermon_categories WHERE sermon_id = ?", (sermon_id,))
-                    cursor.execute("DELETE FROM sermon_scriptures WHERE sermon_id = ?", (sermon_id,))
-                    # (scripture_refs rows are replaced by write_citations below)
-                
-                    # Add category
-                    category = analysis.get('category')
-                    if category:
-                        category_id = self._get_or_create_category(category)
-                        cursor.execute("""
-                            INSERT INTO sermon_categories (sermon_id, category_id)
-                            VALUES (?, ?)
-                        """, (sermon_id, category_id))
-                
-                    # Add themes
-                    for theme in analysis.get('themes', []):
-                        theme_id = self._get_or_create_theme(theme)
-                        cursor.execute("""
-                            INSERT OR IGNORE INTO sermon_themes (sermon_id, theme_id)
-                            VALUES (?, ?)
-                        """, (sermon_id, theme_id))
-                
-                    # Add scriptures
-                    for scripture in analysis.get('scriptures', []):
-                        reference = scripture.get('reference', '')
-                        context = scripture.get('context', '')
-                        is_primary = scripture.get('primary', False)
-                        book = scripture.get('book', '')
-                    
-                        scripture_id = self._get_or_create_scripture(reference, book)
-
-                        cursor.execute("""
-                            INSERT INTO sermon_scriptures (sermon_id, scripture_id, context, primary_scripture)
-                            VALUES (?, ?, ?, ?)
-                            ON CONFLICT(sermon_id, scripture_id) DO UPDATE SET
-                                primary_scripture = MAX(primary_scripture, excluded.primary_scripture)
-                        """, (sermon_id, scripture_id, context, bool(is_primary)))
-
-                    # scripture_refs: the parsed references (the old tables
-                    # above are still written for one release)
-                    written = write_citations(
-                        self.conn, self.scripture_parser, sermon_id,
-                        citations_from_analysis(analysis.get('scriptures', [])),
-                    )
-                    for failure in written["failures"]:
-                        self.SendOutput(
-                            f'Could not parse scripture reference "{failure.raw}" in {filepath.name}: '
-                            f'{failure.error}; kept unparsed', level="warning")
-
-                    search_index.store_body(self.conn, sermon_id, document.body)
-                    search_index.fts_add(self.conn, sermon_id)
-                
+                    _, created = self._write_document(filepath, series_id, series_order, document, analysis)
                     self.conn.commit()
-                
-                    self.SendOutput(f"Found {len(analysis.get('themes', []))} themes, {len(analysis.get('scriptures', []))} scriptures", level="trace")
-                    total_processed += 1
+                    counts["new" if created else "updated"] += 1
                 except Exception as e:
                     # One bad document (locked file, odd Claude output) must not
                     # stop the run: undo its partial writes and move on
                     self.conn.rollback()
                     self.SendOutput(f"Error indexing {filepath.name}: {e}", level="error")
-                    total_errors += 1
+                    counts["errors"] += 1
+                finally:
+                    done += 1
+                    self._progress(done, total, filepath.name)
         
         # Put back edits and archived flags saved by --reindex (this run's or
         # an interrupted earlier one's)
         self._restore_preserved()
 
         # Update metadata
-        cursor.execute("""
+        self.conn.execute("""
             INSERT OR REPLACE INTO index_metadata (key, value)
             VALUES ('last_updated', ?)
         """, (datetime.now().isoformat(),))
@@ -981,16 +1060,33 @@ class EnhancedSermonIndexer:
         self._rebuild_search_index()
         
         # Print final statistics
-        # self.SendOutput(f"")
+        processed = counts["new"] + counts["updated"]
         self.SendOutput(f"{'='*15} INDEXING COMPLETE {'='*15}")
-        self.SendOutput(f"Processed: {total_processed}  Skipped: {total_skipped}  Errors: {total_errors}")
-        if total_bodies_filled:
-            self.SendOutput(f"Stored body text for {total_bodies_filled} already-indexed sermon(s)")
-        if total_body_errors:
+        self.SendOutput(f"Processed: {processed}  Skipped: {counts['skipped']}  Errors: {counts['errors']}")
+        if counts["bodies_filled"]:
+            self.SendOutput(f"Stored body text for {counts['bodies_filled']} already-indexed sermon(s)")
+        if counts["body_errors"]:
             self.SendOutput(
-                f"Could not read {total_body_errors} already-indexed document(s) for their body text",
+                f"Could not read {counts['body_errors']} already-indexed document(s) for their body text",
                 level="warning")
-        
+        self._print_totals()
+
+        summary = dict(counts, total=total, mode="reindex" if self.settings.force_reindex else "index")
+        self._send_summary(summary)
+        return summary
+
+    def _send_summary(self, summary: Dict) -> None:
+        """The end-of-run summary event: {"type": "summary", "payload", "data"}."""
+        parts = [f"{summary.get(key, 0)} {label}" for key, label in (
+            ("new", "new"), ("updated", "updated"), ("skipped", "skipped"), ("errors", "error(s)"))]
+        if summary.get("empty"):
+            parts.append(f"{summary['empty']} without text")
+        self.output_handler.send(
+            "Summary: " + ", ".join(parts), output_type="summary",
+            level="warning" if summary.get("errors") else "info", data=summary)
+
+    def _print_totals(self) -> None:
+        cursor = self.conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM sermons")
         self.SendOutput(f"Total sermons: {cursor.fetchone()[0]}")
         
@@ -1010,8 +1106,142 @@ class EnhancedSermonIndexer:
         refs, unparsed = cursor.fetchone()
         self.SendOutput(f"Scripture references: {refs} ({unparsed} unparsed)")
 
+        cursor.execute("SELECT role, COUNT(*) FROM scripture_refs GROUP BY role ORDER BY role")
+        roles = ", ".join(f"{role} {n}" for role, n in cursor.fetchall())
+        if roles:
+            self.SendOutput(f"Scripture roles: {roles}", level="trace")
+
         cursor.execute("SELECT COUNT(*) FROM sermon_text")
         self.SendOutput(f"Sermons with body text: {cursor.fetchone()[0]}")
+
+    # ----- --reanalyze
+
+    def _document_path(self, stored_path: str) -> Optional[Path]:
+        """A stored (relative) document path under the sermon folder; None if it isn't relative."""
+        if Path(stored_path).is_absolute() or re.match(r"^[A-Za-z]:[\\/]|^\\\\", stored_path):
+            return None
+        return Path(self.settings.documents_dir).joinpath(*stored_path.split("/"))
+
+    def reanalyze(self) -> Dict:
+        """
+        Call Claude again for every non-archived sermon, whatever its file
+        hash (one call each). With reanalyze_only == "scripture-roles", only
+        the citations' roles are asked for (SCRIPTURE_ROLES_PROMPT) and only
+        scripture_refs changes; otherwise it is a full re-analysis, as for a
+        changed document. User edits and archived flags live in their own
+        tables/columns and are untouched either way.
+        """
+        roles_only = self.settings.reanalyze_only == "scripture-roles"
+        rows = self.conn.execute("""
+            SELECT id, filepath, filename, series_id, series_order
+            FROM sermons WHERE archived = 0 ORDER BY id
+        """).fetchall()
+        total = len(rows)
+        what = "scripture roles" if roles_only else "full analysis"
+        self.SendOutput(
+            f"Re-analysing {total} sermon(s) with Claude ({what}): up to {total} API call(s), one per sermon")
+
+        counts = {"updated": 0, "skipped": 0, "errors": 0, "calls": 0, "roles_changed": 0, "refs_added": 0}
+        self._progress(0, total)
+        for done, (sermon_id, stored_path, filename, series_id, series_order) in enumerate(rows, 1):
+            self.SendOutput(f"Re-analysing {filename} ({done} of {total})...")
+            try:
+                if roles_only:
+                    outcome = self._reanalyze_roles(sermon_id, stored_path, filename, counts)
+                else:
+                    outcome = self._reanalyze_full(stored_path, filename, series_id, series_order, counts)
+                counts[outcome] += 1
+            except Exception as e:
+                self.conn.rollback()
+                self.SendOutput(f"Error re-analysing {filename}: {e}", level="error")
+                counts["errors"] += 1
+            finally:
+                self._progress(done, total, filename)
+
+        # As at the end of indexing: put back any edits/archived flags still
+        # waiting from an interrupted --reindex, and record the run
+        self._restore_preserved()
+        self.conn.execute("INSERT OR REPLACE INTO index_metadata (key, value) VALUES ('last_updated', ?)",
+                          (datetime.now().isoformat(),))
+        self.conn.commit()
+        self._rebuild_search_index()
+        self.SendOutput(f"{'='*15} RE-ANALYSIS COMPLETE {'='*15}")
+        self.SendOutput(f"Updated: {counts['updated']}  Skipped: {counts['skipped']}  Errors: {counts['errors']}  "
+                        f"Claude calls: {counts['calls']}")
+        if roles_only:
+            self.SendOutput(f"Scripture roles changed: {counts['roles_changed']}; "
+                            f"references added: {counts['refs_added']}")
+        self._print_totals()
+        summary = dict(counts, new=0, total=total,
+                       mode="reanalyze-scripture-roles" if roles_only else "reanalyze")
+        self._send_summary(summary)
+        return summary
+
+    def _reanalyze_full(self, stored_path, filename, series_id, series_order, counts) -> str:
+        path = self._document_path(stored_path)
+        if path is None or not path.is_file():
+            self.SendOutput(f"Document not found for {filename}; skipped", level="warning")
+            return "skipped"
+        document = self._read_document(path)
+        text = document.prompt_text() if document else ""
+        if not text:
+            self.SendOutput(f"No text extracted from {filename}; skipped", level="warning")
+            return "skipped"
+        counts["calls"] += 1
+        analysis = self._analyze_sermon_with_claude(text, filename)
+        if analysis is None:
+            return "errors"
+        self._write_document(path, series_id, series_order, document, analysis)
+        self.conn.commit()
+        return "updated"
+
+    def _reanalyze_roles(self, sermon_id, stored_path, filename, counts) -> str:
+        row = self.conn.execute("SELECT body FROM sermon_text WHERE sermon_id = ?", (sermon_id,)).fetchone()
+        body = row[0] if row else None
+        if not body:
+            path = self._document_path(stored_path)
+            document = self._read_document(path, level="warning") if path is not None and path.is_file() else None
+            body = document.body if document else None
+        if not body:
+            self.SendOutput(f"No body text for {filename} (document not found or empty); skipped", level="warning")
+            return "skipped"
+
+        existing = stored_citations(self.conn, sermon_id)
+        listed = "\n".join(f"{i}. {c.raw}" for i, c in enumerate(existing, 1)) or "(none recorded)"
+        prompt = SCRIPTURE_ROLES_PROMPT.replace("{references}", listed).replace("{text}", body)
+        counts["calls"] += 1
+        try:
+            answer = self._ask_claude(prompt)
+        except Exception as e:
+            self.SendOutput(f"Error asking Claude for scripture roles: {e}", level="error")
+            return "errors"
+        returned = self._clean_scriptures(answer.get("scriptures"))
+        citations, added = merge_roles(existing, returned, self.scripture_parser)
+        citations, promoted = promote_heading_reference(citations, body, self.scripture_parser)
+        if promoted is not None:
+            self.SendOutput(f'No main text was identified; using "{promoted.raw}" from the heading', level="trace")
+        # Stored citations come first, in order: compare final roles with stored ones
+        changed = sum(new.role != old.role for new, old in zip(citations, existing))
+
+        search_index.fts_remove(self.conn, sermon_id)
+        written = write_citations(self.conn, self.scripture_parser, sermon_id, citations)
+        # The old table's flag follows (rows for added references aren't created there)
+        for c in citations:
+            self.conn.execute("""
+                UPDATE sermon_scriptures SET primary_scripture = ?
+                WHERE sermon_id = ? AND scripture_id IN (SELECT id FROM scriptures WHERE reference = ?)
+            """, (c.role == "main", sermon_id, c.raw))
+        search_index.fts_add(self.conn, sermon_id)
+        self.conn.commit()
+
+        for failure in written["failures"]:
+            self.SendOutput(f'Could not parse scripture reference "{failure.raw}" in {filename}: '
+                            f'{failure.error}; kept unparsed', level="warning")
+        counts["roles_changed"] += changed
+        counts["refs_added"] += added
+        self.SendOutput(f"Roles: {', '.join(f'{c.raw} = {c.role}' for c in citations) or 'no references'}",
+                        level="trace")
+        return "updated"
 
     @property
     def scripture_parser(self):
@@ -1063,26 +1293,30 @@ class EnhancedSermonIndexer:
         self.SendOutput(f"Re-extracting body text for {len(rows)} sermon(s)...")
 
         extracted = missing = failed = 0
+        self._progress(0, len(rows))
         for i, (sermon_id, stored_path, filename) in enumerate(rows, 1):
-            path = Path(stored_path)
-            if not path.is_absolute():
-                path = root.joinpath(*stored_path.split("/"))
-            if not path.is_file():
-                missing += 1
-                self.SendOutput(f"Document not found for {filename}: {path}", level="warning")
-                continue
-            self.SendOutput(f"Reading {filename} ({i} of {len(rows)})...", level="trace")
-            document = self._read_document(path)
-            if document is None:
-                failed += 1
-                continue
             try:
-                self._write_body(sermon_id, document.body)
-                self.conn.commit()
-            except Exception:
-                self.conn.rollback()
-                raise
-            extracted += 1
+                path = Path(stored_path)
+                if not path.is_absolute():
+                    path = root.joinpath(*stored_path.split("/"))
+                if not path.is_file():
+                    missing += 1
+                    self.SendOutput(f"Document not found for {filename}: {path}", level="warning")
+                    continue
+                self.SendOutput(f"Reading {filename} ({i} of {len(rows)})...", level="trace")
+                document = self._read_document(path)
+                if document is None:
+                    failed += 1
+                    continue
+                try:
+                    self._write_body(sermon_id, document.body)
+                    self.conn.commit()
+                except Exception:
+                    self.conn.rollback()
+                    raise
+                extracted += 1
+            finally:
+                self._progress(i, len(rows), filename)
 
         try:
             seconds = search_index.rebuild(self.conn)
@@ -1135,9 +1369,27 @@ def main():
         reparse_scripture = bool(options.get('reparseScripture', False)) and not migrate_only
         rebuild_search = (bool(options.get('rebuildSearch', False))
                           and not migrate_only and not reparse_scripture)
+        reanalyze = bool(options.get('reanalyze', False))
+        reanalyze_only = options.get('reanalyzeOnly') or None
         api_key = options.get('anthropicApiKey', '')
         enable_claude = (options.get('enableClaudeIntegration', False)
                          and not migrate_only and not reparse_scripture and not rebuild_search)
+
+        problem = None
+        if reanalyze_only is not None and not reanalyze:
+            problem = "reanalyzeOnly needs reanalyze"
+        elif reanalyze:
+            problem = reanalyze_only_error(reanalyze_only)
+            others = [name for name, on in (("migrateOnly", migrate_only), ("reparseScripture", reparse_scripture),
+                                            ("rebuildSearch", rebuild_search), ("reindex", options.get('reindex')))
+                      if on]
+            if problem is None and others:
+                problem = f"reanalyze can't be combined with {', '.join(others)}"
+            if problem is None and not enable_claude:
+                problem = "Re-analysis calls Claude: turn on Claude integration first"
+        if problem:
+            OutputHandler(True).send(problem, level="error")
+            sys.exit(1)
         prompt_template = options.get('promptTemplate', '')
         claude_model = options.get('claudeModel') or IndexerSettings.claude_model
 
@@ -1158,6 +1410,8 @@ def main():
             migrate_only=migrate_only,
             reparse_scripture=reparse_scripture,
             rebuild_search=rebuild_search,
+            reanalyze=reanalyze,
+            reanalyze_only=reanalyze_only,
             prompt_template=prompt_template,
             claude_model=claude_model
         )
@@ -1179,6 +1433,11 @@ def main():
         parser.add_argument("--rebuild-search", action="store_true",
                            help="Re-extract every sermon's body text from its document and rebuild "
                                 "the full-text search index (no Claude), then exit")
+        parser.add_argument("--reanalyze", action="store_true",
+                           help="Call Claude again for every non-archived sermon (one API call each), "
+                                "ignoring file hashes; keeps your edits and archived flags. Implies --claude")
+        parser.add_argument("--only", metavar="PART",
+                           help="With --reanalyze: only re-analyse this part (scripture-roles)")
         parser.add_argument("--claude", action="store_true",
                            help="Enable Claude integration")
         parser.add_argument("--model", default=IndexerSettings.claude_model,
@@ -1187,11 +1446,17 @@ def main():
         args = parser.parse_args()
         modes = [flag for flag, on in (("--migrate-only", args.migrate_only),
                                        ("--reparse-scripture", args.reparse_scripture),
-                                       ("--rebuild-search", args.rebuild_search)) if on]
+                                       ("--rebuild-search", args.rebuild_search),
+                                       ("--reanalyze", args.reanalyze)) if on]
         if len(modes) > 1:
             parser.error(f"{' and '.join(modes)} can't be combined")
-        if args.rebuild_search and args.reindex:
-            parser.error("--rebuild-search and --reindex can't be combined")
+        for flag, on in (("--rebuild-search", args.rebuild_search), ("--reanalyze", args.reanalyze)):
+            if on and args.reindex:
+                parser.error(f"{flag} and --reindex can't be combined")
+        if args.only is not None and not args.reanalyze:
+            parser.error("--only needs --reanalyze")
+        if args.reanalyze and reanalyze_only_error(args.only):
+            parser.error(reanalyze_only_error(args.only))
         if not args.documents_dir and not args.migrate_only and not args.reparse_scripture:
             parser.error("documents_dir is required unless --migrate-only or --reparse-scripture is given")
         
@@ -1199,12 +1464,14 @@ def main():
             documents_dir=args.documents_dir,
             db_path=args.database,
             is_running_as_app=False,
-            enable_claude_integration=(args.claude and not args.migrate_only and not args.reparse_scripture
-                                       and not args.rebuild_search),
+            enable_claude_integration=((args.claude or args.reanalyze) and not args.migrate_only
+                                       and not args.reparse_scripture and not args.rebuild_search),
             force_reindex=args.reindex,
             migrate_only=args.migrate_only,
             reparse_scripture=args.reparse_scripture,
             rebuild_search=args.rebuild_search,
+            reanalyze=args.reanalyze,
+            reanalyze_only=args.only,
             claude_model=args.model
         )
     
@@ -1238,6 +1505,8 @@ def main():
             indexer.reparse_scripture()
         elif settings.rebuild_search:
             indexer.rebuild_search()
+        elif settings.reanalyze:
+            indexer.reanalyze()
         else:
             indexer.index_documents()
     finally:

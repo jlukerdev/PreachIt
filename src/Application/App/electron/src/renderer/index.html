@@ -752,10 +752,19 @@
                     <div class="card-header">Options</div>
                     <div style="display: flex; flex-direction: column; gap: 12px;">
                         <label style="display: flex; align-items: center; gap: 8px;">
-                            <input type="radio" name="index-mode" value="false" checked> Scan for new sermons only
+                            <input type="radio" name="index-mode" value="normal" checked> Normal: new and changed documents
                         </label>
                         <label style="display: flex; align-items: center; gap: 8px;">
-                            <input id="forceReindex" type="radio" name="index-mode" value="true"> Force re-index all documents
+                            <input type="radio" name="index-mode" value="rebuild-search"> Rebuild search (re-read document text; no Claude)
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px;">
+                            <input type="radio" name="index-mode" value="reparse-scripture"> Re-parse scripture references (no Claude, no documents)
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px;">
+                            <input type="radio" name="index-mode" value="reindex"> Full re-index (clears the index; re-analyses every document with Claude when on)
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px;">
+                            <input type="radio" name="index-mode" value="reanalyze-roles"> Re-analyze scripture roles (one Claude call per sermon)
                         </label>
                         <label style="display: flex; align-items: center; gap: 8px; border-top: 1px solid #eee; padding-top: 12px; margin-top: 12px;">
                             <input type="checkbox" id="claude-status" disabled>

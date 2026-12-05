@@ -506,8 +506,41 @@ const app = {
             return;
         }
 
+        const mode = document.querySelector('input[name="index-mode"]:checked')?.value || 'normal';
+        const modeOptions = {
+            'normal': {},
+            'rebuild-search': { rebuildSearch: true },
+            'reparse-scripture': { reparseScripture: true },
+            'reindex': { reindex: true },
+            'reanalyze-roles': { reanalyze: true, reanalyzeOnly: 'scripture-roles' }
+        }[mode] || {};
+        const claudeOn = !!this.config.enableClaudeIntegration;
+        if (mode === 'reanalyze-roles' && !claudeOn) {
+            alert('Re-analyzing scripture roles calls Claude. Turn on Claude integration in Setup first.');
+            return;
+        }
+        // Modes that call Claude for every sermon: say how many calls first
+        if (mode === 'reanalyze-roles' || (mode === 'reindex' && claudeOn)) {
+            const count = await this.countSermons();
+            const what = mode === 'reindex'
+                ? 'A full re-index clears the index and re-analyzes every document with Claude'
+                : 'Re-analyzing scripture roles asks Claude about every sermon that isn\'t archived';
+            const calls = count === null
+                ? 'one API call per sermon'
+                : mode === 'reindex'
+                    // The library's sermons; documents not indexed yet add more
+                    ? `at least ${count} API call(s), one per document`
+                    : `${count} API call(s), one per sermon`;
+            if (!confirm(`${what}: ${calls}. Continue?`)) {
+                return;
+            }
+        }
+
         this.state.indexing = true;
         this.state.stopRequested = false;
+        this.state.indexSummary = null;
+        this.state.indexProgress = null;
+        this.state.indexMode = mode;
         this.outputBuffers = {};
         this.setIndexingControls(true);
         this.updateIndexStatus('running');
@@ -517,14 +550,13 @@ const app = {
 
         try {
             if (window.electronAPI) {
-                const reindexMode = document.querySelector('#forceReindex:checked')?.value || false;
-
                 const result = await window.electronAPI.startIndexer({
                     sermonFolder: this.config.sermonFolder,
                     databaseLocation: this.config.databaseLocation,
                     anthropicApiKey: this.config.apiKey,
                     enableClaudeIntegration: this.config.enableClaudeIntegration,
-                    reindex: reindexMode
+                    reindex: false,
+                    ...modeOptions
                 });
                 if (!result.success) {
                     throw new Error(result.error);
@@ -536,6 +568,16 @@ const app = {
             this.setIndexingControls(false);
             window.sermonBrowser?.updateEditingAvailability();
             this.updateIndexStatus('error');
+        }
+    },
+
+    // Sermons that aren't archived (what a Claude pass would analyze), or null
+    async countSermons() {
+        try {
+            const result = await window.electronAPI.database.statistics();
+            return result.success ? result.data.total_documents : null;
+        } catch (error) {
+            return null;
         }
     },
 
@@ -703,11 +745,16 @@ const app = {
 
         if (status === 'running') {
             statusDot.className = 'status-dot running';
-            statusEl.textContent = 'Indexing in progress...';
+            const progress = this.state.indexProgress;
+            statusEl.textContent = progress && progress.total
+                ? `Indexing in progress... ${progress.done} / ${progress.total}`
+                : 'Indexing in progress...';
             statusEl.prepend(statusDot);
         } else if (status === 'complete') {
             statusDot.className = 'status-dot complete';
-            statusEl.textContent = 'Indexing complete';
+            statusEl.textContent = this.state.indexSummary
+                ? `Indexing complete: ${this.describeSummary(this.state.indexSummary)}`
+                : 'Indexing complete';
             statusEl.prepend(statusDot);
             this.state.lastIndexTime = new Date();
         } else if (status === 'error') {
@@ -737,6 +784,18 @@ const app = {
         }
     },
 
+    // End-of-run counts from the indexer's summary event, as text
+    describeSummary(data) {
+        const parts = [];
+        if (data.new) parts.push(`${data.new} new`);
+        parts.push(`${data.updated || 0} updated`);
+        parts.push(`${data.skipped || 0} skipped`);
+        parts.push(`${data.errors || 0} error${data.errors === 1 ? '' : 's'}`);
+        if (data.empty) parts.push(`${data.empty} without text`);
+        if (data.calls !== undefined) parts.push(`${data.calls} Claude call${data.calls === 1 ? '' : 's'}`);
+        return parts.join(', ');
+    },
+
     // Output arrives in arbitrary chunks; buffer per stream and handle
     // complete lines only, so a JSON message split across chunks still parses
     logIndexServerOutput(data, stream = 'stdout') {
@@ -758,6 +817,17 @@ const app = {
         if (line.trim().startsWith('{')) {
             try {
                 const logEntry = JSON.parse(line);
+                // Progress events update the status line, not the log
+                if (logEntry.type === 'progress') {
+                    this.state.indexProgress = { done: logEntry.done, total: logEntry.total };
+                    if (this.state.indexing && !this.state.upgrading) {
+                        this.updateIndexStatus('running');
+                    }
+                    return;
+                }
+                if (logEntry.type === 'summary' && logEntry.data) {
+                    this.state.indexSummary = logEntry.data;
+                }
                 this.addConsoleLog(consoleElementId, logEntry.payload, `${logEntry.level || 'info'}`);
                 return;
             } catch (error) {
