@@ -32,3 +32,10 @@ Each task: implement → code review → fixes → commit.
 | 1.10 Tests | | | |
 
 **Phase 0 acceptance** (v1.0.5): re-index keeps id + archived (scripted test against a temp library); clicking all 8 nav items loads the DB once (CDP check, `[db]` log); Open/Reveal wired with error path checked. Open-in-Word was not launched in automated checks. Note for release: a summary edited in the app is still overwritten when Claude re-analyses a changed document, until overrides land in 1.3.
+
+## Phase 1 conventions (decided during implementation)
+
+- **Migrations:** `src/Application/Indexer/migrations/` package; one module per version (`m0001_baseline.py` …) with `VERSION` and `up(conn)`. `schema_version(version PK, name, applied_at)`; current = `MAX(version)`. Backup `<db>.pre-v<N>.backup` before applying. Indexer runs them on startup; `--migrate-only` / JSON `migrateOnly` runs only them. The app never migrates; it compares against `REQUIRED_SCHEMA_VERSION` and offers "Upgrade database".
+- **Shared data:** `src/Application/Indexer/data/bible_books.json` (66 books, testament, chapter_count, aliases) seeds `bible_books`/`book_aliases`. Packaging scripts copy the `migrations/` and `data/` folders, not just `*.py`.
+- **Scripture parser in JS, not TS:** main stays CommonJS with no build step, so the port is plain JS + JSDoc in `src/main/db/` and reaches the renderer via IPC. `createParser({books, aliases})` is fed from the DB at runtime and from the JSON in tests.
+- **Tests:** `tests/` at repo root (pytest; `node --test` for JS). Each task adds its own; 1.10 wires `npm test` and fills gaps.
