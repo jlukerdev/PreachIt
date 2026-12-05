@@ -75,8 +75,9 @@ class DatabaseService {
         try {
             await this.initSQL();
             
-            // Read database file
+            // Read database file, replacing any copy already loaded
             const buffer = fs.readFileSync(this.dbPath);
+            this.close();
             this.db = new this.SQL.Database(buffer);
             return true;
         } catch (error) {

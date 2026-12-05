@@ -13,6 +13,9 @@ let pythonProcesses = {
 };
 let databaseService = new DatabaseService();
 
+const isIndexerRunning = () => pythonProcesses.indexer !== null;
+const INDEXER_BUSY_ERROR = 'Editing is disabled while the indexer is running';
+
 // Create main window
 function createWindow() {
   // Load saved window bounds or use defaults
@@ -310,9 +313,22 @@ ipcMain.handle('start-indexer', async (event, options) => {
       mainWindow.webContents.send('indexer-error', data.toString());
     });
 
-    pythonProcesses.indexer.on('close', (code) => {
-      mainWindow.webContents.send('indexer-complete', { code });
-      pythonProcesses.indexer = null;
+    pythonProcesses.indexer.on('close', async (code) => {
+      // The indexer rewrote the database file: reload it before views re-query.
+      // The indexer only counts as stopped once the reload is done, so no
+      // edit can write the stale in-memory copy over the indexer's work.
+      try {
+        if (databaseService.dbPath) {
+          await databaseService.open();
+        }
+      } catch (error) {
+        console.error('Error reloading database after indexing:', error);
+      } finally {
+        pythonProcesses.indexer = null;
+      }
+      if (mainWindow) {
+        mainWindow.webContents.send('indexer-complete', { code });
+      }
     });
 
     return { success: true };
@@ -324,8 +340,9 @@ ipcMain.handle('start-indexer', async (event, options) => {
 // Stop indexer
 ipcMain.handle('stop-indexer', async (event) => {
   if (pythonProcesses.indexer) {
+    // The 'close' handler clears pythonProcesses.indexer once the database
+    // has been reloaded; clearing it here would re-enable edits too early
     pythonProcesses.indexer.kill();
-    pythonProcesses.indexer = null;
     return { success: true };
   }
   return { success: false, error: 'No indexer running' };
@@ -513,6 +530,11 @@ ipcMain.handle('db-sermon-details', async (event, sermonId) => {
 });
 
 ipcMain.handle('db-update-sermon', async (event, sermonId, updates) => {
+  // The app writes the whole in-memory database back to disk, which would
+  // overwrite whatever the indexer has written since the file was loaded
+  if (isIndexerRunning()) {
+    return { success: false, error: INDEXER_BUSY_ERROR };
+  }
   try {
     databaseService.updateSermon(sermonId, updates);
     return { success: true };
@@ -522,6 +544,9 @@ ipcMain.handle('db-update-sermon', async (event, sermonId, updates) => {
 });
 
 ipcMain.handle('db-toggle-archive', async (event, sermonId) => {
+  if (isIndexerRunning()) {
+    return { success: false, error: INDEXER_BUSY_ERROR };
+  }
   try {
     const newStatus = databaseService.toggleArchive(sermonId);
     return { success: true, data: newStatus };

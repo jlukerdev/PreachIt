@@ -155,6 +155,7 @@ const app = {
 
         window.electronAPI.onIndexerComplete((data) => {
             this.state.indexing = false;
+            window.sermonBrowser?.updateEditingAvailability();
             this.updateIndexStatus('complete');
             this.logIndexServerOutput(`Indexing complete (exit code: ${data.code})`);
             
@@ -468,6 +469,7 @@ const app = {
 
         this.state.indexing = true;
         this.updateIndexStatus('running');
+        window.sermonBrowser?.updateEditingAvailability();
         document.getElementById('console-card').style.display = 'block';
         document.getElementById('console').innerHTML = '';
 
@@ -486,6 +488,7 @@ const app = {
         } catch (error) {
             alert('Error starting indexer: ' + error.message);
             this.state.indexing = false;
+            window.sermonBrowser?.updateEditingAvailability();
             this.updateIndexStatus('error');
         }
     },

@@ -1175,7 +1175,7 @@ class SermonBrowser {
                 <button class="sermon-detail-button archive-button" onclick="window.sermonBrowser.toggleArchiveSermon()" title="${archiveLabel} this sermon">
                     ${sermon.archived ? '📤' : '📦'} ${archiveLabel}
                 </button>
-                <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.toggleEditMode()">
+                <button class="sermon-detail-button secondary edit-button" onclick="window.sermonBrowser.toggleEditMode()">
                     ✏️ Edit
                 </button>
                 <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.revealSermonDocument()" title="Show the document in its folder">
@@ -1185,6 +1185,24 @@ class SermonBrowser {
                     📄 Open document
                 </button>
             `;
+            this.updateEditingAvailability();
+    }
+
+    /**
+     * Disable editing and archiving while the indexer is running: the app's
+     * write-back of the database would overwrite the indexer's changes.
+     */
+    updateEditingAvailability() {
+        const indexing = !!(window.app && window.app.state && window.app.state.indexing);
+        const actions = document.getElementById('sermon-detail-actions');
+        if (!actions) return;
+        actions.querySelectorAll('.edit-button, .archive-button, .save-button').forEach(button => {
+            if (!button.dataset.title) {
+                button.dataset.title = button.title || '';
+            }
+            button.disabled = indexing;
+            button.title = indexing ? 'Unavailable while indexing is running' : button.dataset.title;
+        });
     }
 
     /**
@@ -1289,10 +1307,11 @@ class SermonBrowser {
             <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.exitEditMode()">
                 ✕ Cancel
             </button>
-            <button class="sermon-detail-button primary" onclick="window.sermonBrowser.saveSermonEdits()">
+            <button class="sermon-detail-button primary save-button" onclick="window.sermonBrowser.saveSermonEdits()">
                 💾 Save Changes
             </button>
         `;
+        this.updateEditingAvailability();
     }
 
     /**

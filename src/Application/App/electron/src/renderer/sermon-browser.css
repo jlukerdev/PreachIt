@@ -727,6 +727,11 @@
     border: none;
 }
 
+.sermon-detail-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 .sermon-detail-button.primary {
     background-color: #d4a574;
     color: white;
