@@ -48,6 +48,20 @@ CHAPTER_FACTOR = 1_000
 _DASHES = "‐‑‒–—―−﹘﹣－"
 _DASH_TABLE = {ord(c): "-" for c in _DASHES}
 
+# Whitespace, spelled out so Python and JS agree: Python's str.isspace() plus
+# U+FEFF (BOM / zero-width no-break space), which JS's \s also covers, plus
+# \x1c-\x1f and U+0085, which only Python's covers. Same list in scripture.js.
+_WS_CHARS = "\t-\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_WS = re.compile("[%s]" % _WS_CHARS)
+_WS_RUN = re.compile("[%s]+" % _WS_CHARS)
+_WS_EDGES = re.compile("^[%s]+|[%s]+$" % (_WS_CHARS, _WS_CHARS))
+_REST_LEAD = re.compile("^[%s,;:.\\-]+" % _WS_CHARS)
+
+
+def _strip(text: str) -> str:
+    """Trim the whitespace in ``_WS_CHARS`` from both ends."""
+    return _WS_EDGES.sub("", text)
+
 
 def normalize_alias(text: str) -> str:
     """Normalise a book name or alias for lookup.
@@ -57,7 +71,7 @@ def normalize_alias(text: str) -> str:
     "1cor" while "I Cor" gives "i cor" (kept apart from "Icor"/"Isa").
     """
     s = _ascii_lower(text).replace(".", " ")
-    s = " ".join(s.split())
+    s = _strip(_WS_RUN.sub(" ", s))
     return re.sub(r"^([0-9]) +(?=[a-z])", r"\1", s)
 
 
@@ -73,7 +87,7 @@ def _prepare(text: str) -> str:
     stand for ":" ("Jn 3.16").
     """
     s = _ascii_lower(text.translate(_DASH_TABLE))
-    s = "".join(" " if c.isspace() else c for c in s)
+    s = _WS.sub(" ", s)
     return re.sub(r"(?<=[a-z])\.", " ", s)
 
 
@@ -136,7 +150,7 @@ _CHAPTER_MARK = re.compile(r" *(?:chapters|chapter|chap|chs|ch)(?![a-z]) *(?=\d)
 _DASH = re.compile(r" *-(?= *\d)", re.ASCII)
 _FF = re.compile(r" *(ff|f)(?![a-z])", re.ASCII)
 _LIST_SEP = re.compile(r" *([,;])", re.ASCII)
-_TRAILING = re.compile(r"[\s.,;:\-]+$", re.ASCII)
+_TRAILING = re.compile(r"[ .,;:\-]+$", re.ASCII)  # applied after _prepare
 
 
 class _Ctx:
@@ -195,18 +209,18 @@ class ScriptureParser:
 
     def parse(self, text: str) -> ParseResult:
         """Parse a whole string as one or more references."""
-        if text is None or not str(text).strip():
+        if text is None or not _strip(str(text)):
             return ParseResult([], "Empty reference")
         s = _prepare(str(text))
-        s = _TRAILING.sub("", s.strip().strip("()[]"))
+        s = _TRAILING.sub("", s.strip(" ").strip("()[]"))
         try:
             refs, pos = self._parse_list(s, 0, prefix_mode=False)
         except ScriptureParseError as exc:
             return ParseResult([], str(exc))
         if not refs:
-            return ParseResult([], 'No book name recognised in "%s"' % str(text).strip())
-        if s[pos:].strip():
-            return ParseResult([], 'Unexpected text "%s" in "%s"' % (s[pos:].strip(), str(text).strip()))
+            return ParseResult([], 'No book name recognised in "%s"' % _strip(str(text)))
+        if s[pos:].strip(" "):
+            return ParseResult([], 'Unexpected text "%s" in "%s"' % (s[pos:].strip(" "), _strip(str(text))))
         return ParseResult(refs, None)
 
     def find_reference_prefix(self, text: str) -> PrefixResult:
@@ -217,7 +231,7 @@ class ScriptureParser:
         "james" is James but "job loss" and "acts of kindness" are plain text.
         """
         original = "" if text is None else str(text)
-        trimmed = original.strip()
+        trimmed = _strip(original)
         s = _prepare(original)
         try:
             refs, pos = self._parse_list(s, 0, prefix_mode=True)
@@ -226,7 +240,7 @@ class ScriptureParser:
         if not refs:
             return PrefixResult([], trimmed, None)
         rest = original[pos:]
-        rest = re.sub(r"^[\s,;:.\-]+", "", rest).strip()
+        rest = _strip(_REST_LEAD.sub("", rest))
         return PrefixResult(refs, rest, None)
 
     # -- internals ----------------------------------------------------------

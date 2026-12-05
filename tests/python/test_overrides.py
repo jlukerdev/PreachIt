@@ -327,3 +327,67 @@ def test_interrupted_reindex_then_another_reindex_keeps_data(tmp_path):
     conn = connect(db_path)
     assert view_row(conn, ids_by_file(conn)["A.docx"])["summary"] == "Mine"
     conn.close()
+
+
+def test_reindex_of_a_database_with_absolute_paths_keeps_edits(tmp_path):
+    """Paths are made relative before --reindex saves the user's data."""
+    docs = tmp_path / "Sermon_Library"
+    (docs / "Series").mkdir(parents=True)
+    (docs / "Series" / ".library").touch()
+    make_doc(docs / "A.docx", "a")
+    make_doc(docs / "Series" / "Part 1 C.docx", "c")
+    db_path = tmp_path / "sermon_index.db"
+    run_indexer(docs, db_path, ANALYSIS)
+
+    conn = connect(db_path)
+    ids = ids_by_file(conn)
+    override(conn, ids["A.docx"], "summary", "My A summary")
+    override(conn, ids["Part 1 C.docx"], "title", "My C title")
+    # As an older indexer stored them: absolute, one of them from Windows
+    conn.execute("UPDATE sermons SET filepath = ? WHERE id = ?", (str(docs / "A.docx"), ids["A.docx"]))
+    conn.execute(
+        "UPDATE sermons SET filepath = ?, archived = 1 WHERE id = ?",
+        (r"C:\Users\me\OneDrive\Sermon_Library\Series\Part 1 C.docx", ids["Part 1 C.docx"]),
+    )
+    conn.execute("UPDATE series SET folder_path = ?", (r"C:\Users\me\OneDrive\Sermon_Library\Series",))
+    conn.commit()
+    conn.close()
+
+    run_indexer(docs, db_path, ANALYSIS, reindex=True)
+
+    conn = connect(db_path)
+    new_ids = ids_by_file(conn)
+    assert view_row(conn, new_ids["A.docx"])["summary"] == "My A summary"
+    c = view_row(conn, new_ids["Part 1 C.docx"])
+    assert (c["title"], c["archived"]) == ("My C title", 1)
+    assert sorted(r[0] for r in conn.execute("SELECT filepath FROM sermons")) == ["A.docx", "Series/Part 1 C.docx"]
+    assert conn.execute("SELECT COUNT(*) FROM index_metadata WHERE key = 'reindex_preserved'").fetchone()[0] == 0
+    conn.close()
+
+
+def test_reindex_relativises_data_saved_by_an_older_run(tmp_path):
+    """Saved --reindex data keyed by absolute paths (older indexer) still restores."""
+    import json
+
+    docs = tmp_path / "Sermon_Library"
+    docs.mkdir()
+    make_doc(docs / "A.docx", "a")
+    db_path = tmp_path / "sermon_index.db"
+    run_indexer(docs, db_path, ANALYSIS)
+    conn = connect(db_path)
+    saved = {
+        "overrides": [{"filepath": str(docs / "A.docx"), "field": "title", "value": "Mine", "updated_at": "x"}],
+        "archived": [r"D:\Old\Sermon_Library\A.docx"],
+    }
+    conn.execute(
+        "INSERT INTO index_metadata (key, value) VALUES ('reindex_preserved', ?)", (json.dumps(saved),)
+    )
+    conn.commit()
+    conn.close()
+
+    run_indexer(docs, db_path, ANALYSIS, reindex=True)
+
+    conn = connect(db_path)
+    a = view_row(conn, ids_by_file(conn)["A.docx"])
+    assert (a["title"], a["archived"]) == ("Mine", 1)
+    conn.close()

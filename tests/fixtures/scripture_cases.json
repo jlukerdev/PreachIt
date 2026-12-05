@@ -1,5 +1,5 @@
 {
-  "description": "Shared scripture parser cases, used by tests/python/test_scripture_parser.py and tests/js/scripture.test.js. 'cases' run through parse(); expect null means the input must fail with an error. 'prefix_cases' run through find_reference_prefix() / findReferencePrefix(); expect null means no references.",
+  "description": "Shared scripture parser cases, used by tests/python/test_scripture_parser.py and tests/js/scripture.test.js. 'cases' run through parse(); expect null means the input must fail with an error. 'prefix_cases' run through find_reference_prefix() / findReferencePrefix(); expect null means no references. 'alias_cases' run through normalize_alias() / normalizeAlias().",
   "cases": [
     {"input": "1 Corinthians 10:11", "expect": [{"book": "1 Corinthians", "chapter_start": 10, "verse_start": 11, "chapter_end": 10, "verse_end": 11}], "note": "real: B C:V"},
     {"input": "1 Corinthians 11:11-12", "expect": [{"book": "1 Corinthians", "chapter_start": 11, "verse_start": 11, "chapter_end": 11, "verse_end": 12}], "note": "real: B C:V-V"},
@@ -234,7 +234,17 @@
     {"input": "hello world", "expect": null, "note": "not a reference"},
     {"input": "Romans 8:1; 17", "expect": null, "note": "later item invalid -> whole input fails, nothing dropped"},
     {"input": "Romans 8 and stuff", "expect": null, "note": "trailing text"},
-    {"input": "Rom 8:28 Jn 3:16", "expect": null, "note": "two refs without a separator"}
+    {"input": "Rom 8:28 Jn 3:16", "expect": null, "note": "two refs without a separator"},
+    {"input": "\ufeffJohn 3:16", "expect": [{"book": "John", "chapter_start": 3, "verse_start": 16, "chapter_end": 3, "verse_end": 16}], "note": "leading BOM"},
+    {"input": "John 3:16\ufeff", "expect": [{"book": "John", "chapter_start": 3, "verse_start": 16, "chapter_end": 3, "verse_end": 16}], "note": "trailing BOM"},
+    {"input": "John\ufeff3:16", "expect": [{"book": "John", "chapter_start": 3, "verse_start": 16, "chapter_end": 3, "verse_end": 16}], "note": "BOM between book and chapter"},
+    {"input": "Rom\u00a08:28", "expect": [{"book": "Romans", "chapter_start": 8, "verse_start": 28, "chapter_end": 8, "verse_end": 28}], "note": "no-break space"},
+    {"input": "1\u00a0Cor 13:4", "expect": [{"book": "1 Corinthians", "chapter_start": 13, "verse_start": 4, "chapter_end": 13, "verse_end": 4}], "note": "no-break space after the book number"},
+    {"input": "John\u001c3:16", "expect": [{"book": "John", "chapter_start": 3, "verse_start": 16, "chapter_end": 3, "verse_end": 16}], "note": "\\x1c counts as whitespace (Python isspace)"},
+    {"input": "Ps\u008523", "expect": [{"book": "Psalms", "chapter_start": 23, "verse_start": 1, "chapter_end": 23, "verse_end": 6}], "note": "U+0085 next line"},
+    {"input": "\u001fSong\u2003of\u3000Songs 2:4\u001d", "expect": [{"book": "Song of Solomon", "chapter_start": 2, "verse_start": 4, "chapter_end": 2, "verse_end": 4}], "note": "mixed exotic whitespace"},
+    {"input": "\ufeff\u00a0\u0085", "expect": null, "note": "whitespace only"},
+    {"input": "John\u200b3:16", "expect": null, "note": "zero-width space is not whitespace"}
   ],
   "prefix_cases": [
     {"input": "rom 8 suffering", "expect": [{"book": "Romans", "chapter_start": 8, "verse_start": 1, "chapter_end": 8, "verse_end": 39}], "rest": "suffering", "note": "reference then search words"},
@@ -260,6 +270,16 @@
     {"input": "Gen 1 Creation", "expect": [{"book": "Genesis", "chapter_start": 1, "verse_start": 1, "chapter_end": 1, "verse_end": 31}], "rest": "Creation", "note": "rest keeps original case"},
     {"input": "1john 4 love", "expect": [{"book": "1 John", "chapter_start": 4, "verse_start": 1, "chapter_end": 4, "verse_end": 21}], "rest": "love", "note": "no-space numbered book"},
     {"input": "hope", "expect": null, "rest": "hope", "note": "plain word"},
-    {"input": "", "expect": null, "rest": "", "note": "empty query"}
+    {"input": "", "expect": null, "rest": "", "note": "empty query"},
+    {"input": "\ufeffrom 8\u00a0hope", "expect": [{"book": "Romans", "chapter_start": 8, "verse_start": 1, "chapter_end": 8, "verse_end": 39}], "rest": "hope", "note": "BOM and no-break space"},
+    {"input": "rom 8\u0085 hope\u001f", "expect": [{"book": "Romans", "chapter_start": 8, "verse_start": 1, "chapter_end": 8, "verse_end": 39}], "rest": "hope", "note": "U+0085 and \\x1f trimmed from rest"},
+    {"input": "\ufeff\u00a0hope\u0085", "expect": null, "rest": "hope", "note": "no reference: rest trimmed of exotic whitespace"}
+  ],
+  "alias_cases": [
+    {"input": "\ufeff1\u00a0Cor.", "expect": "1cor", "note": "BOM and no-break space"},
+    {"input": "Song\u001cof\u0085Songs\ufeff", "expect": "song of songs", "note": "\\x1c, U+0085, trailing BOM"},
+    {"input": "\u3000I\u2009Cor\u00a0", "expect": "i cor", "note": "ideographic and thin spaces"},
+    {"input": "1  COR", "expect": "1cor", "note": "spaces collapsed"},
+    {"input": "Song\u200bof Songs", "expect": "song\u200bof songs", "note": "zero-width space is not whitespace"}
   ]
 }

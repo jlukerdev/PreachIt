@@ -92,6 +92,14 @@ test('error messages', () => {
   assert.ok(parser.findReferencePrefix('romans 17 hope').error);
 });
 
+test('shared alias cases', async (t) => {
+  for (const c of CASES.alias_cases) {
+    await t.test(JSON.stringify(c.input), () => {
+      assert.equal(normalizeAlias(c.input), c.expect, c.note);
+    });
+  }
+});
+
 test('normalizeAlias', () => {
   assert.equal(normalizeAlias('1 Cor.'), '1cor');
   assert.equal(normalizeAlias('1Cor'), '1cor');

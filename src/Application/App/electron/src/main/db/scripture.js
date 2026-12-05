@@ -63,6 +63,20 @@ class ScriptureParseError extends Error {}
 
 const DASHES = /[‐‑‒–—―−﹘﹣－]/g;
 
+// Whitespace, spelled out so JS and Python agree: Python's str.isspace() plus
+// U+FEFF (BOM). JS's \s alone misses \x1c-\x1f and U+0085. Same list in
+// scripture_parser.py (_WS_CHARS).
+const WS_CHARS = '\\t-\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff';
+const WS = new RegExp(`[${WS_CHARS}]`, 'g');
+const WS_RUN = new RegExp(`[${WS_CHARS}]+`, 'g');
+const WS_EDGES = new RegExp(`^[${WS_CHARS}]+|[${WS_CHARS}]+$`, 'g');
+const REST_LEAD = new RegExp(`^[${WS_CHARS},;:.\\-]+`);
+
+/** Trim the whitespace in WS_CHARS from both ends. @param {string} text */
+function strip(text) {
+  return text.replace(WS_EDGES, '');
+}
+
 /** @param {string} text */
 function asciiLower(text) {
   return text.replace(/[A-Z]/g, (c) => c.toLowerCase());
@@ -76,7 +90,7 @@ function asciiLower(text) {
  */
 function normalizeAlias(text) {
   let s = asciiLower(String(text)).replace(/\./g, ' ');
-  s = s.split(/\s+/).filter(Boolean).join(' ');
+  s = strip(s.replace(WS_RUN, ' '));
   return s.replace(/^([0-9]) +(?=[a-z])/, '$1');
 }
 
@@ -86,7 +100,7 @@ function normalizeAlias(text) {
  */
 function prepare(text) {
   return asciiLower(text.replace(DASHES, '-'))
-    .replace(/\s/g, ' ')
+    .replace(WS, ' ')
     .replace(/(?<=[a-z])\./g, ' ');
 }
 
@@ -99,7 +113,7 @@ const CHAPTER_MARK = / *(?:chapters|chapter|chap|chs|ch)(?![a-z]) *(?=[0-9])/y;
 const DASH = / *-(?= *[0-9])/y;
 const FF = / *(ff|f)(?![a-z])/y;
 const LIST_SEP = / *([,;])/y;
-const TRAILING = /[\s.,;:-]+$/;
+const TRAILING = /[ .,;:-]+$/; // applied after prepare()
 
 /**
  * @param {RegExp} re sticky regex
@@ -437,11 +451,11 @@ function createParser({ books, aliases = [] }) {
 
   /** Parse a whole string as one or more references. @returns {ParseResult} */
   function parse(text) {
-    if (text === null || text === undefined || !String(text).trim()) {
+    if (text === null || text === undefined || !strip(String(text))) {
       return { refs: [], error: 'Empty reference' };
     }
-    const shown = String(text).trim();
-    let s = prepare(String(text)).trim().replace(/^[()[\]]+|[()[\]]+$/g, '');
+    const shown = strip(String(text));
+    let s = prepare(String(text)).replace(/^ +| +$/g, '').replace(/^[()[\]]+|[()[\]]+$/g, '');
     s = s.replace(TRAILING, '');
     let refs;
     let pos;
@@ -452,7 +466,7 @@ function createParser({ books, aliases = [] }) {
       throw err;
     }
     if (!refs.length) return { refs: [], error: `No book name recognised in "${shown}"` };
-    const left = s.slice(pos).trim();
+    const left = s.slice(pos).replace(/^ +| +$/g, '');
     if (left) return { refs: [], error: `Unexpected text "${left}" in "${shown}"` };
     return { refs, error: null };
   }
@@ -466,7 +480,7 @@ function createParser({ books, aliases = [] }) {
    */
   function findReferencePrefix(text) {
     const original = text === null || text === undefined ? '' : String(text);
-    const trimmed = original.trim();
+    const trimmed = strip(original);
     const s = prepare(original);
     let refs;
     let pos;
@@ -477,7 +491,7 @@ function createParser({ books, aliases = [] }) {
       throw err;
     }
     if (!refs.length) return { refs: [], rest: trimmed, error: null };
-    const rest = original.slice(pos).replace(/^[\s,;:.-]+/, '').trim();
+    const rest = strip(original.slice(pos).replace(REST_LEAD, ''));
     return { refs, rest, error: null };
   }
 

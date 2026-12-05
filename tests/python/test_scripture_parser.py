@@ -119,6 +119,11 @@ def test_prefix_case(parser, case):
         assert _summary(result.refs) == case["expect"], case["note"]
 
 
+@pytest.mark.parametrize("case", CASES["alias_cases"], ids=lambda c: repr(c["input"]))
+def test_alias_case(case):
+    assert normalize_alias(case["input"]) == case["expect"], case["note"]
+
+
 # --- details not covered by the fixture shape -------------------------------
 
 

@@ -220,7 +220,7 @@ class SermonBrowser {
                         <div class="sermon-browser-card-header">Top Categories</div>
                         ${stats.top_categories.map(c => `
                             <div class="theme-item">
-                                <span class="item-name">${c.category}</span>
+                                <span class="item-name">${this.escapeText(c.category)}</span>
                                 <span class="item-count">${c.count}</span>
                             </div>
                         `).join('')}
@@ -232,7 +232,7 @@ class SermonBrowser {
                         <div class="sermon-browser-card-header">Top Themes</div>
                         ${stats.top_themes.map(t => `
                             <div class="theme-item">
-                                <span class="item-name">${t.theme}</span>
+                                <span class="item-name">${this.escapeText(t.theme)}</span>
                                 <span class="item-count">${t.count}</span>
                             </div>
                         `).join('')}
@@ -244,7 +244,7 @@ class SermonBrowser {
                         <div class="sermon-browser-card-header">Most Cited Scriptures</div>
                         ${stats.most_cited_scriptures.map(s => `
                             <div class="scripture-item">
-                                <span class="item-name">${s.scripture}</span>
+                                <span class="item-name">${this.escapeText(s.scripture)}</span>
                                 <span class="item-count">${s.count}</span>
                             </div>
                         `).join('')}
@@ -257,7 +257,7 @@ class SermonBrowser {
                 overviewContent.innerHTML = `
                     <div class="message message-error">
                         <span class="message-icon">⚠️</span>
-                        <span>Unable to load statistics: ${error.message}</span>
+                        <span>Unable to load statistics: ${this.escapeText(error.message)}</span>
                     </div>
                 `;
             }
@@ -310,7 +310,7 @@ class SermonBrowser {
             resultsContainer.innerHTML = `
                 <div class="message message-error">
                     <span class="message-icon">⚠️</span>
-                    <span>Search failed: ${error.message}</span>
+                    <span>Search failed: ${this.escapeText(error.message)}</span>
                 </div>
             `;
         }
@@ -440,8 +440,8 @@ class SermonBrowser {
                     <div onclick="window.sermonBrowser.toggleSermonCard('${cardId}')" style="cursor: pointer; flex: 1;">
                         <div class="result-title">
                             ${this.escapeText(sermon.title || sermon.filename)}
-                            ${primaryScriptures.length > 0 ? `<span class="meta-tag">${primaryScriptures.join(', ')}</span>` : ''}
-                            ${sermon.series ? `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>` : ''}
+                            ${primaryScriptures.length > 0 ? `<span class="meta-tag">${primaryScriptures.map(r => this.escapeText(r)).join(', ')}</span>` : ''}
+                            ${sermon.series ? `<span class="meta-tag">📚 ${this.escapeText(sermon.series)}${sermon.series_order ? ` - Part ${this.escapeText(sermon.series_order)}` : ''}</span>` : ''}
                         </div>
                         <div class="result-summary">${this.escapeText(sermon.summary)}</div>
                     </div>
@@ -459,19 +459,19 @@ class SermonBrowser {
                     ${sermon.categories && sermon.categories.length > 0 ? `
                         <div class="result-themes">
                             <span class="tag-label">Categories:</span>
-                            ${sermon.categories.map(c => `<span class="tag">${c}</span>`).join('')}
+                            ${sermon.categories.map(c => `<span class="tag">${this.escapeText(c)}</span>`).join('')}
                         </div>
                     ` : ''}
                     ${sermon.themes && sermon.themes.length > 0 ? `
                         <div class="result-themes">
                             <span class="tag-label">Themes:</span>
-                            ${sermon.themes.map(t => `<span class="tag">${t}</span>`).join('')}
+                            ${sermon.themes.map(t => `<span class="tag">${this.escapeText(t)}</span>`).join('')}
                         </div>
                     ` : ''}
                     ${supportingScriptures.length > 0 ? `
                         <div class="result-scriptures">
                             <span class="tag-label">Supporting Verses:</span>
-                            ${supportingScriptures.map(s => `<span class="tag">${s}</span>`).join('')}
+                            ${supportingScriptures.map(s => `<span class="tag">${this.escapeText(s)}</span>`).join('')}
                         </div>
                     ` : ''}
                 </div>
@@ -516,7 +516,7 @@ class SermonBrowser {
                              style="cursor: pointer; background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px; padding: 8px 14px; display: flex; align-items: center; gap: 8px; transition: all 0.2s; flex-shrink: 0;"
                              onmouseover="this.style.backgroundColor='#d4a574'; this.style.borderColor='#d4a574'; this.style.color='white';"
                              onmouseout="this.style.backgroundColor='#f8f8f8'; this.style.borderColor='#e0e0e0'; this.style.color='inherit';">
-                            <span style="font-size: 14px; color: inherit;">${t.theme}</span>
+                            <span style="font-size: 14px; color: inherit;">${this.escapeText(t.theme)}</span>
                             <span style="background: #d4a574; color: white; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; min-width: 24px; text-align: center;">${t.count}</span>
                         </div>
                     `).join('')}
@@ -528,7 +528,7 @@ class SermonBrowser {
                 themesList.innerHTML = `
                     <div class="message message-error">
                         <span class="message-icon">⚠️</span>
-                        <span>Unable to load themes: ${error.message}</span>
+                        <span>Unable to load themes: ${this.escapeText(error.message)}</span>
                     </div>
                 `;
             }
@@ -556,7 +556,7 @@ class SermonBrowser {
                              style="cursor: pointer; background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px; padding: 8px 14px; display: flex; align-items: center; gap: 8px; transition: all 0.2s; flex-shrink: 0;"
                              onmouseover="this.style.backgroundColor='#d4a574'; this.style.borderColor='#d4a574'; this.style.color='white';"
                              onmouseout="this.style.backgroundColor='#f8f8f8'; this.style.borderColor='#e0e0e0'; this.style.color='inherit';">
-                            <span style="font-size: 14px; color: inherit;">${c.category}</span>
+                            <span style="font-size: 14px; color: inherit;">${this.escapeText(c.category)}</span>
                             <span style="background: #d4a574; color: white; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; min-width: 24px; text-align: center;">${c.count}</span>
                         </div>
                     `).join('')}
@@ -568,7 +568,7 @@ class SermonBrowser {
                 categoriesList.innerHTML = `
                     <div class="message message-error">
                         <span class="message-icon">⚠️</span>
-                        <span>Unable to load categories: ${error.message}</span>
+                        <span>Unable to load categories: ${this.escapeText(error.message)}</span>
                     </div>
                 `;
             }
@@ -592,17 +592,17 @@ class SermonBrowser {
             let html = '';
             for (const [testament, books] of Object.entries(scriptures)) {
                 html += `<div class="sermon-browser-card" style="margin-bottom: 20px;">
-                    <div class="sermon-browser-card-header">${testament}</div>`;
+                    <div class="sermon-browser-card-header">${this.escapeText(testament)}</div>`;
                 
                 for (const [book, refs] of Object.entries(books)) {
                     html += `<div style="padding: 12px; border-bottom: 1px solid #f0f0f0;">
-                        <div style="font-weight: 600; color: #2a2a2a; margin-bottom: 8px;">${book}</div>`;
+                        <div style="font-weight: 600; color: #2a2a2a; margin-bottom: 8px;">${this.escapeText(book)}</div>`;
                     
                     refs.forEach(ref => {
                         html += `
                             <div class="scripture-item" style="padding: 6px 0;">
                                 <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('scripture', '${this.escapeHtml(ref.reference)}');" style="cursor: pointer; color: #d4a574;">
-                                    ${ref.reference}
+                                    ${this.escapeText(ref.reference)}
                                 </span>
                                 <span class="item-count">${ref.count}</span>
                             </div>
@@ -622,7 +622,7 @@ class SermonBrowser {
                 scripturesList.innerHTML = `
                     <div class="message message-error">
                         <span class="message-icon">⚠️</span>
-                        <span>Unable to load scriptures: ${error.message}</span>
+                        <span>Unable to load scriptures: ${this.escapeText(error.message)}</span>
                     </div>
                 `;
             }
@@ -737,7 +737,7 @@ class SermonBrowser {
                                     <div style="display: flex; justify-content: space-between; align-items: center;">
                                         <div>
                                             <span id="${groupId}-icon" style="display: inline-block; transition: transform 0.3s ease; margin-right: 8px; font-size: 12px;">▶</span>
-                                            <strong style="font-size: 18px; color: #2a2a2a;">${groupName}</strong>
+                                            <strong style="font-size: 18px; color: #2a2a2a;">${this.escapeText(groupName)}</strong>
                                         </div>
                                         <span style="color: #999; font-size: 13px;">Click to view ${groupSeries.length} series</span>
                                     </div>
@@ -755,7 +755,7 @@ class SermonBrowser {
                                          style="cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
                                         <div>
                                             <span id="${seriesId}-icon">▶</span> 
-                                            <strong>${series.subName}</strong>
+                                            <strong>${this.escapeText(series.subName)}</strong>
                                             <span style="color: #999; margin-left: 10px;">${series.sermon_count} sermon${series.sermon_count !== 1 ? 's' : ''}</span>
                                         </div>
                                     </div>
@@ -780,7 +780,7 @@ class SermonBrowser {
             sermonsContainer.innerHTML = `
                 <div class="message message-error">
                     <span class="message-icon">⚠️</span>
-                    <span>Error loading sermons: ${error.message}</span>
+                    <span>Error loading sermons: ${this.escapeText(error.message)}</span>
                 </div>
             `;
         }
@@ -857,7 +857,7 @@ class SermonBrowser {
             if (loadingIndicator) {
                 loadingIndicator.innerHTML = `
                     <span class="message-icon">⚠️</span>
-                    <span>Error loading more sermons: ${error.message}</span>
+                    <span>Error loading more sermons: ${this.escapeText(error.message)}</span>
                 `;
             }
         } finally {
@@ -932,7 +932,7 @@ class SermonBrowser {
             content.innerHTML = `
                 <div class="message message-error" style="margin: 12px;">
                     <span class="message-icon">⚠️</span>
-                    <span>Error loading sermons: ${error.message}</span>
+                    <span>Error loading sermons: ${this.escapeText(error.message)}</span>
                 </div>
             `;
         }
@@ -1045,7 +1045,7 @@ class SermonBrowser {
                         <div style="display: flex; align-items: center; gap: 12px;">
                             <div class="sermon-detail-section-title" style="font-size: 12px; color: #888; margin: 0;">📂 Categories</div>
                             <div style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1;">
-                                ${sermon.categories.map(cat => `<span class="detail-tag category">${cat}</span>`).join('')}
+                                ${sermon.categories.map(cat => `<span class="detail-tag category">${this.escapeText(cat)}</span>`).join('')}
                             </div>
                         </div>
                     </div>
@@ -1059,7 +1059,7 @@ class SermonBrowser {
                         <div style="display: flex; align-items: center; gap: 12px;">
                             <div class="sermon-detail-section-title" style="font-size: 12px; color: #888; margin: 0;">💡 Themes</div>
                             <div style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1;">
-                                ${sermon.themes.map(theme => `<span class="detail-tag theme">${theme}</span>`).join('')}
+                                ${sermon.themes.map(theme => `<span class="detail-tag theme">${this.escapeText(theme)}</span>`).join('')}
                             </div>
                         </div>
                     </div>
@@ -1073,7 +1073,7 @@ class SermonBrowser {
                         <div style="display: flex; align-items: center; gap: 12px;">
                             <div class="sermon-detail-section-title" style="font-size: 12px; color: #888; margin: 0;">🎵 Tones</div>
                             <div style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1;">
-                                ${additionalMetadata.tone.map(t => `<span class="detail-tag">${t}</span>`).join('')}
+                                ${additionalMetadata.tone.map(t => `<span class="detail-tag">${this.escapeText(t)}</span>`).join('')}
                             </div>
                         </div>
                     </div>
@@ -1088,8 +1088,8 @@ class SermonBrowser {
                             ${additionalMetadata.application_points.map(point => `
                                 <tr class="scripture-row">
                                     <td style="padding: 12px 8px; border-bottom: 1px solid #f0f0f0; vertical-align: top;">
-                                        <div style="font-weight: 600; color: #2a2a2a; margin-bottom: 4px;">${point.point}</div>
-                                        <div style="color: #666; font-size: 13px; line-height: 1.5;">${point.description}</div>
+                                        <div style="font-weight: 600; color: #2a2a2a; margin-bottom: 4px;">${this.escapeText(point.point)}</div>
+                                        <div style="color: #666; font-size: 13px; line-height: 1.5;">${this.escapeText(point.description)}</div>
                                     </td>
                                 </tr>
                             `).join('')}
@@ -1118,11 +1118,11 @@ class SermonBrowser {
                             ${sermon.scriptures.map(scripture => `
                                 <tr class="scripture-row">
                                     <td class="scripture-reference-col">
-                                        ${scripture.reference}
+                                        ${this.escapeText(scripture.reference)}
                                         ${scripture.primary_scripture ? ' <span class="primary-icon">⭐</span>' : ''}
                                     </td>
                                     <td class="scripture-context-col">
-                                        ${scripture.context ? scripture.context : '<span style="color: #999; font-style: italic;">No context</span>'}
+                                        ${scripture.context ? this.escapeText(scripture.context) : '<span style="color: #999; font-style: italic;">No context</span>'}
                                     </td>
                                 </tr>
                             `).join('')}
@@ -1161,10 +1161,10 @@ class SermonBrowser {
                                         ${this.escapeText(s.title || s.filename)}
                                     </td>
                                     <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0; text-align: center; color: #666;">
-                                        ${s.series_order || '—'}
+                                        ${s.series_order ? this.escapeText(s.series_order) : '—'}
                                     </td>
                                     <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0; text-align: center; color: #666; font-size: 13px;">
-                                        ${s.preached_date ? this.formatDate(s.preached_date) : '—'}
+                                        ${s.preached_date ? this.escapeText(this.formatDate(s.preached_date)) : '—'}
                                     </td>
                                 </tr>
                             `).join('')}
@@ -1457,7 +1457,8 @@ class SermonBrowser {
             }
 
             if (Object.keys(updates).length === 0) {
-                this.closeSermonDetails();
+                // Nothing changed: back to the details view, overlay stays open
+                this.exitEditMode();
                 return;
             }
 

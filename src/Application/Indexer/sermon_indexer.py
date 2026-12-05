@@ -27,6 +27,7 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from migrations import MigrationError, run_migrations  # noqa: E402
+from scripture_parser import normalize_alias  # noqa: E402
 
 
 @dataclass
@@ -111,13 +112,15 @@ class EnhancedSermonIndexer:
         if settings.migrate_only:
             return
 
+        # Older databases (and databases indexed on another machine) store
+        # absolute paths; rewrite them relative to the documents root. Also
+        # before a --reindex clear, so the edits and archived flags it saves
+        # are keyed by the relative paths the re-created rows will have.
+        self._migrate_paths_to_relative()
+
         # Clear all data if force reindex is enabled
         if settings.force_reindex:
             self._clear_database()
-        else:
-            # Older databases (and databases indexed on another machine) store
-            # absolute paths; rewrite them relative to the documents root.
-            self._migrate_paths_to_relative()
         
     def _get_default_prompt_template(self) -> str:
         """
@@ -233,20 +236,37 @@ class EnhancedSermonIndexer:
         current rows win).
         """
         leftover = self._load_preserved() or {"overrides": [], "archived": []}
+        key = self._relative_key
 
-        overrides = {(o["filepath"], o["field"]): o for o in leftover["overrides"]}
+        overrides = {}
+        for o in leftover["overrides"]:
+            o = dict(o, filepath=key(o["filepath"]))
+            overrides[(o["filepath"], o["field"])] = o
         for filepath, field, value, updated_at in self.conn.execute("""
             SELECT s.filepath, o.field, o.value, o.updated_at
             FROM sermon_overrides o JOIN sermons s ON s.id = o.sermon_id
         """):
+            filepath = key(filepath)
             overrides[(filepath, field)] = {
                 "filepath": filepath, "field": field, "value": value, "updated_at": updated_at,
             }
 
-        archived = set(leftover["archived"])
-        archived.update(r[0] for r in self.conn.execute("SELECT filepath FROM sermons WHERE archived = 1"))
+        archived = {key(f) for f in leftover["archived"]}
+        archived.update(key(r[0]) for r in self.conn.execute("SELECT filepath FROM sermons WHERE archived = 1"))
 
         return {"overrides": list(overrides.values()), "archived": sorted(archived)}
+
+    def _relative_key(self, filepath: str) -> str:
+        """
+        A stored document path as the relative path a re-created row gets.
+
+        Normally already relative (the path migration runs first); this also
+        covers rows it had to leave alone and data saved by an older run.
+        """
+        from path_migration import to_relative_path
+
+        root = Path(self.settings.documents_dir)
+        return to_relative_path(filepath, root.name, str(root)) or filepath
 
     def _restore_preserved(self):
         """
@@ -543,25 +563,22 @@ class EnhancedSermonIndexer:
         
         return None
     
-    def _classify_testament(self, book_name: str) -> Optional[str]:
+    def _resolve_book(self, book_name: str) -> Tuple[str, Optional[str]]:
         """
-        Classify a book name as Old Testament or New Testament using lookup table.
-        
-        Args:
-            book_name: Name of the biblical book
-            
-        Returns:
-            'Old Testament', 'New Testament', or None if not found
+        Canonical name and testament for a book name or alias, via book_aliases.
+
+        "Psalm" -> ("Psalms", "OT"), "1 Cor" -> ("1 Corinthians", "NT"). An
+        unknown name is returned unchanged with testament None.
         """
-        cursor = self.conn.cursor()
-        cursor.execute("SELECT testament FROM bible_books WHERE book_name = ? COLLATE NOCASE", (book_name,))
-        result = cursor.fetchone()
-        
-        if result:
-            return result[0]
-        
-        return None
-    
+        row = self.conn.execute(
+            "SELECT b.book_name, b.testament FROM book_aliases a "
+            "JOIN bible_books b ON b.id = a.book_id WHERE a.alias = ?",
+            (normalize_alias(book_name),),
+        ).fetchone()
+        if row:
+            return row[0], row[1]
+        return book_name, None
+
     def _get_or_create_category(self, category_name: str) -> int:
         """Get category ID or create if doesn't exist."""
         cursor = self.conn.cursor()
@@ -619,8 +636,10 @@ class EnhancedSermonIndexer:
             verse_start = None
             verse_end = None
         
-        # Classify testament
-        testament = self._classify_testament(book) if book else None
+        # Store the canonical book name ("Psalm" -> "Psalms") and its testament
+        testament = None
+        if book:
+            book, testament = self._resolve_book(book)
         
         cursor.execute("""
             INSERT INTO scriptures (reference, book, chapter, verse_start, verse_end, testament)

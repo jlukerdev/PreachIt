@@ -23,7 +23,7 @@ Each task: implement → code review → fixes → commit.
 | 1.1 Electron upgrade + better-sqlite3 | Done | ffe9b1b | Electron 45.6.1, electron-builder 26, better-sqlite3 13.2 (prebuilt N-API). Reads identical to sql.js on real-DB copy; DMG builds (ad-hoc signed: no identity here), packaged app opens DB |
 | 1.2 Migration framework | Done | 2ecb770 | Runner + m0001 baseline (legacy DBs stamped v1), --migrate-only, backups, packaging copies migrations/ + data/. App: schema status + Upgrade banner via dedicated upgrade-database IPC |
 | 1.3 `sermon_overrides` + `v_sermons` | Done | 9c8cd51 | m0002; override row wins even when NULL (clear). --reindex saves/restores overrides + archived by filepath. Legacy UI: Edited tag, revert, escaping |
-| 1.4 Fix `bible_books` + aliases | In progress |  | Data file done in 342fd93; migration m0003 in progress |
+| 1.4 Fix `bible_books` + aliases | Done |  | m0003 rebuilds bible_books (66, ids canonical, Psalms merged, Song of Solomon, verse_counts) + 410 book_aliases (frozen normaliser); legacy scriptures.book canonicalised; book search resolves aliases |
 | 1.5 Scripture parser (Py + TS) | Done | 342fd93 | JS (not TS) per conventions. 0/1,911 real refs fail; Py and JS agree on all. Fixture: 234 parse + 24 prefix cases |
 | 1.6 `scripture_refs` + backfill | | | |
 | 1.7 Body text + FTS5 | | | |
@@ -37,5 +37,6 @@ Each task: implement → code review → fixes → commit.
 
 - **Migrations:** `src/Application/Indexer/migrations/` package; one module per version (`m0001_baseline.py` …) with `VERSION` and `up(conn)`. `schema_version(version PK, name, applied_at)`; current = `MAX(version)`. Backup `<db>.pre-v<N>.backup` before applying. Indexer runs them on startup; `--migrate-only` / JSON `migrateOnly` runs only them. The app never migrates; it compares against `REQUIRED_SCHEMA_VERSION` and offers "Upgrade database".
 - **Shared data:** `src/Application/Indexer/data/bible_books.json` (66 books, testament, chapter_count, aliases) seeds `bible_books`/`book_aliases`. Packaging scripts copy the `migrations/` and `data/` folders, not just `*.py`.
+- **Book aliases:** `book_aliases.alias` is stored as `normalize_alias`/`normalizeAlias` output ("1 Cor." → "1cor"); normalise input the same way before an SQL lookup. `scriptures.book` holds canonical `bible_books.book_name` values from v3 on.
 - **Scripture parser in JS, not TS:** main stays CommonJS with no build step, so the port is plain JS + JSDoc in `src/main/db/` and reaches the renderer via IPC. `createParser({books, aliases})` is fed from the DB at runtime and from the JSON in tests.
 - **Tests:** `tests/` at repo root (pytest; `node --test` for JS). Each task adds its own; 1.10 wires `npm test` and fills gaps.

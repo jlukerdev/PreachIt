@@ -12,12 +12,13 @@
 
 const Database = require('better-sqlite3');
 const path = require('path');
+const { normalizeAlias } = require('../main/db/scripture');
 
 // Schema version this app's queries are written for. Must equal the Python
 // indexer's migrations.CURRENT_VERSION (tests/python/test_schema_version_sync.py
 // checks this). The app never migrates: an older database is upgraded by
 // running the indexer with migrateOnly.
-const REQUIRED_SCHEMA_VERSION = 2;
+const REQUIRED_SCHEMA_VERSION = 3;
 
 // Sermon fields a user can edit. Edits are stored in sermon_overrides (never
 // written by the indexer) and read back through the v_sermons view.
@@ -494,18 +495,53 @@ class DatabaseService {
     }
 
     /**
-     * Search sermons by book of the Bible
+     * Canonical book name for a book name or alias ("Ps", "1 Cor."), via
+     * book_aliases; null when it isn't a known alias (or the database
+     * predates book_aliases).
+     * @param {string} input
+     * @returns {string|null}
+     */
+    resolveBookName(input) {
+        const key = normalizeAlias(input ?? '');
+        if (!key) {
+            return null;
+        }
+        try {
+            const row = this.queryOne(`
+                SELECT b.book_name
+                FROM book_aliases a
+                JOIN bible_books b ON b.id = a.book_id
+                WHERE a.alias = ?
+            `, [key]);
+            return row ? row.book_name : null;
+        } catch (error) {
+            // Schema older than v3: no book_aliases yet
+            if (/no such table/.test(error.message)) {
+                return null;
+            }
+            throw error;
+        }
+    }
+
+    /**
+     * Search sermons by book of the Bible. A known book name or alias matches
+     * that book exactly ("Jude" is not Judges); anything else falls back to a
+     * prefix match on the stored book name.
      */
     searchByBook(book) {
+        const canonical = this.resolveBookName(book);
+        const bookCondition = canonical ? 'sc.book = ?' : 'sc.book LIKE ?';
+        const bookParam = canonical ?? `${book}%`;
+
         const sermons = this.queryAll(`
             SELECT DISTINCT s.id, s.filename, s.title, s.summary
             FROM v_sermons s
             JOIN sermon_scriptures ss ON s.id = ss.sermon_id
             JOIN scriptures sc ON ss.scripture_id = sc.id
-            WHERE sc.book LIKE ?
+            WHERE ${bookCondition}
               AND s.archived = 0
             ORDER BY date(s.preached_date) DESC, s.title
-        `, [`${book}%`]);
+        `, [bookParam]);
 
         const seen = new Set();
         const results = [];
@@ -529,8 +565,8 @@ class DatabaseService {
                 SELECT sc.reference, ss.primary_scripture
                 FROM scriptures sc
                 JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ? AND sc.book LIKE ?
-            `, [sermon.id, `${book}%`]);
+                WHERE ss.sermon_id = ? AND ${bookCondition}
+            `, [sermon.id, bookParam]);
 
             results.push({
                 id: sermon.id,
@@ -666,6 +702,7 @@ class DatabaseService {
                    COUNT(ser.id) as sermon_count
             FROM series s
             INNER JOIN v_sermons ser ON s.id = ser.series_id
+            WHERE ser.archived = 0
             GROUP BY s.id
             ORDER BY s.name
         `).map(series => ({
@@ -752,6 +789,7 @@ class DatabaseService {
                    COUNT(ser.id) as sermon_count
             FROM series s
             INNER JOIN v_sermons ser ON s.id = ser.series_id
+            WHERE ser.archived = 0
             GROUP BY s.id, s.name, s.description, s.folder_path
             ORDER BY s.name
         `).map(series => ({
