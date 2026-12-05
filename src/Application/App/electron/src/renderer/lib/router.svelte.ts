@@ -71,7 +71,12 @@ export function addNavigationGuard(guard: Guard): () => void {
   return () => guards.delete(guard);
 }
 
-const wouldLoseWork = (next: Route | null) => [...guards].some((guard) => guard(next));
+// The setup page (#/welcome) replaces the whole shell, unmounting every view:
+// for the guards that is the page going away
+const wouldLoseWork = (next: Route | null) => {
+  const target = next?.name === 'welcome' ? null : next;
+  return [...guards].some((guard) => guard(target));
+};
 
 /** Whether leaving the page now (reload, switching interface) loses edits */
 export const hasUnsavedWork = () => wouldLoseWork(null);

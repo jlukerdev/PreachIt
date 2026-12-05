@@ -35,6 +35,10 @@ from scripture_refs import (  # noqa: E402
 import search_index  # noqa: E402
 import topics  # noqa: E402
 
+# index_metadata key the app keeps dismissed location merges under
+# (src/main/db/queries/locations.js DISMISSED_KEY); a full re-index keeps it
+LOCATION_MERGES_DISMISSED_KEY = "location_merges_dismissed"
+
 
 @dataclass
 class IndexerSettings:
@@ -301,8 +305,11 @@ class EnhancedSermonIndexer:
         cursor.execute("DELETE FROM scriptures")
         cursor.execute("DELETE FROM categories")
         cursor.execute("DELETE FROM themes")
-        # (keeps the record that a curated topic vocabulary is in use)
-        cursor.execute("DELETE FROM index_metadata WHERE key != ?", (topics.APPLIED_KEY,))
+        # (keeps the record that a curated topic vocabulary is in use, and the
+        # location merges the user dismissed; locations themselves aren't
+        # tied to sermons and stay)
+        cursor.execute("DELETE FROM index_metadata WHERE key NOT IN (?, ?)",
+                       (topics.APPLIED_KEY, LOCATION_MERGES_DISMISSED_KEY))
         
         # Reset autoincrement counters
         cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('series', 'sermons', 'themes', 'categories', 'scriptures')")

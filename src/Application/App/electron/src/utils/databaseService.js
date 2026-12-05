@@ -20,7 +20,7 @@ const passageQueries = require('../main/db/queries/passage');
 // indexer's migrations.CURRENT_VERSION (tests/python/test_schema_version_sync.py
 // checks this). The app never migrates: an older database is upgraded by
 // running the indexer with migrateOnly.
-const REQUIRED_SCHEMA_VERSION = 6;
+const REQUIRED_SCHEMA_VERSION = 7;
 
 // Sermon fields a user can edit. Edits are stored in sermon_overrides (never
 // written by the indexer) and read back through the v_sermons view.
@@ -1470,6 +1470,39 @@ class DatabaseService {
         });
     }
 }
+
+/**
+ * Whether a file is a Preach It library database, opened read-only (nothing
+ * is written, not even a journal mode): {valid, schemaVersion, sermons,
+ * newerThanApp, needsUpgrade, error?}. A database from before migrations
+ * (version 0) counts when it has a sermons table.
+ */
+DatabaseService.inspect = function inspect(file) {
+    let db = null;
+    try {
+        db = new Database(file, { readonly: true, fileMustExist: true, timeout: 5000 });
+        const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
+        if (!tables.has('sermons')) {
+            return { valid: false, error: 'This file isn’t a Preach It library database' };
+        }
+        const version = tables.has('schema_version')
+            ? (db.prepare('SELECT MAX(version) AS v FROM schema_version').get().v || 0)
+            : 0;
+        const sermons = db.prepare('SELECT COUNT(*) AS n FROM sermons').get().n;
+        return {
+            valid: true,
+            schemaVersion: version,
+            sermons,
+            needsUpgrade: version < REQUIRED_SCHEMA_VERSION,
+            newerThanApp: version > REQUIRED_SCHEMA_VERSION
+        };
+    } catch (error) {
+        return { valid: false, error: /not a database|file is not a database/i.test(error.message)
+            ? 'This file isn’t a database' : error.message };
+    } finally {
+        if (db) db.close();
+    }
+};
 
 module.exports = DatabaseService;
 module.exports.REQUIRED_SCHEMA_VERSION = REQUIRED_SCHEMA_VERSION;

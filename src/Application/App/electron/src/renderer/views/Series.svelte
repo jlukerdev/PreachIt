@@ -11,6 +11,8 @@
   import Chip from '../lib/components/Chip.svelte';
   import Badge from '../lib/components/Badge.svelte';
   import Breadcrumbs from '../lib/components/Breadcrumbs.svelte';
+  import LoadError from '../lib/components/LoadError.svelte';
+  import Button from '../lib/components/Button.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import DataTable, { type Column } from '../lib/components/DataTable.svelte';
@@ -40,18 +42,26 @@
     selectedId = route.query.sermon ? Number(route.query.sermon) || null : null;
   });
 
+  // Loads while shown, and again when shown after the data changed
+  let seriesRequest = 0;
+  let seriesVersion = -1;
   $effect(() => {
-    void app.dataVersion;
-    if (!canQuery()) return;
+    const version = app.dataVersion;
+    if (!active || !canQuery() || version === seriesVersion) return;
+    seriesVersion = version;
+    const mine = ++seriesRequest;
     db.listSeries()
       .then((list) => {
+        if (mine !== seriesRequest) return;
         series = list;
         error = null;
         loaded = true;
       })
       .catch((e: Error) => {
+        if (mine !== seriesRequest) return;
         error = e.message;
         loaded = true;
+        seriesVersion = -1;
       });
   });
 
@@ -76,6 +86,8 @@
   let sermonsError = $state<string | null>(null);
   let detailDirty = $state(false);
   let sermonsRequest = 0;
+  // The series the rows belong to: another series' rows are never shown under this one's title
+  let sermonsFor = $state<number | null>(null);
   let table = $state<HTMLTableElement | null>(null);
 
   $effect(() => {
@@ -85,10 +97,13 @@
     if (id === null || !canQuery()) return;
     const mine = ++sermonsRequest;
     sermonsLoaded = false;
+    // Another series' error isn't this one's
+    if (id !== sermonsFor) sermonsError = null;
     db.listSermons({ seriesId: id, includeArchived: archived }, 'series')
       .then((list) => {
         if (mine !== sermonsRequest) return;
         sermons = list;
+        sermonsFor = id;
         sermonsError = null;
         sermonsLoaded = true;
       })
@@ -100,6 +115,7 @@
   });
 
   const current = $derived(seriesId === null ? null : (series.find((s) => s.id === seriesId) ?? null));
+  const shownSermons = $derived(sermonsFor === seriesId ? sermons : []);
 
   const columns: Column[] = [
     { key: 'part', label: 'Part', width: '56px' },
@@ -162,7 +178,10 @@
           />
         </div>
         {#if error}
-          <EmptyState title="Couldn’t load series">{error}</EmptyState>
+          <LoadError title="Couldn’t load series" message={error} stale={series.length > 0} />
+        {/if}
+        {#if error && series.length === 0}
+          <span></span>
         {:else if !loaded}
           <div class="grid"><Skeleton lines={6} height="64px" /></div>
         {:else if series.length === 0}
@@ -170,7 +189,9 @@
             Series come from folders marked as series in Settings → Library.
           </EmptyState>
         {:else if matchCount === 0}
-          <EmptyState title="No series match “{query}”" compact />
+          <EmptyState title="No series match “{query}”" compact>
+            {#snippet actions()}<Button size="sm" onclick={() => (query = '')}>Clear</Button>{/snippet}
+          </EmptyState>
         {:else}
           {#each groups as [group, list] (group)}
             <section class="group" aria-labelledby="group-{group}">
@@ -212,18 +233,26 @@
             <div class="series-main">
               {#if current?.description}<p class="description">{current.description}</p>{/if}
               {#if sermonsError}
-                <EmptyState title="Couldn’t load this series’ sermons">{sermonsError}</EmptyState>
-              {:else if !sermonsLoaded && sermons.length === 0}
-                <div class="grid"><Skeleton lines={6} /></div>
-              {:else if loaded && !current && sermons.length === 0}
+                <LoadError title="Couldn’t load this series’ sermons" message={sermonsError} stale={shownSermons.length > 0} />
+              {/if}
+              {#if sermonsError && shownSermons.length === 0}
+                <span></span>
+              {:else if !sermonsLoaded && shownSermons.length === 0}
+                <div class="grid" aria-busy="true"><Skeleton lines={6} /></div>
+              {:else if loaded && !current && shownSermons.length === 0}
                 <EmptyState title="This series isn’t in the library">
-                  It may have no sermons left that aren’t archived.
+                  {includeArchived ? 'It may have been removed, or its folder is no longer marked as a series.' : 'It may have no sermons left that aren’t archived.'}
+                  {#snippet actions()}
+                    {#if !includeArchived}<Button onclick={() => (includeArchived = true)}>Show archived</Button>{/if}
+                    <Button href={href('/series')}>All series</Button>
+                  {/snippet}
                 </EmptyState>
               {:else}
+                <div class:is-loading={!sermonsLoaded} aria-busy={!sermonsLoaded ? 'true' : undefined}>
                 <DataTable
                   label="Sermons in {current?.name ?? 'this series'}"
                   {columns}
-                  rows={sermons}
+                  rows={shownSermons}
                   rowKey={(row) => row.id}
                   selected={selectedId}
                   bind:table
@@ -243,7 +272,17 @@
                       <span class="scripture">{row.mainTexts.join('; ')}</span>
                     {/if}
                   {/snippet}
+                  {#snippet empty()}
+                    {#if includeArchived}
+                      <EmptyState title="No sermons in this series" compact />
+                    {:else}
+                      <EmptyState title="Every sermon in this series is archived" compact>
+                        {#snippet actions()}<Button size="sm" onclick={() => (includeArchived = true)}>Show archived</Button>{/snippet}
+                      </EmptyState>
+                    {/if}
+                  {/snippet}
                 </DataTable>
+                </div>
               {/if}
             </div>
           {/snippet}

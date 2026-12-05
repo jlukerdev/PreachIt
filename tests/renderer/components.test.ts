@@ -77,6 +77,19 @@ describe('Combobox', () => {
     expect(onchange).toHaveBeenCalledWith('Youth Camp');
   });
 
+  it('Enter keeps typed custom text over a partial match, and the arrows still choose one', async () => {
+    const onchange = vi.fn();
+    render(Combobox, { label: 'Location', options, allowCustom: true, onchange });
+    const input = screen.getByRole('combobox');
+    await fireEvent.input(input, { target: { value: 'Oak Grove' } });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onchange).toHaveBeenLastCalledWith('Oak Grove');
+    await fireEvent.input(input, { target: { value: 'Oak Grove' } });
+    await fireEvent.keyDown(input, { key: 'ArrowUp' });
+    await fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onchange).toHaveBeenLastCalledWith('Oak Grove Baptist Church');
+  });
+
   it('Esc closes the list without leaving the field', async () => {
     render(Combobox, { label: 'Location', options });
     const input = screen.getByRole('combobox');

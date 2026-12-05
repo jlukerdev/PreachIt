@@ -1,9 +1,10 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
 const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries');
+const { compareWithIndex, inspectSermonFolder } = require('./library-scan');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer selection =====
@@ -218,6 +219,10 @@ async function openConfiguredDatabase() {
 
 // App ready
 app.on('ready', async () => {
+  // The API key is kept encrypted with the OS keychain from here on; a key
+  // still saved in plain text (before 2.2) is encrypted now
+  configManager.setSecretStore(safeStorage);
+  configManager.secureStoredKey();
   applyTheme();
   // With theme 'system' the OS can switch between light and dark later
   nativeTheme.on('updated', () => {
@@ -358,8 +363,14 @@ ipcMain.handle('select-file', async (event, title, filters) => {
 });
 
 // Get configuration
+// The new UI never receives the API key itself (publicConfig: whether one is
+// saved, its last characters); the legacy UI still edits it in a text field
 ipcMain.handle('get-config', async (event) => {
-  return configManager.load();
+  if (uiVersion === 'legacy') {
+    const { apiKeyEncrypted, ...config } = configManager.load();
+    return config;
+  }
+  return configManager.publicConfig();
 });
 
 // Pick up a changed database location or sermon folder after a settings
@@ -378,7 +389,15 @@ async function reloadDatabaseForConfig(config) {
 
 // Save configuration (legacy UI: the whole config object)
 ipcMain.handle('save-config', async (event, config) => {
-  const saved = configManager.save(config);
+  // The key as typed in the legacy form (encrypted on save); an empty field
+  // removes it, so a stored encrypted key isn't carried over, except one that
+  // couldn't be read here (the form showed it empty, it wasn't cleared)
+  const { apiKeyEncrypted, hasApiKey, apiKeyHint, apiKeyStorage, apiKeyUnreadable, ...fields } = config || {};
+  if (!fields.apiKey) {
+    const current = configManager.load();
+    if (current.apiKeyEncrypted && !current.apiKey) fields.apiKeyEncrypted = current.apiKeyEncrypted;
+  }
+  const saved = configManager.save(fields);
   await reloadDatabaseForConfig(config);
   return saved;
 });
@@ -396,7 +415,7 @@ ipcMain.handle('update-config', async (event, changes) => {
     if ('databaseLocation' in changes || 'sermonFolder' in changes) {
       await reloadDatabaseForConfig(config);
     }
-    return { success: true, data: config };
+    return { success: true, data: configManager.publicConfig(config) };
   } catch (error) {
     return { success: false, error: error.message };
   }
@@ -483,13 +502,24 @@ function launchIndexer(options) {
   }
 
   try {
+    // The API key comes from the saved settings, never from the renderer,
+    // and reaches the indexer in its environment rather than on its command
+    // line (where other processes could read it)
+    const { anthropicApiKey: legacyKey, ...indexerOptions } = options;
+    options = indexerOptions;
+    const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
+    const config = configManager.load();
     if (!options.migrateOnly) {
       // Get the prompt template and add it to options
       const promptTemplate = configManager.getPromptTemplate();
       if (promptTemplate) {
         options.promptTemplate = promptTemplate;
       }
-      options.claudeModel = configManager.get('claudeModel');
+      options.claudeModel = config.claudeModel;
+      const apiKey = config.apiKey || legacyKey || '';
+      if (options.enableClaudeIntegration && apiKey) {
+        env.ANTHROPIC_API_KEY = apiKey;
+      }
     }
     
     // Get the correct paths for Python and script based on whether app is packaged
@@ -513,10 +543,8 @@ function launchIndexer(options) {
       pythonScript = path.join(__dirname, '../../../..', 'Indexer/sermon_indexer.py');
     }
     
-    pythonProcesses.indexer = spawn(pythonExe, [pythonScript, JSON.stringify(options)], {
-      // Don't write .pyc files into the (code-signed) app bundle
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
-    });
+    // PYTHONDONTWRITEBYTECODE: no .pyc files in the (code-signed) app bundle
+    pythonProcesses.indexer = spawn(pythonExe, [pythonScript, JSON.stringify(options)], { env });
 
     configSavedDuringIndexing = false;
     indexerRunIsUpgrade = !!options.migrateOnly;
@@ -933,6 +961,61 @@ ipcMain.handle('topics-proposal-discard', async () => {
   } catch (error) {
     return { success: false, error: error.message };
   }
+});
+
+// ===== The sermon folder and database files =====
+
+// New, changed and missing documents since the last index run (Overview).
+// null when there is no library to compare with.
+ipcMain.handle('library-changes', async () => {
+  try {
+    // The folder the open database resolves its paths against (the config's
+    // can be newer while an indexing run holds the old one)
+    const root = databaseService.rootFolder || configManager.get('sermonFolder');
+    if (!databaseService.isConnected() || !root || !fs.existsSync(root)) {
+      return { success: true, data: null };
+    }
+    if (isIndexerRunning()) return { success: false, error: 'The indexer is running: check again when it finishes' };
+    const sermons = databaseService.queryAll('SELECT filepath, file_hash, last_modified, archived FROM sermons');
+    const result = await compareWithIndex(root, sermons, (stored) => databaseService.resolveDocumentPath(stored), {
+      claude: !!configManager.get('enableClaudeIntegration'),
+    });
+    return { success: true, data: { ...result, checkedAt: new Date().toISOString() } };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// A folder about to be chosen as the sermon folder (first-run setup)
+ipcMain.handle('inspect-sermon-folder', async (event, folder) => {
+  try {
+    if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new Error('Not a full path');
+    return { success: true, data: await inspectSermonFolder(folder) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Is this file a Preach It library database? Opened read-only, never changed.
+ipcMain.handle('inspect-database', async (event, file) => {
+  try {
+    if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('Not a full path');
+    if (!fs.existsSync(file)) return { success: true, data: { exists: false, valid: false } };
+    return { success: true, data: { exists: true, ...DatabaseService.inspect(file) } };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Save dialog for a new library database (first-run setup, Settings)
+ipcMain.handle('choose-new-database', async (event, defaultFolder) => {
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Create a library database',
+    defaultPath: path.join(typeof defaultFolder === 'string' && defaultFolder ? defaultFolder : app.getPath('documents'), 'sermon_index.db'),
+    filters: [{ name: 'Library database', extensions: ['db'] }],
+    properties: ['createDirectory'],
+  });
+  return result.canceled ? null : result.filePath || null;
 });
 
 // ===== Sermon documents =====

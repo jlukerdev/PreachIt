@@ -483,12 +483,13 @@ test('no N+1: statement executions do not grow with the number of rows', { skip 
 // ------------------------------------------------------------ IPC
 
 const CHANNELS = ['search:query', 'scripture:passage', 'scripture:books', 'scripture:chapters', 'scripture:verses', 'scripture:parse',
-  'sermons:list', 'sermons:detail', 'series:list', 'locations:list', 'stats:overview',
+  'sermons:list', 'sermons:detail', 'series:list', 'locations:list', 'locations:vocabulary', 'stats:overview',
   'topics:list', 'topics:browse', 'topics:suggestions'];
 const WRITE_CHANNELS = ['sermons:update', 'sermons:revert', 'sermons:setArchived', 'sermons:delete', 'sermons:setTopics', 'sermons:revertTopics',
   'topics:create', 'topics:update', 'topics:merge', 'topics:delete', 'topics:addAlias', 'topics:removeAlias',
   'groups:create', 'groups:update', 'groups:reorder', 'groups:delete',
-  'suggestions:approve', 'suggestions:map', 'suggestions:reject', 'suggestions:unreject'];
+  'suggestions:approve', 'suggestions:map', 'suggestions:reject', 'suggestions:unreject',
+  'locations:merge', 'locations:separate', 'locations:dismiss'];
 
 test('IPC: every channel has a handler, a preload v2 method, and main.js registers them', { skip }, () => {
   assert.deepEqual(Object.keys(Q.IPC_HANDLERS).sort(), [...CHANNELS].sort());

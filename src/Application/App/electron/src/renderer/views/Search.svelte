@@ -370,9 +370,14 @@
       <SplitView open={selectedId !== null} label="Sermon details" storageKey="preachit.searchDetailWidth">
         {#snippet main()}
           <div class="scroll" bind:this={scroller} {onscroll}>
-            <div class="results" bind:this={results} use:resultKeys={{ onopen: openDocument, onexit: () => input?.focus() }}>
+            <div class="results" class:is-loading={loading && !!result} aria-busy={loading ? 'true' : undefined} bind:this={results} use:resultKeys={{ onopen: openDocument, onexit: () => input?.focus() }}>
               {#if error}
-                <InlineAlert kind="danger" title="Search failed">{error}</InlineAlert>
+                <InlineAlert kind="danger" title="Search failed" live>
+                  {error}
+                  {#snippet actions()}
+                    <Button size="sm" onclick={() => run(searchState.q, filters, searchState.sort, limit, key)}>Try again</Button>
+                  {/snippet}
+                </InlineAlert>
               {/if}
 
               {#if !hasQuery}

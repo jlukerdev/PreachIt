@@ -15,6 +15,9 @@
   import SplitView from '../lib/shell/SplitView.svelte';
   import Breadcrumbs from '../lib/components/Breadcrumbs.svelte';
   import Select from '../lib/components/Select.svelte';
+  import LoadError from '../lib/components/LoadError.svelte';
+  import InlineAlert from '../lib/components/InlineAlert.svelte';
+  import Button from '../lib/components/Button.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import BookGrid from '../lib/domain/BookGrid.svelte';
@@ -193,7 +196,7 @@
   );
   const subtitle = $derived.by(() => {
     if (page.kind === 'books') {
-      if (!booksLoaded) return undefined;
+      if (!booksLoaded || booksError) return undefined;
       return `${books.filter((b) => b.sermonCount).length} of 66 books cited`;
     }
     return passage && !pageError && !passage.error && !pageLoading ? plural(passage.total, 'sermon') : undefined;
@@ -276,12 +279,21 @@
             </p>
           </div>
           {#if booksError}
-            <EmptyState title="Couldn’t load the books">{booksError}</EmptyState>
+            <LoadError title="Couldn’t load the books" message={booksError} stale={books.length > 0} />
+          {/if}
+          {#if booksError && books.length === 0}
+            <span></span>
           {:else if !booksLoaded}
             <Skeleton lines={8} height="48px" />
           {:else if books.length === 0}
             <EmptyState icon={BookOpen} title="No Bible book data">Upgrade the database from Settings or the banner above.</EmptyState>
           {:else}
+            {#if !books.some((b) => b.sermonCount)}
+              <InlineAlert kind="info" title="No scripture references yet">
+                Books fill in as sermons are indexed: each one’s main texts and the passages it cites.
+                {#snippet actions()}<Button size="sm" href="#/indexing">Go to Indexing</Button>{/snippet}
+              </InlineAlert>
+            {/if}
             <BookGrid {books} />
           {/if}
         </div>
@@ -298,7 +310,14 @@
                 {#if page.kind === 'passage' && !page.q.trim()}
                   <EmptyState icon={BookOpen} title="Which passage?">Type a reference above, such as John 3:16 or Psalm 23.</EmptyState>
                 {:else if pageError}
-                  <EmptyState title="Couldn’t open this passage">{pageError}</EmptyState>
+                  {#if /^Unknown book id: |^Invalid passage position|^.+ has no chapter \d+$/.test(pageError)}
+                    <EmptyState icon={BookOpen} title="There’s no such passage">
+                      This link points to a book or chapter that isn’t in the Bible ({pageError}).
+                      {#snippet actions()}<Button href="#/scriptures">Browse all books</Button>{/snippet}
+                    </EmptyState>
+                  {:else}
+                    <LoadError title="Couldn’t open this passage" message={pageError} />
+                  {/if}
                 {:else if !passage}
                   <Skeleton lines={6} height="44px" />
                 {:else if passage.error}

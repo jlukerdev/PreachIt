@@ -95,7 +95,8 @@
     white-space: nowrap;
   }
   .count {
-    opacity: 0.8;
+    /* full strength: the chip tones pass AA only at full opacity */
+    font-weight: var(--weight-regular);
   }
   .interactive .main:hover {
     text-decoration: underline;

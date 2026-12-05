@@ -63,7 +63,7 @@
   {#if group.hits.length || group.empty}
     <section class="group" aria-label={group.title || undefined}>
       {#if group.title}
-        <h3>{group.title} <span class="count tabular">{group.hits.length}</span></h3>
+        <h2>{group.title} <span class="count tabular">{group.hits.length}</span></h2>
       {/if}
       {#if group.hits.length === 0}
         <p class="empty">{group.empty}</p>
@@ -108,7 +108,7 @@
   .group + .group {
     margin-top: var(--space-4);
   }
-  h3 {
+  h2 {
     font-size: var(--text-13);
     font-weight: var(--weight-semibold);
     color: var(--text-secondary);

@@ -20,6 +20,7 @@
   import Chip from '../components/Chip.svelte';
   import Disclosure from '../components/Disclosure.svelte';
   import EmptyState from '../components/EmptyState.svelte';
+  import LoadError from '../components/LoadError.svelte';
   import InlineAlert from '../components/InlineAlert.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import TextField from '../components/TextField.svelte';
@@ -52,8 +53,11 @@
   let { sermonId, active, onclose, onopen, dirty = $bindable(false) }: Props = $props();
 
   let detail = $state<SermonDetail | null>(null);
-  let loadedId = $state<number | null>(null);
+  // plain, not $state: the load effect reads it and must not re-run (fetch again) when it is set
+  let loadedId: number | null = null;
   let error = $state<string | null>(null);
+  // The sermon isn't there (deleted, or gone after re-indexing), not a failed load
+  let notFound = $state(false);
   let request = 0;
 
   let editing = $state(false);
@@ -88,6 +92,7 @@
     if (id !== loadedId) {
       detail = null;
       error = null;
+      notFound = false;
     }
     db.sermonDetail(id)
       .then((result) => {
@@ -99,7 +104,8 @@
         }
         detail = result;
         loadedId = id;
-        error = result ? null : 'This sermon is no longer in the library.';
+        notFound = !result;
+        error = result ? null : 'It may have been deleted, or re-indexing gave it a new place in the library.';
         // Applying a new vocabulary hands topic ids out again: check the choice
         if (topicEditing) void checkTopicDraft();
       })
@@ -455,7 +461,11 @@
     <div class="toolbar">
       <Button variant="ghost" icon={X} iconOnly label="Close details" onclick={onclose} />
     </div>
-    <EmptyState title="Couldn’t load this sermon" compact>{error}</EmptyState>
+    {#if notFound}
+      <EmptyState title="This sermon isn’t in the library" compact>{error}</EmptyState>
+    {:else}
+      <LoadError title="Couldn’t load this sermon" message={error} compact />
+    {/if}
   {:else if !detail}
     <div class="toolbar">
       <Button variant="ghost" icon={X} iconOnly label="Close details" onclick={onclose} />
@@ -505,6 +515,9 @@
         </InlineAlert>
       {/if}
     </header>
+    {#if error}
+      <div class="stale-error"><LoadError title="Couldn’t refresh this sermon" message={error} stale /></div>
+    {/if}
 
     <div class="body">
       {#if editing}
@@ -530,6 +543,9 @@
             />
           </div>
           {#if isEdited('preachedLocation')}<p class="field-note">Location edited · {@render revertLink('preachedLocation')}</p>{/if}
+          {#if detail.preachedLocationWritten && detail.preachedLocation && detail.preachedLocationWritten.trim() !== detail.preachedLocation && draft.preachedLocation === detail.preachedLocation}
+            <p class="field-note">Written “{detail.preachedLocationWritten}”, shown under {detail.preachedLocation} (<a href={href('/settings/locations')}>merged locations</a>).</p>
+          {/if}
           <Textarea label="Summary" bind:value={draft.summary} rows={8}>
             {#snippet aside()}{#if isEdited('summary')}{@render revertLink('summary')}{/if}{/snippet}
           </Textarea>
@@ -682,6 +698,9 @@
 {/snippet}
 
 <style>
+  .stale-error {
+    padding: 0 var(--space-4) var(--space-2);
+  }
   .topic-tools {
     display: flex;
     align-items: center;

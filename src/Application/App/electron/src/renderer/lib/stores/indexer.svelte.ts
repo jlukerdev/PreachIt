@@ -231,7 +231,7 @@ export async function startIndexing(mode: IndexMode): Promise<boolean> {
     toast.error('Re-analyzing scripture roles calls Claude. Turn on Claude in Settings → AI first.');
     return false;
   }
-  if (claudeOn && !config.apiKey && mode !== 'rebuild-search' && mode !== 'reparse-scripture') {
+  if (claudeOn && !config.hasApiKey && mode !== 'rebuild-search' && mode !== 'reparse-scripture') {
     toast.error('Claude is on but there is no API key. Add one in Settings → AI, or turn Claude off.');
     return false;
   }
@@ -262,7 +262,6 @@ export async function startIndexing(mode: IndexMode): Promise<boolean> {
       bridge().startIndexer({
         sermonFolder: config.sermonFolder,
         databaseLocation: config.databaseLocation,
-        anthropicApiKey: config.apiKey,
         enableClaudeIntegration: claudeOn,
         reindex: false,
         ...MODE_OPTIONS[mode],
@@ -292,7 +291,7 @@ export async function runTopicStep(step: TopicStep): Promise<boolean> {
     return false;
   }
   if (step === 'propose') {
-    if (!config.enableClaudeIntegration || !config.apiKey) {
+    if (!config.enableClaudeIntegration || !config.hasApiKey) {
       toast.error('Proposing topics calls Claude. Turn Claude on and add an API key in Settings → AI first.');
       return false;
     }
@@ -311,7 +310,6 @@ export async function runTopicStep(step: TopicStep): Promise<boolean> {
       bridge().startIndexer({
         sermonFolder: config.sermonFolder,
         databaseLocation: config.databaseLocation,
-        anthropicApiKey: step === 'propose' ? config.apiKey : '',
         enableClaudeIntegration: step === 'propose',
         ...(step === 'propose' ? { proposeTopics: true } : { applyTopics: true }),
       }),

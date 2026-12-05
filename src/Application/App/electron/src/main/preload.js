@@ -31,6 +31,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   savePromptTemplate: (promptText) => ipcRenderer.invoke('save-prompt-template', promptText),
   resetPromptTemplate: () => ipcRenderer.invoke('reset-prompt-template'),
   
+  // The sermon folder and database files ({success, data|error})
+  libraryChanges: () => ipcRenderer.invoke('library-changes'),
+  inspectSermonFolder: (folder) => ipcRenderer.invoke('inspect-sermon-folder', folder),
+  inspectDatabase: (file) => ipcRenderer.invoke('inspect-database', file),
+  // Save dialog for a new database file: the chosen path, or null
+  chooseNewDatabase: (defaultFolder) => ipcRenderer.invoke('choose-new-database', defaultFolder),
+
   // Folder management
   getSubfolders: (basePath) => ipcRenderer.invoke('get-subfolders', basePath),
   updateLibraryMarkers: (options) => ipcRenderer.invoke('update-library-markers', options),
@@ -107,6 +114,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sermonDetail: (sermonId) => ipcRenderer.invoke('sermons:detail', sermonId),
     listSeries: (options) => ipcRenderer.invoke('series:list', options),
     listLocations: (options) => ipcRenderer.invoke('locations:list', options),
+    locationVocabulary: () => ipcRenderer.invoke('locations:vocabulary'),
     overviewStats: (options) => ipcRenderer.invoke('stats:overview', options),
     // Writes (refused while the indexer runs); each returns the SermonDetail
     updateSermon: (sermonId, changes) => ipcRenderer.invoke('sermons:update', sermonId, changes),
@@ -132,7 +140,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     approveSuggestion: (name, options) => ipcRenderer.invoke('suggestions:approve', name, options),
     mapSuggestion: (name, topicId) => ipcRenderer.invoke('suggestions:map', name, topicId),
     rejectSuggestion: (name) => ipcRenderer.invoke('suggestions:reject', name),
-    unrejectSuggestion: (name) => ipcRenderer.invoke('suggestions:unreject', name)
+    unrejectSuggestion: (name) => ipcRenderer.invoke('suggestions:unreject', name),
+    // Locations (writes refused while the indexer runs); each returns null
+    mergeLocations: (names, into) => ipcRenderer.invoke('locations:merge', names, into),
+    separateLocation: (alias) => ipcRenderer.invoke('locations:separate', alias),
+    dismissLocationSuggestion: (names) => ipcRenderer.invoke('locations:dismiss', names)
   },
 
   // Topic consolidation proposal beside the open database ({success, data|error})

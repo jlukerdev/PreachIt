@@ -17,8 +17,13 @@ const UPDATABLE_KEYS = {
   enableClaudeIntegration: isBoolean,
   claudeModel: isString,
   libraryFolders: (v) => Array.isArray(v) && v.every(isString),
-  theme: (v) => ['dark', 'light', 'system'].includes(v)
+  theme: (v) => ['dark', 'light', 'system'].includes(v),
+  setupComplete: isBoolean
 };
+
+// Keys the renderer never sees (publicConfig): the API key, and its
+// encrypted form on disk
+const SECRET_KEYS = ['apiKey', 'apiKeyEncrypted'];
 
 class ConfigManager {
   constructor() {
@@ -54,8 +59,16 @@ class ConfigManager {
       // 'v2' (the Svelte renderer, the default from 2.0) | 'legacy' (the
       // original renderer, kept for one release). --legacy-ui / --new-ui
       // override this per launch.
-      uiVersion: 'v2'
+      uiVersion: 'v2',
+      // Set once the first-run setup is done (or a library was already open)
+      setupComplete: false
     };
+    // Encrypts the API key at rest (Electron safeStorage, set by main once the
+    // app is ready); until then, or where the OS offers no keychain, the key
+    // stays in config.json as before
+    this.secretStore = null;
+    // The last key decrypted, so saving unchanged settings doesn't re-encrypt
+    this.secretCache = null;
 
     this.ensureConfigDir();
   }
@@ -76,6 +89,9 @@ class ConfigManager {
         // a saved value only counts when the user picked it (switch-ui sets
         // uiVersionChosen); otherwise 2.0 moves everyone to the new UI once
         if (!saved.uiVersionChosen) config.uiVersion = this.defaultConfig.uiVersion;
+        if (config.apiKeyEncrypted) {
+          config.apiKey = this.decryptKey(config.apiKeyEncrypted);
+        }
         return config;
       }
     } catch (error) {
@@ -87,12 +103,110 @@ class ConfigManager {
   save(config) {
     try {
       this.ensureConfigDir();
-      fs.writeFileSync(this.configFile, JSON.stringify(config, null, 2));
+      fs.writeFileSync(this.configFile, JSON.stringify(this.toDisk(config), null, 2));
       return true;
     } catch (error) {
       console.error('Error saving config:', error);
       return false;
     }
+  }
+
+  // ----- the API key at rest
+
+  /** safeStorage (or a stand-in in tests): {isEncryptionAvailable, encryptString, decryptString} */
+  setSecretStore(store) {
+    this.secretStore = store || null;
+    this.secretCache = null;
+  }
+
+  canEncrypt() {
+    try {
+      return !!this.secretStore && this.secretStore.isEncryptionAvailable();
+    } catch {
+      return false;
+    }
+  }
+
+  /** The key from its stored form, or '' if it can't be read (no keychain access) */
+  decryptKey(encrypted) {
+    if (this.secretCache && this.secretCache.encrypted === encrypted) return this.secretCache.plain;
+    if (!this.canEncrypt()) return '';
+    try {
+      const plain = this.secretStore.decryptString(Buffer.from(encrypted, 'base64'));
+      this.secretCache = { encrypted, plain };
+      return plain;
+    } catch (error) {
+      console.error('Could not decrypt the API key:', error.message);
+      return '';
+    }
+  }
+
+  encryptKey(plain) {
+    if (this.secretCache && this.secretCache.plain === plain) return this.secretCache.encrypted;
+    const encrypted = this.secretStore.encryptString(plain).toString('base64');
+    this.secretCache = { encrypted, plain };
+    return encrypted;
+  }
+
+  /**
+   * What goes into config.json: with a keychain, the key only encrypted
+   * (apiKeyEncrypted); without one, as plain apiKey. An empty apiKey keeps an
+   * encrypted key that couldn't be read (update({apiKey: ''}) removes it).
+   */
+  toDisk(config) {
+    const out = { ...config };
+    if (out.apiKey) {
+      let encrypted = null;
+      if (this.canEncrypt()) {
+        try {
+          encrypted = this.encryptKey(out.apiKey);
+          this.encryptFailed = false;
+        } catch (error) {
+          // The keychain refused: keep the key as before 2.2 (plain) rather
+          // than fail every save; Settings says where it is kept
+          console.error('Could not encrypt the API key:', error.message);
+          this.encryptFailed = true;
+        }
+      }
+      if (encrypted) {
+        out.apiKeyEncrypted = encrypted;
+        delete out.apiKey;
+      } else {
+        delete out.apiKeyEncrypted;
+      }
+    } else {
+      delete out.apiKey;
+      if (!out.apiKeyEncrypted) delete out.apiKeyEncrypted;
+    }
+    return out;
+  }
+
+  /** Encrypt a key still saved in plain text, once a keychain is available */
+  secureStoredKey() {
+    try {
+      if (!this.canEncrypt() || !fs.existsSync(this.configFile)) return false;
+      const saved = JSON.parse(fs.readFileSync(this.configFile, 'utf-8'));
+      if (!saved.apiKey) return false;
+      return this.save(this.load()) && !this.encryptFailed;
+    } catch (error) {
+      console.error('Could not encrypt the stored API key:', error.message);
+      return false;
+    }
+  }
+
+  /**
+   * The config as the new UI sees it: never the key itself, only whether
+   * one is saved, its last four characters, and where it is kept.
+   */
+  publicConfig(config = this.load()) {
+    const out = { ...config };
+    for (const key of SECRET_KEYS) delete out[key];
+    out.hasApiKey = !!config.apiKey;
+    out.apiKeyHint = config.apiKey ? config.apiKey.slice(-4) : null;
+    out.apiKeyStorage = this.canEncrypt() && !this.encryptFailed ? 'keychain' : 'file';
+    // Saved encrypted but not readable here (keychain access refused)
+    out.apiKeyUnreadable = !config.apiKey && !!config.apiKeyEncrypted;
+    return out;
   }
 
   get(key) {
@@ -128,6 +242,11 @@ class ConfigManager {
           : `Invalid value for ${key}`);
       }
       config[key] = value;
+      if (key === 'apiKey') {
+        config.apiKey = value.trim();
+        // A new key replaces the encrypted one; '' removes the key
+        delete config.apiKeyEncrypted;
+      }
     }
     if (!this.save(config)) {
       throw new Error('Could not save settings');

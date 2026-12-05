@@ -1,5 +1,6 @@
 // The detail pane against a fake main process: edit → save as overrides,
 // revert, archive with Undo, dirty tracking, edits blocked while indexing.
+import { ipcLike } from './helpers';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/svelte';
 import SermonDetail from '../../src/Application/App/electron/src/renderer/lib/domain/SermonDetail.svelte';
@@ -105,7 +106,7 @@ beforeEach(() => {
   for (const t of [...toasts]) dismissToast(t.id);
   current = detail();
   indexer.running = false;
-  (window as unknown as { electronAPI: unknown }).electronAPI = api;
+  (window as unknown as { electronAPI: unknown }).electronAPI = ipcLike(api);
   vi.clearAllMocks();
 });
 
@@ -259,6 +260,15 @@ describe('SermonDetail', () => {
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(api.v2.deleteSermon).toHaveBeenCalledWith(1));
     await waitFor(() => expect(onclose).toHaveBeenCalled());
+  });
+
+  it('says how the document writes a merged location', async () => {
+    current = detail({ preachedLocationWritten: 'Oak Grove Baptist Church' });
+    mount();
+    await screen.findByRole('heading', { name: 'Hope in Suffering' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText(/Written “Oak Grove Baptist Church”, shown under OGBC/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'merged locations' }).getAttribute('href')).toBe('#/settings/locations');
   });
 
   it('flags a missing document', async () => {

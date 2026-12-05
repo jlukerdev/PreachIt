@@ -9,14 +9,17 @@ import type {
   ChapterStats,
   ClaudeModel,
   ConfigChanges,
+  DatabaseInfo,
   EditableField,
   Filters,
   FolderEntry,
   IndexerComplete,
   IndexerOptions,
   IpcResult,
+  LibraryChanges,
   ListSort,
   LocationCount,
+  LocationVocabulary,
   OverviewStats,
   ParsedScripture,
   PassageParams,
@@ -27,6 +30,7 @@ import type {
   SearchResult,
   SermonChanges,
   SermonDetail,
+  SermonFolderInfo,
   SermonRow,
   SeriesSummary,
   TopicBrowseParams,
@@ -53,6 +57,10 @@ interface ElectronAPI {
   savePromptTemplate(text: string): Promise<boolean>;
   resetPromptTemplate(): Promise<boolean>;
   getSubfolders(basePath: string): Promise<FolderEntry[]>;
+  libraryChanges(): Promise<IpcResult<LibraryChanges | null>>;
+  inspectSermonFolder(folder: string): Promise<IpcResult<SermonFolderInfo>>;
+  inspectDatabase(file: string): Promise<IpcResult<DatabaseInfo>>;
+  chooseNewDatabase(defaultFolder?: string): Promise<string | null>;
   updateLibraryMarkers(options: { toAdd: string[]; toRemove: string[] }): Promise<Ok>;
   openDocument(sermonId: number): Promise<Ok>;
   revealDocument(sermonId: number): Promise<Ok>;
@@ -81,6 +89,10 @@ interface ElectronAPI {
     sermonDetail(sermonId: number): Promise<IpcResult<SermonDetail | null>>;
     listSeries(options?: { filters?: Filters }): Promise<IpcResult<SeriesSummary[]>>;
     listLocations(options?: { filters?: Filters }): Promise<IpcResult<LocationCount[]>>;
+    locationVocabulary(): Promise<IpcResult<LocationVocabulary>>;
+    mergeLocations(names: string[], into: string): Promise<IpcResult<{ into: string }>>;
+    separateLocation(alias: string): Promise<IpcResult<null>>;
+    dismissLocationSuggestion(names: string[]): Promise<IpcResult<null>>;
     overviewStats(options?: { today?: string; includeArchived?: boolean }): Promise<IpcResult<OverviewStats>>;
     updateSermon(sermonId: number, changes: SermonChanges): Promise<IpcResult<SermonDetail | null>>;
     revertSermonField(sermonId: number, field: EditableField): Promise<IpcResult<SermonDetail | null>>;
@@ -173,6 +185,14 @@ export const db = {
   sermonDetail: (id: number) => unwrap(bridge().v2.sermonDetail(id)),
   listSeries: (filters?: Filters) => unwrap(bridge().v2.listSeries({ filters })),
   listLocations: (filters?: Filters) => unwrap(bridge().v2.listLocations({ filters })),
+  locationVocabulary: () => unwrap(bridge().v2.locationVocabulary()),
+  // copies: IPC can't clone a $state proxy (a suggestion's names)
+  mergeLocations: (names: string[], into: string) => unwrap(bridge().v2.mergeLocations([...names], into)),
+  separateLocation: (alias: string) => unwrap(bridge().v2.separateLocation(alias)),
+  dismissLocationSuggestion: (names: string[]) => unwrap(bridge().v2.dismissLocationSuggestion([...names])),
+  libraryChanges: () => unwrap(bridge().libraryChanges()),
+  inspectSermonFolder: (folder: string) => unwrap(bridge().inspectSermonFolder(folder)),
+  inspectDatabase: (file: string) => unwrap(bridge().inspectDatabase(file)),
   overviewStats: (options?: { today?: string; includeArchived?: boolean }) =>
     unwrap(bridge().v2.overviewStats(options)),
   updateSermon: (id: number, changes: SermonChanges) => unwrap(bridge().v2.updateSermon(id, changes)),

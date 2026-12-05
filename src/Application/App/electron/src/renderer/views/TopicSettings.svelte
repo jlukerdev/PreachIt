@@ -32,6 +32,7 @@
   import Combobox from '../lib/components/Combobox.svelte';
   import SearchField from '../lib/components/SearchField.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
+  import LoadError from '../lib/components/LoadError.svelte';
   import InlineAlert from '../lib/components/InlineAlert.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import LibraryState from './LibraryState.svelte';
@@ -57,18 +58,32 @@
   let suggestions = $state<{ pending: TopicSuggestion[]; rejected: string[] } | null>(null);
   let proposal = $state<ProposalFile | null>(null);
   let error = $state<string | null>(null);
+  // The proposal file is read apart: a broken one only affects Consolidation
+  let proposalError = $state<string | null>(null);
 
+  let request = 0;
   $effect(() => {
     void app.dataVersion;
     if (!active || !canQuery()) return;
-    Promise.all([db.listTopics({ includeArchived: true }), db.topicSuggestions(), db.proposal()])
-      .then(([v, s, p]) => {
-        vocabulary = v;
-        suggestions = s;
-        proposal = p;
+    const mine = ++request;
+    Promise.allSettled([
+      Promise.all([db.listTopics({ includeArchived: true }), db.topicSuggestions()]),
+      db.proposal(),
+    ]).then(([lists, file]) => {
+      if (mine !== request) return;
+      if (lists.status === 'fulfilled') {
+        [vocabulary, suggestions] = lists.value;
         error = null;
-      })
-      .catch((e: Error) => (error = e.message));
+      } else {
+        error = (lists.reason as Error).message;
+      }
+      if (file.status === 'fulfilled') {
+        proposal = file.value;
+        proposalError = null;
+      } else {
+        proposalError = (file.reason as Error).message;
+      }
+    });
   });
 
   // A first visit before any consolidation opens on Consolidation
@@ -298,7 +313,7 @@
   // ---- Consolidation
   const preview = $derived(proposal?.preview ?? null);
   const running = $derived(indexer.running && indexer.topicStep !== null);
-  const claudeReady = $derived(!!app.config?.enableClaudeIntegration && !!app.config?.apiKey);
+  const claudeReady = $derived(!!app.config?.enableClaudeIntegration && !!app.config?.hasApiKey);
 
   async function applyProposal() {
     if (!preview) return;
@@ -360,7 +375,10 @@
         <InlineAlert kind="warning">{EDIT_BLOCKED_REASON}: topics can be changed when it finishes.</InlineAlert>
       {/if}
       {#if error}
-        <InlineAlert kind="danger" title="Couldn’t load the topics">{error}</InlineAlert>
+        <LoadError title="Couldn’t load the topics" message={error} stale={!!vocabulary && !!suggestions} />
+      {/if}
+      {#if error && (!vocabulary || !suggestions)}
+        <span></span>
       {:else if !vocabulary || !suggestions}
         <Skeleton lines={8} height="28px" />
       {:else}
@@ -392,7 +410,7 @@
                 {#each sections as section, index (section.id ?? 'none')}
                   <section class="group" aria-label={section.name}>
                     <header class="group-head">
-                      <h3>{section.name} <span class="subtle tabular">{section.topics.length}</span></h3>
+                      <h2>{section.name} <span class="subtle tabular">{section.topics.length}</span></h2>
                       {#if section.id !== null}
                         {@const id = section.id}
                         <div class="group-actions">
@@ -473,7 +491,13 @@
               </div>
             {:else}
               <div class="panel">
-                <Card title="Consolidate with Claude" level={3}>
+                {#if proposalError}
+                  <InlineAlert kind="danger" title="Couldn’t read the proposal file">
+                    {proposalError}
+                    {#snippet actions()}<Button size="sm" onclick={invalidate}>Try again</Button>{/snippet}
+                  </InlineAlert>
+                {/if}
+                <Card title="Consolidate with Claude">
                   <p class="small">
                     Claude reads every theme and category in the library (one API call) and proposes a short list of topics in
                     groups, mapping each old name to one or two of them. Nothing changes until you apply the proposal. Applying
@@ -494,7 +518,7 @@
                 </Card>
 
                 {#if proposal?.exists}
-                  <Card title="Proposal" level={3} description={preview ? `Made ${formatDateTime(preview.createdAt ?? proposal.modifiedAt ?? null)}${preview.model ? ` by ${preview.model}` : ''}` : undefined}>
+                  <Card title="Proposal" description={preview ? `Made ${formatDateTime(preview.createdAt ?? proposal.modifiedAt ?? null)}${preview.model ? ` by ${preview.model}` : ''}` : undefined}>
                     {#snippet actions()}
                       <Button variant="ghost" icon={FolderOpen} onclick={revealProposal}>Show file</Button>
                       <Button variant="ghost" icon={Trash} disabled={busy} onclick={discardProposal}>Discard</Button>
@@ -528,7 +552,7 @@
                       <div class="proposal-groups">
                         {#each [...preview.groups, ...(preview.ungrouped.length ? [{ name: 'No group', description: null, topics: preview.ungrouped }] : [])] as group (group.name)}
                           <section class="proposal-group">
-                            <h4>{group.name}</h4>
+                            <h3>{group.name}</h3>
                             {#if group.description}<p class="subtle small">{group.description}</p>{/if}
                             <ul>
                               {#each group.topics as topic (topic.name)}
@@ -690,7 +714,7 @@
     border-bottom: 1px solid var(--border-default);
     padding-bottom: var(--space-1);
   }
-  .group-head h3 {
+  .group-head h2 {
     margin: 0;
     font-size: var(--text-14);
   }
@@ -795,7 +819,7 @@
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
     gap: var(--space-4);
   }
-  .proposal-group h4 {
+  .proposal-group h3 {
     margin: 0 0 var(--space-1);
     font-size: var(--text-13);
   }

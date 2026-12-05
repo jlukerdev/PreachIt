@@ -165,7 +165,9 @@
   function oninput(event: Event) {
     editing = true;
     query = (event.currentTarget as HTMLInputElement).value;
-    active = 0;
+    // With custom values, Enter keeps what was typed (as leaving the field
+    // does) unless an option is chosen with the arrows
+    active = customOffer ? filtered.length : 0;
     openList();
   }
 

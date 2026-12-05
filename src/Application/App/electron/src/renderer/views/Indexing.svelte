@@ -86,7 +86,7 @@
         <dt>Claude</dt>
         <dd>
           {#if claudeOn}
-            On · <code>{config?.claudeModel}</code>{#if !config?.apiKey}{' · '}<span class="warn">no API key</span>{/if}
+            On · <code>{config?.claudeModel}</code>{#if !config?.hasApiKey}{' · '}<span class="warn">no API key</span>{/if}
           {:else}
             Off
           {/if}
