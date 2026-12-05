@@ -10,6 +10,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
+    "postinstall": "electron-builder install-app-deps",
     "setup-python": "powershell -ExecutionPolicy Bypass -File setup-python.ps1",
     "setup-python:mac": "bash setup-python-mac.sh",
     "prebuild": "npm run setup-python",
@@ -22,13 +23,11 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
-    "axios": "^1.6.0",
-    "chart.js": "^4.4.0",
-    "sql.js": "^1.8.0"
+    "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
-    "electron": "^27.0.0",
-    "electron-builder": "^24.6.4"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.preachit.app",
@@ -41,7 +40,13 @@
     "files": [
       "src/**/*",
       "package.json",
-      "resources/**/*"
+      "resources/**/*",
+      "!node_modules/better-sqlite3/{deps,src}/**",
+      "!node_modules/better-sqlite3/prebuilds/linux*.node"
+    ],
+    "npmRebuild": true,
+    "asarUnpack": [
+      "**/*.node"
     ],
     "extraResources": [
       {
@@ -64,6 +69,9 @@
             "x64"
           ]
         }
+      ],
+      "files": [
+        "!node_modules/better-sqlite3/prebuilds/darwin-*.node"
       ]
     },
     "mac": {
@@ -81,7 +89,10 @@
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
-      "entitlementsInherit": "build/entitlements.mac.plist"
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "files": [
+        "!node_modules/better-sqlite3/prebuilds/win32-*.node"
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -95,6 +106,6 @@
     }
   },
   "allowScripts": {
-    "electron@27.3.11": true
+    "better-sqlite3@13.2.0": true
   }
 }

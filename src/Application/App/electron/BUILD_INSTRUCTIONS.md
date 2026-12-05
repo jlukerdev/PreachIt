@@ -116,6 +116,33 @@ To update the bundled Python version, change `PYTHON_VERSION` and `PBS_RELEASE` 
   also needs notarization. Add `"notarize": true` under `build.mac` in `package.json` and set the
   `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` environment variables before building.
 
+## Native module: better-sqlite3
+
+The app reads the database with [`better-sqlite3`](https://github.com/WiseLibs/better-sqlite3), a
+native Node module (`better_sqlite3.node`). Version 13 is a Node-API module that ships prebuilt
+binaries for Windows, macOS and Linux (x64 and arm64) inside the npm package, so normally nothing is
+compiled and the same binary works with any Electron version.
+
+- `npm install` runs `electron-builder install-app-deps` (the `postinstall` script), which rebuilds
+  native modules for the installed Electron when needed. With a prebuilt binary available this is
+  a no-op that takes a couple of seconds.
+- `electron-builder` repeats that step when packaging (`npmRebuild`) and unpacks the `.node` file
+  out of the asar archive (`asarUnpack`) into `resources/app.asar.unpacked/`, because native modules
+  can't be loaded from inside an asar.
+- Each installer only carries its own platform's binary (`files` filters in `package.json`).
+
+### Windows build
+
+- Build the Windows x64 installer **on Windows** (x64). The bundled-Python setup is Windows-only, and
+  native modules should be prepared on the platform they ship for.
+- Run `npm install` in `src\Application\App\electron` first; it triggers the native-module step above.
+- A compiler is needed only if no prebuilt binary matches (an unusual architecture, or after
+  upgrading `better-sqlite3` to a version without one). Then install
+  [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the
+  "Desktop development with C++" workload, plus Python 3, and run `npm install` again.
+- To check the result, confirm `resources\app.asar.unpacked\node_modules\better-sqlite3\prebuilds\win32-x64.node`
+  (or `...\build\Release\better_sqlite3.node` if it was compiled) exists in the installed app.
+
 ## Development Mode
 
 For development without bundled Python:
