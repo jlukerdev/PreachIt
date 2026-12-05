@@ -22,9 +22,9 @@ Each task: implement → code review → fixes → commit.
 |---|---|---|---|
 | 1.1 Electron upgrade + better-sqlite3 | Done | ffe9b1b | Electron 45.6.1, electron-builder 26, better-sqlite3 13.2 (prebuilt N-API). Reads identical to sql.js on real-DB copy; DMG builds (ad-hoc signed: no identity here), packaged app opens DB |
 | 1.2 Migration framework | Done | 2ecb770 | Runner + m0001 baseline (legacy DBs stamped v1), --migrate-only, backups, packaging copies migrations/ + data/. App: schema status + Upgrade banner via dedicated upgrade-database IPC |
-| 1.3 `sermon_overrides` + `v_sermons` | Done |  | m0002; override row wins even when NULL (clear). --reindex saves/restores overrides + archived by filepath. Legacy UI: Edited tag, revert, escaping |
-| 1.4 Fix `bible_books` + aliases | | | |
-| 1.5 Scripture parser (Py + TS) |  |  | Parser in JS (not TS), see conventions |
+| 1.3 `sermon_overrides` + `v_sermons` | Done | 9c8cd51 | m0002; override row wins even when NULL (clear). --reindex saves/restores overrides + archived by filepath. Legacy UI: Edited tag, revert, escaping |
+| 1.4 Fix `bible_books` + aliases | In progress |  | Data file done in 342fd93; migration m0003 in progress |
+| 1.5 Scripture parser (Py + TS) | Done | 342fd93 | JS (not TS) per conventions. 0/1,911 real refs fail; Py and JS agree on all. Fixture: 234 parse + 24 prefix cases |
 | 1.6 `scripture_refs` + backfill | | | |
 | 1.7 Body text + FTS5 | | | |
 | 1.8 Query layer + typed IPC | | | |
