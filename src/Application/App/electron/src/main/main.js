@@ -1,9 +1,51 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
-const { IPC_HANDLERS } = require('./db/queries');
+const { IPC_HANDLERS, WRITE_HANDLERS } = require('./db/queries');
 const isDev = process.argv.includes('--dev');
+
+// ===== Renderer selection =====
+// Two renderers ship until the new one replaces the old (Phase 3.5): the
+// Svelte app (src/renderer, built to renderer-dist/) and the original one
+// (src/renderer-legacy). Config `uiVersion` picks one; --legacy-ui and
+// --new-ui override it for a single launch.
+const APP_ROOT = path.join(__dirname, '../..');
+const LEGACY_INDEX = path.join(APP_ROOT, 'src/renderer-legacy/index.html');
+const RENDERER_INDEX = path.join(APP_ROOT, 'renderer-dist/index.html');
+// Only a development run may load the renderer from a dev server
+const devServerUrl = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined;
+
+function uiVersionFor(config) {
+  if (process.argv.includes('--legacy-ui')) return 'legacy';
+  if (process.argv.includes('--new-ui')) return 'v2';
+  return config.uiVersion === 'v2' ? 'v2' : 'legacy';
+}
+let uiVersion = uiVersionFor(configManager.load());
+
+// ===== Theme =====
+// The theme is applied in main before the first paint: nativeTheme decides
+// what prefers-color-scheme reports to the renderer (which follows it), and
+// the window background matches the theme so nothing flashes.
+const THEMES = ['dark', 'light', 'system'];
+const BACKGROUND = { dark: '#0F1115', light: '#F6F5F2', legacy: '#F8F6F2' };
+
+// The legacy UI has a single light look and no prefers-color-scheme rules,
+// so it keeps the system setting (as before the theme setting existed);
+// only the new UI follows the saved theme
+function applyTheme(theme = configManager.get('theme')) {
+  if (uiVersion !== 'v2') {
+    nativeTheme.themeSource = 'system';
+    return;
+  }
+  nativeTheme.themeSource = THEMES.includes(theme) ? theme : 'dark';
+}
+
+function windowBackground() {
+  if (uiVersion === 'legacy') return BACKGROUND.legacy;
+  return nativeTheme.shouldUseDarkColors ? BACKGROUND.dark : BACKGROUND.light;
+}
 
 // Disable hardware acceleration to prevent GPU crashes
 app.disableHardwareAcceleration();
@@ -46,11 +88,12 @@ function createWindow() {
     minWidth: 800,
     minHeight: 600,
     show: false, // Don't show until ready
-    backgroundColor: '#1a1a1a', // Match app background color
+    backgroundColor: windowBackground(), // Matches the theme: no flash
     webPreferences: {
-      preload: path.join(__dirname, '../renderer/preload.js'),
+      preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
-      contextIsolation: true
+      contextIsolation: true,
+      sandbox: true
     },
     icon: path.join(__dirname, '../../build/app-icon.png')
   });
@@ -73,7 +116,18 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
+  // Mouse back/forward buttons (Windows, Linux) and trackpad swipes (macOS)
+  // drive the renderer's history; Chromium handles the buttons on macOS
+  mainWindow.on('app-command', (event, command) => {
+    if (command === 'browser-backward') sendToWindow('navigate-history', 'back');
+    if (command === 'browser-forward') sendToWindow('navigate-history', 'forward');
+  });
+  mainWindow.on('swipe', (event, direction) => {
+    if (direction === 'right') sendToWindow('navigate-history', 'back');
+    if (direction === 'left') sendToWindow('navigate-history', 'forward');
+  });
+
+  loadRenderer();
 
   // Show window when ready to prevent flashing
   mainWindow.once('ready-to-show', () => {
@@ -106,10 +160,41 @@ function createWindow() {
   });
 }
 
+// Load the selected renderer into the window. Falls back to the legacy UI
+// when the new one hasn't been built (a development checkout without
+// `npm run build:renderer`), saying so in the console.
+// Whether the new UI can be shown: the Vite server in development, else
+// the built renderer-dist
+const newUiAvailable = () => Boolean(devServerUrl) || fs.existsSync(RENDERER_INDEX);
+
+// Loads the UI for `uiVersion` (falling back to legacy when the new one isn't
+// built), with the theme and window background to match
+function loadRenderer() {
+  if (!mainWindow) return;
+  if (uiVersion === 'v2' && !newUiAvailable()) {
+    console.error(`New UI not built (${RENDERER_INDEX} missing): run npm run build:renderer. Showing the legacy UI.`);
+    uiVersion = 'legacy';
+  }
+  applyTheme();
+  mainWindow.setBackgroundColor(windowBackground());
+  if (uiVersion === 'v2' && devServerUrl) {
+    mainWindow.loadURL(devServerUrl);
+  } else if (uiVersion === 'v2') {
+    mainWindow.loadFile(RENDERER_INDEX);
+  } else {
+    mainWindow.loadFile(LEGACY_INDEX);
+  }
+}
+
+// Tell the renderer the open database changed (another file, re-indexed,
+// upgraded), so views re-query instead of showing stale data
+function notifyDatabaseChanged(reason) {
+  sendToWindow('db-changed', { reason, connected: databaseService.isConnected() });
+}
+
 // Open a connection to the configured database. This (plus the reopen after
 // indexing) is the only time a connection is opened; views query through it.
 async function openConfiguredDatabase() {
-  const fs = require('fs');
   const config = configManager.load();
   // Stored document paths are relative to the configured sermon folder
   databaseService.setRootFolder(config.sermonFolder);
@@ -132,6 +217,11 @@ async function openConfiguredDatabase() {
 
 // App ready
 app.on('ready', async () => {
+  applyTheme();
+  // With theme 'system' the OS can switch between light and dark later
+  nativeTheme.on('updated', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(windowBackground());
+  });
   await openConfiguredDatabase();
   createWindow();
   if (isDev) {
@@ -189,8 +279,6 @@ ipcMain.handle('select-folder', async (event, title) => {
 
 // Get subfolders in a directory (recursive)
 ipcMain.handle('get-subfolders', async (event, basePath) => {
-  const fs = require('fs');
-  const path = require('path');
   
   function getNestedFolders(dir, baseDir) {
     try {
@@ -206,7 +294,9 @@ ipcMain.handle('get-subfolders', async (event, basePath) => {
             name: item.name,
             path: fullPath,
             relativePath: relativePath,
-            depth: relativePath.split(path.sep).length - 1
+            depth: relativePath.split(path.sep).length - 1,
+            // Marked as a series folder on disk
+            isLibrary: fs.existsSync(path.join(fullPath, '.library'))
           });
           
           // Recursively get nested folders
@@ -233,8 +323,6 @@ ipcMain.handle('get-subfolders', async (event, basePath) => {
 
 // Update library markers (.library files)
 ipcMain.handle('update-library-markers', async (event, options) => {
-  const fs = require('fs');
-  const path = require('path');
   
   try {
     // Add .library files
@@ -273,19 +361,75 @@ ipcMain.handle('get-config', async (event) => {
   return configManager.load();
 });
 
-// Save configuration
-ipcMain.handle('save-config', async (event, config) => {
-  const saved = configManager.save(config);
-  // Pick up a changed database location or sermon folder. Not while the
-  // indexer runs: the close handler reloads the database when it exits.
+// Pick up a changed database location or sermon folder after a settings
+// save. Not while the indexer runs: the close handler reloads the database
+// when it exits.
+async function reloadDatabaseForConfig(config) {
   if (isIndexerRunning()) {
     configSavedDuringIndexing = true;
   } else if (config.databaseLocation !== databaseService.dbPath
       || config.sermonFolder !== databaseService.rootFolder
       || !databaseService.isConnected()) {
     await openConfiguredDatabase();
+    notifyDatabaseChanged('config');
   }
+}
+
+// Save configuration (legacy UI: the whole config object)
+ipcMain.handle('save-config', async (event, config) => {
+  const saved = configManager.save(config);
+  await reloadDatabaseForConfig(config);
   return saved;
+});
+
+// Change some settings (new UI). Main merges them into the saved config, so
+// settings saved separately never overwrite each other. Returns
+// {success, data: config} with the config as saved.
+ipcMain.handle('update-config', async (event, changes) => {
+  try {
+    const config = configManager.update(changes);
+    if ('theme' in changes) {
+      applyTheme(config.theme);
+      if (mainWindow) mainWindow.setBackgroundColor(windowBackground());
+    }
+    if ('databaseLocation' in changes || 'sermonFolder' in changes) {
+      await reloadDatabaseForConfig(config);
+    }
+    return { success: true, data: config };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// What the renderer needs to know about the app itself
+ipcMain.handle('get-app-info', async () => ({
+  version: app.getVersion(),
+  platform: process.platform,
+  isPackaged: app.isPackaged,
+  isDev,
+  uiVersion,
+  homeDir: app.getPath('home'),
+  schemaRequired: DatabaseService.REQUIRED_SCHEMA_VERSION
+}));
+
+// Switch between the new and the legacy UI: saved, then the window reloads
+ipcMain.handle('switch-ui', async (event, version) => {
+  if (!['legacy', 'v2'].includes(version)) {
+    return { success: false, error: 'Unknown UI version' };
+  }
+  if (version === 'v2' && !newUiAvailable()) {
+    return { success: false, error: 'The new interface is not built in this copy of the app (run npm run build:renderer).' };
+  }
+  try {
+    if (!configManager.set('uiVersion', version)) {
+      return { success: false, error: 'Could not save settings' };
+    }
+    uiVersion = version;
+    loadRenderer();
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
 });
 
 // Prompt template operations
@@ -358,7 +502,6 @@ function launchIndexer(options) {
     } else {
       // In development, prefer the repo's .venv (which has the indexer's
       // dependencies installed), falling back to system Python
-      const fs = require('fs');
       const venvPython = process.platform === 'win32'
         ? path.join(__dirname, '../../../../../..', '.venv', 'Scripts', 'python.exe')
         : path.join(__dirname, '../../../../../..', '.venv', 'bin', 'python3');
@@ -398,7 +541,7 @@ function launchIndexer(options) {
       // this is done, so edits stay blocked until then.
       try {
         if (!configSavedDuringIndexing && options.databaseLocation
-            && require('fs').existsSync(options.databaseLocation)) {
+            && fs.existsSync(options.databaseLocation)) {
           // Show what was just indexed (the renderer may hold unsaved paths).
           // The root only changes once the open has succeeded.
           await databaseService.open(options.databaseLocation);
@@ -417,6 +560,7 @@ function launchIndexer(options) {
       } finally {
         pythonProcesses.indexer = null;
       }
+      notifyDatabaseChanged(options.migrateOnly ? 'upgrade' : 'indexed');
       sendToWindow('indexer-complete', { code, signal, migrateOnly: !!options.migrateOnly });
     };
 
@@ -713,11 +857,25 @@ for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
   });
 }
 
+// Writes for the new UI (sermons:update, sermons:revert, sermons:setArchived):
+// blocked while the indexer runs, like the legacy edit channels
+for (const [channel, handler] of Object.entries(WRITE_HANDLERS)) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (isIndexerRunning()) {
+      return { success: false, error: INDEXER_BUSY_ERROR };
+    }
+    try {
+      return { success: true, data: handler(databaseService, ...args) };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  });
+}
+
 // ===== Sermon documents =====
 // Keyed by sermon id: the path is resolved here from the database, so the
 // renderer can only open documents that are in the library.
 function resolveSermonDocument(sermonId) {
-  const fs = require('fs');
   const sermon = databaseService.getSermonDetails(sermonId);
   if (!sermon) {
     throw new Error('Sermon not found');
@@ -749,15 +907,6 @@ ipcMain.handle('reveal-document', async (event, sermonId) => {
     return { success: false, error: error.message };
   }
 });
-
-function showAboutDialog() {
-  dialog.showMessageBox(mainWindow, {
-    type: 'info',
-    title: 'About Sermon Index System',
-    message: 'Sermon Index System',
-    detail: 'Version 1.0.0\n\nA professional desktop application for indexing and searching sermons.'
-  });
-}
 
 // Handle any uncaught exceptions
 process.on('uncaughtException', (error) => {

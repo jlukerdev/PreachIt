@@ -428,15 +428,18 @@ test('no N+1: statement executions do not grow with the number of rows', { skip 
 
 const CHANNELS = ['search:query', 'scripture:passage', 'scripture:books', 'scripture:chapters', 'scripture:parse',
   'sermons:list', 'sermons:detail', 'series:list', 'locations:list', 'stats:overview'];
+const WRITE_CHANNELS = ['sermons:update', 'sermons:revert', 'sermons:setArchived'];
 
 test('IPC: every channel has a handler, a preload v2 method, and main.js registers them', { skip }, () => {
   assert.deepEqual(Object.keys(Q.IPC_HANDLERS).sort(), [...CHANNELS].sort());
-  const preload = fs.readFileSync(path.join(APP, 'src/renderer/preload.js'), 'utf8');
+  assert.deepEqual(Object.keys(Q.WRITE_HANDLERS).sort(), [...WRITE_CHANNELS].sort());
+  const preload = fs.readFileSync(path.join(APP, 'src/main/preload.js'), 'utf8');
   const v2 = preload.slice(preload.indexOf('v2: {'));
-  const invoked = [...v2.matchAll(/ipcRenderer\.invoke\('([a-z]+:[a-z]+)'/g)].map((m) => m[1]);
-  assert.deepEqual(invoked.sort(), [...CHANNELS].sort());
+  const invoked = [...v2.matchAll(/ipcRenderer\.invoke\('([a-z]+:[a-zA-Z]+)'/g)].map((m) => m[1]);
+  assert.deepEqual(invoked.sort(), [...CHANNELS, ...WRITE_CHANNELS].sort());
   const main = fs.readFileSync(path.join(APP, 'src/main/main.js'), 'utf8');
   assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(IPC_HANDLERS\)\)/);
+  assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(WRITE_HANDLERS\)\)/);
   // Legacy channels: every db-* the preload calls is still handled
   for (const [, channel] of preload.matchAll(/ipcRenderer\.invoke\('(db-[a-z-]+)'/g)) {
     assert.ok(main.includes(`ipcMain.handle('${channel}'`), channel);
@@ -460,6 +463,50 @@ test('IPC handlers take renderer arguments as sent', { skip }, () => {
   for (const value of [h['search:query'](db, { q: 'rom 8 grace' }), h['sermons:detail'](db, 6), h['stats:overview'](db)]) {
     assert.deepEqual(structuredClone(value), value);
   }
+});
+
+test('write handlers edit, revert and archive, returning the fresh detail', { skip }, () => {
+  const w = Q.WRITE_HANDLERS;
+  const before = Q.getSermonDetail(db, 2);
+  try {
+    let detail = w['sermons:update'](db, 2, { title: 'Edited title', preachedLocation: '' });
+    assert.equal(detail.title, 'Edited title');
+    assert.equal(detail.preachedLocation, null);
+    assert.deepEqual([...detail.editedFields].sort(), ['preached_location', 'title']);
+    assert.equal(detail.indexed.title, before.indexed.title);
+    // The edit is searchable at once (FTS row replaced in the same transaction)
+    assert.ok(Q.searchUnified(db, { q: 'Edited title' }).text.hits.some((h) => h.id === 2));
+
+    detail = w['sermons:revert'](db, 2, 'title');
+    assert.equal(detail.title, before.title);
+    assert.deepEqual(detail.editedFields, ['preached_location']);
+    detail = w['sermons:revert'](db, 2, 'preachedLocation');
+    assert.equal(detail.edited, false);
+
+    detail = w['sermons:setArchived'](db, 2, true);
+    assert.equal(detail.archived, true);
+    assert.ok(!list().includes(2));
+    detail = w['sermons:setArchived'](db, 2, false);
+    assert.equal(detail.archived, false);
+    assert.ok(list().includes(2));
+
+    assert.throws(() => w['sermons:update'](db, 2, { filepath: 'x' }), /Not an editable field/);
+    assert.throws(() => w['sermons:revert'](db, 2, 'archived'), /Not an editable field/);
+    assert.throws(() => w['sermons:setArchived'](db, 2, 1), /true or false/);
+    assert.throws(() => w['sermons:update'](db, '2', { title: 'x' }), /Invalid sermon id/);
+    assert.throws(() => w['sermons:update'](db, 9999, { title: 'x' }), /Sermon not found/);
+    assert.throws(() => w['sermons:update'](db, 2, 'title'), /Invalid changes/);
+    assert.throws(() => w['sermons:update'](db, 2, ['x']), /Invalid changes/);
+    assert.throws(() => w['sermons:update'](db, 2, {}), /No changes/);
+    assert.throws(() => w['sermons:update'](db, 2, { constructor: 'x' }), /Not an editable field/);
+    assert.throws(() => w['sermons:update'](db, 2, { title: 5 }), /Invalid value/);
+    assert.throws(() => w['sermons:revert'](db, 2, 'toString'), /Not an editable field/);
+    assert.throws(() => w['sermons:setArchived'](db, 9999, true), /Sermon not found/);
+  } finally {
+    db.updateSermon(2, { archived: before.archived });
+    for (const field of ['title', 'summary', 'preached_date', 'preached_location']) db.revertSermonField(2, field);
+  }
+  assert.deepEqual(Q.getSermonDetail(db, 2), before);
 });
 
 test('legacy scripture search still ranks through the moved overlap query', { skip }, () => {

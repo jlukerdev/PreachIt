@@ -1,11 +1,26 @@
+// Shared by both renderers (src/renderer and src/renderer-legacy): the only
+// surface either has to the main process. The new UI's typed view of it is
+// src/renderer/lib/api.ts.
 const { contextBridge, ipcRenderer } = require('electron');
+
+// Subscribe to a main → renderer event; returns the unsubscribe function
+const subscribe = (channel, callback) => {
+  const listener = (event, data) => callback(data);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // Configuration management
   getConfig: () => ipcRenderer.invoke('get-config'),
   saveConfig: (config) => ipcRenderer.invoke('save-config', config),
+  // Merge some settings into the saved config ({success, data: config})
+  updateConfig: (changes) => ipcRenderer.invoke('update-config', changes),
+  getAppInfo: () => ipcRenderer.invoke('get-app-info'),
+  // 'legacy' | 'v2': saves the choice and reloads the window
+  switchUi: (version) => ipcRenderer.invoke('switch-ui', version),
   selectFolder: (title) => ipcRenderer.invoke('select-folder', title),
-  selectFile: (title) => ipcRenderer.invoke('select-file', title),
+  selectFile: (title, filters) => ipcRenderer.invoke('select-file', title, filters),
   
   // Claude model list (from the Anthropic Models API)
   listClaudeModels: (apiKey) => ipcRenderer.invoke('list-claude-models', apiKey),
@@ -32,12 +47,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Upgrade the open database's schema (runs the indexer with migrateOnly)
   upgradeDatabase: () => ipcRenderer.invoke('upgrade-database'),
 
-  // Event listeners
-  onIndexerOutput: (callback) => ipcRenderer.on('indexer-output', (event, data) => callback(data)),
-  onIndexerError: (callback) => ipcRenderer.on('indexer-error', (event, data) => callback(data)),
-  onIndexerComplete: (callback) => ipcRenderer.on('indexer-complete', (event, data) => callback(data)),
+  // Event listeners (each returns an unsubscribe function)
+  onIndexerOutput: (callback) => subscribe('indexer-output', callback),
+  onIndexerError: (callback) => subscribe('indexer-error', callback),
+  onIndexerComplete: (callback) => subscribe('indexer-complete', callback),
+  // The open database changed: {reason: 'config'|'indexed'|'upgrade', connected}
+  onDatabaseChanged: (callback) => subscribe('db-changed', callback),
+  // Mouse back/forward buttons and swipes: 'back' | 'forward'
+  onNavigateHistory: (callback) => subscribe('navigate-history', callback),
 
-  onNavigate: (callback) => ipcRenderer.on('navigate', (event, screen) => callback(screen)),
+  onNavigate: (callback) => subscribe('navigate', callback),
 
   // Storage (simple key-value)
   storage: {
@@ -87,6 +106,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     sermonDetail: (sermonId) => ipcRenderer.invoke('sermons:detail', sermonId),
     listSeries: (options) => ipcRenderer.invoke('series:list', options),
     listLocations: (options) => ipcRenderer.invoke('locations:list', options),
-    overviewStats: (options) => ipcRenderer.invoke('stats:overview', options)
+    overviewStats: (options) => ipcRenderer.invoke('stats:overview', options),
+    // Writes (refused while the indexer runs); each returns the SermonDetail
+    updateSermon: (sermonId, changes) => ipcRenderer.invoke('sermons:update', sermonId, changes),
+    revertSermonField: (sermonId, field) => ipcRenderer.invoke('sermons:revert', sermonId, field),
+    setArchived: (sermonId, archived) => ipcRenderer.invoke('sermons:setArchived', sermonId, archived)
   }
 });
