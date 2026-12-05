@@ -241,16 +241,39 @@ ipcMain.handle('reset-prompt-template', async (event) => {
   return configManager.resetPromptTemplate();
 });
 
+// List the Claude models available to an API key, newest first.
+// apiKey is the value currently in the settings form (may be unsaved);
+// falls back to the saved key.
+ipcMain.handle('list-claude-models', async (event, apiKey) => {
+  const key = apiKey || configManager.get('apiKey');
+  if (!key) {
+    return { success: false, error: 'Enter an API key to load models.' };
+  }
+  try {
+    const Anthropic = require('@anthropic-ai/sdk').default;
+    const client = new Anthropic({ apiKey: key });
+    const models = [];
+    for await (const model of client.models.list()) {
+      models.push({ id: model.id, displayName: model.display_name, createdAt: model.created_at });
+    }
+    models.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return { success: true, models };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 // Start Python processes
 ipcMain.handle('start-indexer', async (event, options) => {
   const { spawn } = require('child_process');
-  
+
   try {
     // Get the prompt template and add it to options
     const promptTemplate = configManager.getPromptTemplate();
     if (promptTemplate) {
       options.promptTemplate = promptTemplate;
     }
+    options.claudeModel = configManager.get('claudeModel');
     
     // Get the correct paths for Python and script based on whether app is packaged
     let pythonExe, pythonScript;
@@ -262,8 +285,15 @@ ipcMain.handle('start-indexer', async (event, options) => {
         : path.join(process.resourcesPath, 'python', 'bin', 'python3');
       pythonScript = path.join(process.resourcesPath, 'python', 'scripts', 'sermon_indexer.py');
     } else {
-      // In development, use system Python
-      pythonExe = process.platform === 'win32' ? 'python' : 'python3';
+      // In development, prefer the repo's .venv (which has the indexer's
+      // dependencies installed), falling back to system Python
+      const fs = require('fs');
+      const venvPython = process.platform === 'win32'
+        ? path.join(__dirname, '../../../../../..', '.venv', 'Scripts', 'python.exe')
+        : path.join(__dirname, '../../../../../..', '.venv', 'bin', 'python3');
+      pythonExe = fs.existsSync(venvPython)
+        ? venvPython
+        : (process.platform === 'win32' ? 'python' : 'python3');
       pythonScript = path.join(__dirname, '../../../..', 'Indexer/sermon_indexer.py');
     }
     

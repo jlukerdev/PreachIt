@@ -25,6 +25,7 @@ class ConfigManager {
       lastIndexTime: null,
       version: '1.0.0',
       enableClaudeIntegration: false,
+      claudeModel: 'claude-haiku-4-5',
       libraryFolders: []
     };
 
