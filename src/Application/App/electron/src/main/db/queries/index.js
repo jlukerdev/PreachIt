@@ -10,7 +10,9 @@ const { searchUnified, findEntities } = require('./search');
 const { scripturePassage, bookStats, chapterStats, verseStats, parseScripture } = require('./passage');
 const { listSermons, getSermonDetail, listSeries, listLocations, overviewStats } = require('./library');
 const { listTopics, browseTopics, listSuggestions, proposalPreview } = require('./topics');
+const { listLocationVocabulary } = require('./locations');
 const topicWrites = require('../topic-writes');
+const locationWrites = require('../location-writes');
 const { forgetVocabulary } = require('./suggest');
 
 const options = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
@@ -31,6 +33,7 @@ const IPC_HANDLERS = {
   'sermons:detail': (svc, sermonId) => getSermonDetail(svc, sermonId),
   'series:list': (svc, opts) => listSeries(svc, options(opts)),
   'locations:list': (svc, opts) => listLocations(svc, options(opts)),
+  'locations:vocabulary': (svc) => listLocationVocabulary(svc),
   'stats:overview': (svc, opts) => overviewStats(svc, options(opts)),
   'topics:list': (svc, opts) => listTopics(svc, options(opts)),
   'topics:browse': (svc, params) => browseTopics(svc, options(params)),
@@ -133,6 +136,10 @@ const WRITE_HANDLERS = {
   'suggestions:map': (svc, name, topicId) => { topicWrites.mapSuggestion(svc, name, topicId); return null; },
   'suggestions:reject': (svc, name) => { topicWrites.rejectSuggestion(svc, name); return null; },
   'suggestions:unreject': (svc, name) => { topicWrites.unrejectSuggestion(svc, name); return null; },
+  // Locations: merge (also rename: one name into a new one), separate an alias, dismiss a suggestion
+  'locations:merge': (svc, names, into) => locationWrites.mergeLocations(svc, names, into),
+  'locations:separate': (svc, alias) => locationWrites.separateLocationAlias(svc, alias),
+  'locations:dismiss': (svc, names) => locationWrites.dismissLocationSuggestion(svc, names),
 };
 
 module.exports = {
@@ -149,6 +156,7 @@ module.exports = {
   getSermonDetail,
   listSeries,
   listLocations,
+  listLocationVocabulary,
   overviewStats,
   listTopics,
   browseTopics,

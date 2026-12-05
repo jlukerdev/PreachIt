@@ -33,6 +33,7 @@
  * | sermons:detail     | sermonDetail       | sermonId                          | SermonDetail|null |
  * | series:list        | listSeries         | {filters?}                        | SeriesSummary[]   |
  * | locations:list     | listLocations      | {filters?}                        | LocationCount[]   |
+ * | locations:vocabulary | locationVocabulary | -                               | LocationVocabulary |
  * | stats:overview     | overviewStats      | {today?, includeArchived?}        | OverviewStats     |
  * | topics:list        | listTopics         | {filters?}                        | TopicVocabulary   |
  * | topics:browse      | browseTopics       | TopicBrowseParams                 | TopicBrowseResult |
@@ -42,7 +43,10 @@
  * sermons:revert, sermons:setArchived, sermons:setTopics(id, topicIds),
  * sermons:revertTopics(id) return the SermonDetail; sermons:delete(id) returns
  * null (the sermon leaves the library; its document stays); topics:*, groups:* and
- * suggestions:* (src/main/db/topic-writes.js) return null or {id}.
+ * suggestions:* (src/main/db/topic-writes.js) return null or {id};
+ * locations:merge(names, into) (src/main/db/location-writes.js) returns
+ * {into}, the location they now show under (another location when `into` is
+ * its alias); locations:separate(alias) and locations:dismiss(names) return null.
  * The consolidation proposal is read by main.js (topics-proposal-get →
  * {exists, path, modifiedAt?, preview: ProposalPreview|null, error?}).
  */
@@ -86,7 +90,7 @@
  * @property {string} filename
  * @property {string|null} preachedDate      effective
  * @property {number|null} year
- * @property {string|null} preachedLocation  effective
+ * @property {string|null} preachedLocation  effective, merged (Settings › Locations)
  * @property {number|null} seriesId
  * @property {string|null} seriesName
  * @property {number|null} seriesOrder       part number within the series
@@ -315,6 +319,7 @@
  * @property {string|null} preachedDate
  * @property {number|null} year
  * @property {string|null} preachedLocation
+ * @property {string|null} preachedLocationWritten  as the edit or the document writes it, before merging
  * @property {{title: string|null, summary: string|null, preachedDate: string|null, preachedLocation: string|null}} indexed
  *   ... and what the indexer found, for "Edited" / revert
  * @property {boolean} edited
@@ -466,6 +471,31 @@
  * @property {string} name
  * @property {number} count          = listSermons({filters: {...filters, location: name}}).length
  * @property {string|null} lastPreached
+ */
+
+/**
+ * Settings › Locations (locations:vocabulary): every location in use,
+ * archived sermons included, most used first.
+ * @typedef {Object} LocationEntry
+ * @property {number|null} id          its locations row (null: not merged with anything)
+ * @property {string} name
+ * @property {number} count             sermons, archived left out (= the Sermons list filtered by it)
+ * @property {number} archivedCount
+ * @property {Array<{name: string, count: number}>} variants  other ways sermons write it (archived included)
+ * @property {string[]} aliases          every name merged into it, used or not
+ */
+
+/**
+ * @typedef {Object} LocationMergeSuggestion  names that look like one place
+ * @property {string} into      the most used of them
+ * @property {string[]} names   the others
+ * @property {string} key       signature (dismissing it hides this set)
+ */
+
+/**
+ * @typedef {Object} LocationVocabulary
+ * @property {LocationEntry[]} locations
+ * @property {LocationMergeSuggestion[]} suggestions
  */
 
 /**

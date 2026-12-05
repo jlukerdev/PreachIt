@@ -5,7 +5,7 @@
   import Kbd from '../components/Kbd.svelte';
   import { openPalette } from '../stores/palette.svelte';
   import { app } from '../stores/app.svelte';
-  import { shortcutLabel } from '../format';
+  import { isMac, shortcutLabel } from '../format';
 
   interface Props {
     title: string;
@@ -30,10 +30,11 @@
   <div class="actions">
     {#if actions}{@render actions()}{/if}
     {#if showSearch}
-      <button type="button" class="search-trigger" aria-label="Search sermons" aria-haspopup="dialog" onclick={openPalette}>
+      <!-- named by its visible text (WCAG 2.5.3); the shortcut is announced through aria-keyshortcuts -->
+      <button type="button" class="search-trigger" aria-haspopup="dialog" aria-keyshortcuts={isMac(app.info?.platform) ? 'Meta+K' : 'Control+K'} onclick={openPalette}>
         <Search size={14} aria-hidden="true" />
-        <span>Search sermons…</span>
-        <Kbd keys={shortcutLabel('K', app.info?.platform)} />
+        <span class="label">Search sermons…</span>
+        <span class="shortcut" aria-hidden="true"><Kbd keys={shortcutLabel('K', app.info?.platform)} /></span>
       </button>
     {/if}
   </div>
@@ -96,7 +97,7 @@
     cursor: pointer;
     min-width: 220px;
   }
-  .search-trigger span {
+  .label {
     flex: 1;
   }
   .search-trigger:hover {
@@ -107,8 +108,14 @@
     .search-trigger {
       min-width: 0;
     }
-    .search-trigger span {
-      display: none;
+    /* icon and shortcut only; the label still names the button */
+    .label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
     }
   }
 </style>

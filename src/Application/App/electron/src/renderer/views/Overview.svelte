@@ -1,50 +1,102 @@
 <!--
-  Overview (Phase 2 version): library totals, recently preached, this week
-  in past years. The full dashboard (§5.4) arrives in Phase 5.
+  Overview, the dashboard (§5.4): a quick search, library totals, recently
+  preached, this week in past years, sermons per year, Bible coverage, and
+  the index status (what changed in the sermon folder since the last run).
+  Every number links to the list it counts.
 -->
 <script lang="ts">
+  import BookOpen from '@lucide/svelte/icons/book-open';
+  import FolderSearch from '@lucide/svelte/icons/folder-search';
   import TopBar from '../lib/shell/TopBar.svelte';
   import StatTile from '../lib/components/StatTile.svelte';
   import Card from '../lib/components/Card.svelte';
   import ListRow from '../lib/components/ListRow.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
+  import SearchField from '../lib/components/SearchField.svelte';
+  import Button from '../lib/components/Button.svelte';
+  import LoadError from '../lib/components/LoadError.svelte';
+  import YearBars from '../lib/domain/YearBars.svelte';
+  import CoverageMiniGrid from '../lib/domain/CoverageMiniGrid.svelte';
+  import LibraryStatus from '../lib/domain/LibraryStatus.svelte';
   import LibraryState from './LibraryState.svelte';
   import { db } from '../lib/api';
   import { app, canQuery } from '../lib/stores/app.svelte';
-  import { href } from '../lib/router.svelte';
-  import { formatDate, formatDateTime, plural } from '../lib/format';
+  import { indexer } from '../lib/stores/indexer.svelte';
+  import { href, navigate } from '../lib/router.svelte';
+  import { formatDate, plural } from '../lib/format';
   import type { OverviewStats } from '../lib/types';
+
+  let { active = true }: { active?: boolean } = $props();
 
   let stats = $state<OverviewStats | null>(null);
   let error = $state<string | null>(null);
+  let query = $state('');
 
+  // Loads while shown, and again when shown after the data changed (views
+  // stay mounted when hidden)
+  let request = 0;
+  let loadedVersion = -1;
   $effect(() => {
-    void app.dataVersion;
-    if (!canQuery()) return;
+    const version = app.dataVersion;
+    if (!active || !canQuery() || version === loadedVersion) return;
+    loadedVersion = version;
+    const mine = ++request;
     db.overviewStats()
       .then((result) => {
+        if (mine !== request) return;
         stats = result;
         error = null;
       })
-      .catch((e: Error) => (error = e.message));
+      .catch((e: Error) => {
+        if (mine !== request) return;
+        error = e.message;
+        loadedVersion = -1; // Try again (invalidate) or showing it again retries
+      });
   });
+
+  function search(event: KeyboardEvent) {
+    if (event.key !== 'Enter' || !query.trim()) return;
+    event.preventDefault();
+    void navigate('/search', { query: { q: query.trim() } });
+  }
+
+  const empty = $derived(!!stats && stats.totals.sermons === 0 && stats.totals.archived === 0);
 </script>
 
 <div class="view">
-  <TopBar title="Overview" />
+  <TopBar title="Overview" showSearch={false} />
   <LibraryState>
-    <div class="scroll">
+    <div class="scroll" aria-busy={!stats && !error}>
       {#if error}
-        <EmptyState title="Couldn’t load the overview">{error}</EmptyState>
-      {:else if !stats}
+        <LoadError title="Couldn’t load the overview" message={error} stale={!!stats} />
+      {/if}
+      {#if !stats && !error}
         <div class="tiles"><Skeleton lines={1} height="88px" /><Skeleton lines={1} height="88px" /><Skeleton lines={1} height="88px" /><Skeleton lines={1} height="88px" /></div>
-      {:else}
+        <Skeleton lines={6} height="20px" />
+      {:else if stats && empty}
+        <EmptyState icon={FolderSearch} title="Your library is empty">
+          {#if indexer.running}
+            Indexing is running: sermons appear here as soon as it finishes.
+          {:else}
+            Index your sermon folder to fill it. Preach It reads each Word document’s title, date, place and scripture{app.config?.enableClaudeIntegration ? ', and Claude summarizes it' : ''}.
+          {/if}
+          {#snippet actions()}
+            <Button href={href('/indexing')} variant="primary">Go to Indexing</Button>
+            {#if !app.config?.setupComplete}<Button href={href('/welcome')}>Set up your library</Button>{/if}
+          {/snippet}
+        </EmptyState>
+        <Card title="Index status"><LibraryStatus {active} /></Card>
+      {:else if stats}
+        <div class="search">
+          <SearchField label="Search sermons" placeholder="Search by passage, topic or words, then press Enter" bind:value={query} onkeydown={search} />
+        </div>
+
         <div class="tiles">
           <StatTile label="Sermons" value={stats.totals.sermons} hint={stats.totals.archived ? `${stats.totals.archived} archived` : undefined} href={href('/sermons')} />
           <StatTile label="Series" value={stats.totals.series} href={href('/series')} />
-          <StatTile label="Books preached from" value={stats.totals.booksWithMainText} hint="{stats.totals.booksPreached} cited" />
-          <StatTile label="Locations" value={stats.totals.locations} />
+          <StatTile label="Books preached from" value={stats.totals.booksWithMainText} hint="{stats.totals.booksPreached} cited" href={href('/scriptures')} />
+          <StatTile label="Locations" value={stats.totals.locations} href={href('/settings/locations')} />
         </div>
 
         <div class="columns">
@@ -61,7 +113,7 @@
                 {/each}
               </ul>
             {:else}
-              <EmptyState title="No dated sermons yet" compact />
+              <EmptyState title="No dated sermons yet" compact>Dates come from each document’s footer, or from editing a sermon.</EmptyState>
             {/if}
           </Card>
 
@@ -83,10 +135,28 @@
           </Card>
         </div>
 
-        <p class="footnote subtle">
-          Last indexed {formatDateTime(stats.lastIndexed)} · <a href={href('/indexing')}>Indexing</a>
-          {#if stats.undated}{' · '}{plural(stats.undated, 'sermon')} without a date{/if}
-        </p>
+        <div class="columns">
+          <Card title="Sermons per year">
+            {#if stats.perYear.length}
+              <YearBars years={stats.perYear} hrefFor={(year) => href('/sermons', { year })} />
+            {:else}
+              <EmptyState title="No dated sermons yet" compact />
+            {/if}
+            {#if stats.undated}
+              <p class="footnote subtle">Not shown: {plural(stats.undated, 'sermon')} without a date.</p>
+            {/if}
+          </Card>
+
+          <Card title="Bible coverage">
+            {#snippet actions()}<Button href={href('/scriptures')} variant="ghost" size="sm" icon={BookOpen}>Scriptures</Button>{/snippet}
+            <CoverageMiniGrid books={stats.bookCoverage} />
+          </Card>
+        </div>
+
+        <Card title="Index status">
+          {#snippet actions()}<Button href={href('/indexing')} variant="ghost" size="sm">Indexing</Button>{/snippet}
+          <LibraryStatus {active} />
+        </Card>
       {/if}
     </div>
   </LibraryState>
@@ -108,6 +178,9 @@
     gap: var(--space-6);
     max-width: var(--content-max);
   }
+  .search {
+    max-width: 640px;
+  }
   .tiles {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -125,5 +198,6 @@
   }
   .footnote {
     font-size: var(--text-12);
+    margin-top: var(--space-2);
   }
 </style>

@@ -1,6 +1,7 @@
 <!--
-  A cell shaded by value/max (a heat map): the accent at 8–100% strength.
-  Zero is dimmed. Clickable with href/onclick.
+  A cell shaded by value/max (a heat map): the accent mixed into the surface
+  at 12–100% of the theme's --heat-max, which keeps text-primary on it at
+  AA contrast. Zero is dimmed. Clickable with href/onclick.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
@@ -21,9 +22,7 @@
 
   let { value, max, label, href, onclick, title, current = false, roving = false, children }: Props = $props();
   const ariaCurrent = $derived(current ? (href ? 'page' : 'true') : undefined);
-  const strength = $derived(value <= 0 || max <= 0 ? 0 : 8 + Math.round((Math.min(value, max) / max) * 92));
-  // Above ~70% the shade is dark/bright enough to need the on-accent text
-  const strong = $derived(strength > 70);
+  const level = $derived(value <= 0 || max <= 0 ? 0 : 0.12 + (Math.min(value, max) / max) * 0.88);
 </script>
 
 {#snippet body()}
@@ -31,11 +30,11 @@
 {/snippet}
 
 {#if href}
-  <a class="cell" class:zero={value <= 0} class:strong class:current {href} {title} aria-current={ariaCurrent} data-roving={roving ? '' : undefined} style:--heat="{strength}%">{@render body()}</a>
+  <a class="cell" class:zero={value <= 0} class:current {href} {title} aria-current={ariaCurrent} data-roving={roving ? '' : undefined} style:--heat-level={level.toFixed(3)}>{@render body()}</a>
 {:else if onclick}
-  <button type="button" class="cell" class:zero={value <= 0} class:strong class:current {title} {onclick} aria-current={ariaCurrent} data-roving={roving ? '' : undefined} style:--heat="{strength}%">{@render body()}</button>
+  <button type="button" class="cell" class:zero={value <= 0} class:current {title} {onclick} aria-current={ariaCurrent} data-roving={roving ? '' : undefined} style:--heat-level={level.toFixed(3)}>{@render body()}</button>
 {:else}
-  <div class="cell" class:zero={value <= 0} class:strong {title} style:--heat="{strength}%">{@render body()}</div>
+  <div class="cell" class:zero={value <= 0} {title} style:--heat-level={level.toFixed(3)}>{@render body()}</div>
 {/if}
 
 <style>
@@ -48,14 +47,11 @@
     padding: var(--space-2);
     border: 1px solid var(--border-default);
     border-radius: var(--radius-md);
-    background: color-mix(in srgb, var(--accent) var(--heat), var(--bg-surface));
+    background: color-mix(in srgb, var(--accent) calc(var(--heat-level) * var(--heat-max)), var(--bg-surface));
     color: var(--text-primary);
     font: inherit;
     text-align: left;
     text-decoration: none;
-  }
-  .strong {
-    color: var(--text-on-accent);
   }
   .zero {
     background: var(--bg-surface);

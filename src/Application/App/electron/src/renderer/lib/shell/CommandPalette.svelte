@@ -108,6 +108,9 @@
       } catch (e) {
         if (mine !== request) return;
         error = (e as Error).message;
+        // Don't list the previous text's hits under the new text
+        result = null;
+        resultFor = text;
       } finally {
         if (mine === request) loading = false;
       }
@@ -258,6 +261,20 @@
       {/if}
       {#if error}
         <p class="message">Search failed: {error}</p>
+      {/if}
+      {#if q.trim() && !canQuery()}
+        <p class="message">
+          {#if app.databaseError || (app.connected && !app.schema)}
+            The library database couldn’t be read{app.databaseError ? `: ${app.databaseError.replace(/\.$/, '')}` : ''}.
+            <a href="#/overview" onclick={() => closePalette()}>Details</a>
+          {:else if app.connected}
+            The library database needs an upgrade before it can be searched.
+            <a href="#/overview" onclick={() => closePalette()}>Upgrade it</a>
+          {:else}
+            There’s no library to search yet.
+            <a href="#/welcome" onclick={() => closePalette()}>Set up your library</a>
+          {/if}
+        </p>
       {/if}
       {#if passage && !passage.total && q.trim()}
         <p class="message">No sermon cites {passage.display}{passage.textFilter ? ` and also matches “${passage.textFilter}”` : ''}.</p>

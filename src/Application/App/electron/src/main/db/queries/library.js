@@ -187,6 +187,7 @@ function getSermonDetail(svc, sermonId) {
     preachedDate: s.preached_date ?? null,
     year: yearOf(s.preached_date),
     preachedLocation: s.preached_location ?? null,
+    preachedLocationWritten: s.preached_location_written ?? null,
     indexed: {
       title: s.indexed_title,
       summary: s.indexed_summary,

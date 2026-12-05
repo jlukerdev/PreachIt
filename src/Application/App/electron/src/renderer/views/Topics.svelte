@@ -28,7 +28,8 @@
   import SermonDetail from '../lib/domain/SermonDetail.svelte';
   import LibraryState from './LibraryState.svelte';
   import { bridge, db } from '../lib/api';
-  import { app, canQuery } from '../lib/stores/app.svelte';
+  import { app, canQuery, invalidate } from '../lib/stores/app.svelte';
+  import LoadError from '../lib/components/LoadError.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
   import { addNavigationGuard, href, navigate, route } from '../lib/router.svelte';
   import { parseTopicParam, TOPIC_SEPARATOR } from '../lib/topic-links';
@@ -289,7 +290,7 @@
         </div>
         <div class="list-scroll">
           {#if vocabularyError}
-            <EmptyState title="Couldn’t load topics" compact>{vocabularyError}</EmptyState>
+            <LoadError title="Couldn’t load topics" message={vocabularyError} compact />
           {:else if !vocabulary}
             <Skeleton lines={10} height="24px" />
           {:else if vocabulary.topicCount === 0}
@@ -306,10 +307,10 @@
             {:else if order === 'groups'}
               {#each groupedList as group (group.id ?? 'none')}
                 <section class="group" aria-label={group.name}>
-                  <h3>
+                  <h2>
                     <span>{group.name}</span>
                     {#if group.id !== null && result}<span class="count tabular" title="Sermons with any topic in this group">{group.count}</span>{/if}
-                  </h3>
+                  </h2>
                   <ul class="topics">
                     {#each group.topics as topic (topic.id)}{@render topicButton(topic)}{/each}
                   </ul>
@@ -379,10 +380,13 @@
                 </div>
               </div>
 
-              <div class="results" bind:this={results} use:resultKeys={{ onopen: openDocument }}>
+              <div class="results" class:is-loading={loading && !!result} aria-busy={loading ? 'true' : undefined} bind:this={results} use:resultKeys={{ onopen: openDocument }}>
                 <p class="visually-hidden" role="status" aria-live="polite">{loading || !result ? '' : subtitle}</p>
                 {#if error}
-                  <InlineAlert kind="danger" title="Couldn’t load the sermons">{error}</InlineAlert>
+                  <InlineAlert kind="danger" title="Couldn’t load the sermons" live>
+                    {error}
+                    {#snippet actions()}<Button size="sm" onclick={invalidate}>Try again</Button>{/snippet}
+                  </InlineAlert>
                 {/if}
                 {#if result?.missing.length}
                   <InlineAlert kind="warning">
@@ -400,8 +404,10 @@
                       <p><Button variant="secondary" size="sm" icon={Settings2} href={href('/settings/topics')}>Settings → Topics</Button></p>
                     {/if}
                   </EmptyState>
-                {:else if !result}
+                {:else if !result && !error}
                   <Skeleton lines={6} height="44px" />
+                {:else if !result}
+                  <span></span>
                 {:else}
                   {#if result.related.length}
                     <section class="related" aria-label="Topics often found with these">
@@ -421,6 +427,7 @@
                         <p><Button variant="secondary" size="sm" onclick={() => void go({ match: 'any' })}>Show sermons with any of them</Button></p>
                       {:else}
                         Nothing matches{filtersOn ? ' under these filters' : ''}.
+                        {#if filtersOn}<p><Button variant="secondary" size="sm" icon={FilterX} onclick={clearFilters}>Clear filters</Button></p>{/if}
                       {/if}
                     </EmptyState>
                   {:else if textHits}
@@ -497,7 +504,7 @@
   .group + .group {
     margin-top: var(--space-3);
   }
-  .group h3 {
+  .group h2 {
     display: flex;
     justify-content: space-between;
     align-items: baseline;

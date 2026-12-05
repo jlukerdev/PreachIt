@@ -140,3 +140,9 @@ pre {
 .subtle {
   color: var(--text-tertiary);
 }
+
+/* Results being replaced by a new load: dimmed, still readable (with aria-busy) */
+.is-loading {
+  opacity: 0.6;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}

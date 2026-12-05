@@ -81,3 +81,20 @@ describe('content security policy', () => {
     expect(fs.readFileSync(built, 'utf8')).toContain(`content="${CSP_PRODUCTION}"`);
   });
 });
+
+describe('reduced motion', () => {
+  it('every animation not timed by a motion token has a prefers-reduced-motion rule beside it', () => {
+    const animated = files.filter(
+      (f) => /\.svelte$/.test(f.file) && /animation:\s*(?!none)[a-z][^;]*\d+(\.\d+)?m?s/.test(f.text),
+    );
+    expect(animated.length).toBeGreaterThan(0);
+    expect(animated.filter((f) => !/prefers-reduced-motion:\s*reduce/.test(f.text)).map((f) => f.file)).toEqual([]);
+  });
+
+  it('transitions use the motion tokens (zeroed for reduced motion)', () => {
+    const tokens = fs.readFileSync(path.join(RENDERER, 'styles/tokens.css'), 'utf8');
+    expect(tokens).toMatch(/prefers-reduced-motion: reduce\)\s*\{\s*:root\s*\{\s*--motion-fast: 0ms;\s*--motion-base: 0ms;/);
+    const literal = files.filter((f) => /transition:[^;]*\d+m?s/.test(f.text.replace(/var\(--motion-[a-z]+\)/g, '')));
+    expect(literal.map((f) => f.file)).toEqual([]);
+  });
+});

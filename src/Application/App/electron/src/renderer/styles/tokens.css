@@ -101,6 +101,9 @@
   --accent: #D9A86C;
   --accent-hover: #E4B884;
   --accent-subtle: #2C2519;
+  /* Heat cells mix the accent into the surface up to this much, where
+     text-primary on them still passes AA (tests/renderer/contrast.test.ts) */
+  --heat-max: 50%;
   --accent-fg: #E2B57D;
   --focus-ring: #E4B884;
 
@@ -161,6 +164,7 @@
   --accent: #8F5F24;
   --accent-hover: #7A5020;
   --accent-subtle: #F5EBDD;
+  --heat-max: 76%;
   --accent-fg: #8A5A20;
   --focus-ring: #A8722F;
 

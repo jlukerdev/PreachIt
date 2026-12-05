@@ -38,7 +38,7 @@
               <span class="counts tabular" aria-hidden="true">
                 {#if book.sermonCount}
                   <span>{book.sermonCount}</span>
-                  {#if book.mainCount}<span class="main">· {book.mainCount} main</span>{/if}
+                  {#if book.mainCount}<span>· {book.mainCount} main</span>{/if}
                 {:else}
                   <span>—</span>
                 {/if}
@@ -87,8 +87,5 @@
     font-size: var(--text-12);
     display: flex;
     gap: var(--space-1);
-  }
-  .main {
-    opacity: 0.85;
   }
 </style>

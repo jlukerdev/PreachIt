@@ -2,6 +2,7 @@
 // topics, All/Any, related topics, counts that follow the result), the
 // Settings › Topics page (vocabulary edits, the review queue, the
 // consolidation proposal and Apply through the indexer), and the helpers.
+import { ipcLike } from './helpers';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/svelte';
 import Topics from '../../src/Application/App/electron/src/renderer/views/Topics.svelte';
@@ -142,13 +143,13 @@ beforeEach(() => {
   curated = true;
   indexer.running = false;
   indexer.topicStep = null;
-  (window as unknown as { electronAPI: unknown }).electronAPI = api;
+  (window as unknown as { electronAPI: unknown }).electronAPI = ipcLike(api);
   Object.assign(app, {
     ready: true,
     connected: true,
     schema: { version: 6, required: 6, needsUpgrade: false, newerThanApp: false },
     info: { platform: 'darwin' },
-    config: { sermonFolder: '/lib', databaseLocation: '/lib/sermon_index.db', apiKey: 'k', enableClaudeIntegration: true },
+    config: { sermonFolder: '/lib', databaseLocation: '/lib/sermon_index.db', hasApiKey: true, apiKeyHint: 'kkkk', enableClaudeIntegration: true },
   });
   vi.clearAllMocks();
 });

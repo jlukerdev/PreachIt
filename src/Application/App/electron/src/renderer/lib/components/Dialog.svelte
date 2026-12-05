@@ -90,12 +90,13 @@
 >
   {#if open}
     <div class="panel">
-      <header>
+      <!-- a div, not <header>: inside <dialog> a header is announced as the page's banner -->
+      <div class="head">
         <h2 id="{id}-title">{title}</h2>
         <button type="button" class="close" aria-label="Close" title="Close" onclick={() => (open = false)}>
           <X size={16} aria-hidden="true" />
         </button>
-      </header>
+      </div>
       {#if description}<p class="description" id="{id}-desc">{description}</p>{/if}
       <div class="body">{@render children()}</div>
       {#if footer}<footer class="footer">{@render footer()}</footer>{/if}
@@ -123,7 +124,7 @@
     gap: var(--space-3);
     padding: var(--space-5);
   }
-  header {
+  .head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;

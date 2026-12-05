@@ -2,6 +2,7 @@
 // passage + text sections, "did you mean", selection, keyboard), the ⌘K
 // palette, the Scriptures pages (book, chapter, passage; strip and verse
 // ribbon), the passage box, and the helpers behind them.
+import { ipcLike } from './helpers';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/svelte';
 import Search from '../../src/Application/App/electron/src/renderer/views/Search.svelte';
@@ -166,7 +167,7 @@ async function goTo(hash: string) {
 
 beforeEach(async () => {
   cleanup();
-  (window as unknown as { electronAPI: unknown }).electronAPI = api;
+  (window as unknown as { electronAPI: unknown }).electronAPI = ipcLike(api);
   Object.assign(app, {
     ready: true,
     connected: true,

@@ -196,6 +196,11 @@
       opacity: 0.35;
     }
   }
+  @media (prefers-reduced-motion: reduce) {
+    .dot.busy {
+      animation: none;
+    }
+  }
   .collapse {
     display: inline-flex;
     align-items: center;

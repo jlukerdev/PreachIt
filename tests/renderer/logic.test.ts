@@ -1,5 +1,6 @@
 // Pure renderer logic: routing, filtering, folders, indexer output, formatting.
 import { describe, it, expect } from 'vitest';
+import { firstRunAction } from '../../src/Application/App/electron/src/renderer/lib/first-run';
 import { parseHash, href } from '../../src/Application/App/electron/src/renderer/lib/router.svelte';
 import {
   EMPTY_FILTER,
@@ -214,5 +215,23 @@ describe('format', () => {
     expect(joinPath('/data/', 'x.db')).toBe('/data/x.db');
     expect(plural(1, 'sermon')).toBe('1 sermon');
     expect(plural(1200, 'series', 'series')).toBe('1,200 series');
+  });
+});
+
+describe('firstRunAction', () => {
+  it('marks a library that already opens as set up', () => {
+    expect(firstRunAction({ setupComplete: false, sermonFolder: '/s' }, true, 'overview')).toBe('complete');
+  });
+  it('opens setup only when nothing is chosen yet, from the default route', () => {
+    expect(firstRunAction({ setupComplete: false, sermonFolder: '' }, false, 'overview')).toBe('welcome');
+    expect(firstRunAction({ setupComplete: false, sermonFolder: '' }, false, '')).toBe('welcome');
+    expect(firstRunAction({ setupComplete: false, sermonFolder: '' }, false, 'settings')).toBeNull();
+  });
+  it('leaves a sermon folder without its database alone (a synced database not there yet)', () => {
+    expect(firstRunAction({ setupComplete: false, sermonFolder: '/OneDrive/Sermons' }, false, 'overview')).toBeNull();
+  });
+  it('does nothing once set up', () => {
+    expect(firstRunAction({ setupComplete: true, sermonFolder: '' }, false, 'overview')).toBeNull();
+    expect(firstRunAction(null, false, 'overview')).toBeNull();
   });
 });

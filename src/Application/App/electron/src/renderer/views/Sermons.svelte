@@ -16,6 +16,7 @@
   import Button from '../lib/components/Button.svelte';
   import Badge from '../lib/components/Badge.svelte';
   import Chip from '../lib/components/Chip.svelte';
+  import LoadError from '../lib/components/LoadError.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import SermonDetail from '../lib/domain/SermonDetail.svelte';
@@ -229,7 +230,10 @@
       <SplitView open={selectedId !== null} label="Sermon details">
         {#snippet main()}
           {#if error}
-            <EmptyState title="Couldn’t load sermons">{error}</EmptyState>
+            <LoadError title="Couldn’t load sermons" message={error} stale={rows.length > 0} />
+          {/if}
+          {#if error && rows.length === 0}
+            <span></span>
           {:else if !loaded}
             <div class="loading"><Skeleton lines={10} height="16px" /></div>
           {:else}
@@ -274,12 +278,19 @@
                 {/if}
               {/snippet}
               {#snippet empty()}
-                <EmptyState icon={FileText} title={rows.length ? 'No sermons match these filters' : 'No sermons yet'}>
-                  {rows.length ? 'Try fewer filters.' : 'Index your sermon folder to fill the library.'}
-                  {#snippet actions()}
-                    {#if rows.length}<Button onclick={clearFilters}>Clear filters</Button>{:else}<Button href="#/indexing" variant="primary">Go to Indexing</Button>{/if}
-                  {/snippet}
-                </EmptyState>
+                {#if rows.length && filtersOn === 0}
+                  <EmptyState icon={FileText} title="Every sermon is archived">
+                    {plural(rows.length, 'sermon')} in the library, all archived.
+                    {#snippet actions()}<Button onclick={() => (filter.includeArchived = true)}>Show archived</Button>{/snippet}
+                  </EmptyState>
+                {:else}
+                  <EmptyState icon={FileText} title={rows.length ? 'No sermons match these filters' : 'No sermons yet'}>
+                    {rows.length ? 'Try fewer filters.' : 'Index your sermon folder to fill the library.'}
+                    {#snippet actions()}
+                      {#if rows.length}<Button onclick={clearFilters}>Clear filters</Button>{:else}<Button href="#/indexing" variant="primary">Go to Indexing</Button>{/if}
+                    {/snippet}
+                  </EmptyState>
+                {/if}
               {/snippet}
             </DataTable>
           {/if}

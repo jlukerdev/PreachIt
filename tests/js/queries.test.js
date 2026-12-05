@@ -483,12 +483,13 @@ test('no N+1: statement executions do not grow with the number of rows', { skip 
 // ------------------------------------------------------------ IPC
 
 const CHANNELS = ['search:query', 'scripture:passage', 'scripture:books', 'scripture:chapters', 'scripture:verses', 'scripture:parse',
-  'sermons:list', 'sermons:detail', 'series:list', 'locations:list', 'stats:overview',
+  'sermons:list', 'sermons:detail', 'series:list', 'locations:list', 'locations:vocabulary', 'stats:overview',
   'topics:list', 'topics:browse', 'topics:suggestions'];
 const WRITE_CHANNELS = ['sermons:update', 'sermons:revert', 'sermons:setArchived', 'sermons:delete', 'sermons:setTopics', 'sermons:revertTopics',
   'topics:create', 'topics:update', 'topics:merge', 'topics:delete', 'topics:addAlias', 'topics:removeAlias',
   'groups:create', 'groups:update', 'groups:reorder', 'groups:delete',
-  'suggestions:approve', 'suggestions:map', 'suggestions:reject', 'suggestions:unreject'];
+  'suggestions:approve', 'suggestions:map', 'suggestions:reject', 'suggestions:unreject',
+  'locations:merge', 'locations:separate', 'locations:dismiss'];
 
 test('IPC: every channel has a handler, a preload v2 method, and main.js registers them', { skip }, () => {
   assert.deepEqual(Object.keys(Q.IPC_HANDLERS).sort(), [...CHANNELS].sort());
@@ -498,11 +499,12 @@ test('IPC: every channel has a handler, a preload v2 method, and main.js registe
   const invoked = [...v2.matchAll(/ipcRenderer\.invoke\('([a-z]+:[a-zA-Z]+)'/g)].map((m) => m[1]);
   assert.deepEqual(invoked.sort(), [...CHANNELS, ...WRITE_CHANNELS].sort());
   const main = fs.readFileSync(path.join(APP, 'src/main/main.js'), 'utf8');
-  assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(IPC_HANDLERS\)\)/);
-  assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(WRITE_HANDLERS\)\)/);
-  // Legacy channels: every db-* the preload calls is still handled
+  // Through handleDatabase, which reconnects first if OneDrive replaced the file
+  assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(IPC_HANDLERS\)\) \{\s*handleDatabase\(channel/);
+  assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(WRITE_HANDLERS\)\) \{\s*handleDatabase\(channel/);
+  // Legacy channels: every db-* the preload calls is still handled, the same way
   for (const [, channel] of preload.matchAll(/ipcRenderer\.invoke\('(db-[a-z-]+)'/g)) {
-    assert.ok(main.includes(`ipcMain.handle('${channel}'`), channel);
+    assert.ok(main.includes(`handleDatabase('${channel}'`), channel);
   }
 });
 

@@ -2,14 +2,14 @@
   Settings: one page, saved as you go (each change is saved on its own and
   confirmed with a toast). Series folder markers are written to disk, so
   they apply with a button. #/settings/topics is the topic vocabulary
-  (TopicSettings), summarised here in the Topics card.
+  (TopicSettings) and #/settings/locations the locations (LocationSettings),
+  each summarised here in a card.
 -->
 <script lang="ts">
   import Moon from '@lucide/svelte/icons/moon';
   import Sun from '@lucide/svelte/icons/sun';
   import Monitor from '@lucide/svelte/icons/monitor';
-  import Eye from '@lucide/svelte/icons/eye';
-  import EyeOff from '@lucide/svelte/icons/eye-off';
+  import FilePlus from '@lucide/svelte/icons/file-plus';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import TopBar from '../lib/shell/TopBar.svelte';
@@ -22,19 +22,22 @@
   import SegmentedControl from '../lib/components/SegmentedControl.svelte';
   import Badge from '../lib/components/Badge.svelte';
   import InlineAlert from '../lib/components/InlineAlert.svelte';
+  import LoadError from '../lib/components/LoadError.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
-  import FolderTreeChecklist from '../lib/domain/FolderTreeChecklist.svelte';
+  import SeriesFolders from '../lib/domain/SeriesFolders.svelte';
+  import ApiKeyField from '../lib/domain/ApiKeyField.svelte';
   import ShortcutsDialog from '../lib/shell/ShortcutsDialog.svelte';
   import TopicSettings from './TopicSettings.svelte';
+  import LocationSettings from './LocationSettings.svelte';
   import { bridge, db } from '../lib/api';
   import { app, canQuery, switchToClassic, updateConfig } from '../lib/stores/app.svelte';
   import { href, route } from '../lib/router.svelte';
   import { indexer } from '../lib/stores/indexer.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
-  import { markerChanges } from '../lib/folders';
-  import { joinPath, pathPlaceholders } from '../lib/format';
-  import type { ClaudeModel, ConfigChanges, FolderEntry, Theme, TopicVocabulary } from '../lib/types';
+  import { pathPlaceholders, plural } from '../lib/format';
+  import { chooseExistingDatabase, chooseNewDatabase } from '../lib/database-files';
+  import type { ClaudeModel, ConfigChanges, LocationVocabulary, Theme, TopicVocabulary } from '../lib/types';
 
   let { active }: { active: boolean } = $props();
 
@@ -61,103 +64,72 @@
     { value: 'system', label: 'System', icon: Monitor },
   ];
 
-  // ---- Library: sermon folder and series folders
-  let folders = $state<FolderEntry[]>([]);
-  // What is on disk (folders with a .library marker) and what is ticked
-  let marked = $state<string[]>([]);
-  let checked = $state<Set<string>>(new Set());
-  let foldersLoaded = $state(false);
-  let applying = $state(false);
-
-  async function loadFolders(folder: string | undefined) {
-    foldersLoaded = false;
-    folders = folder ? await bridge().getSubfolders(folder) : [];
-    marked = folders.filter((f) => f.isLibrary).map((f) => f.path);
-    checked = new Set(marked);
-    foldersLoaded = true;
-  }
-
-  let folderFor: string | null = null;
-  $effect(() => {
-    const folder = config?.sermonFolder;
-    if (!active || folder === folderFor) return;
-    folderFor = folder ?? null;
-    void loadFolders(folder);
-  });
-
-  const pending = $derived(markerChanges(marked, checked));
-  const foldersChanged = $derived(pending.toAdd.length + pending.toRemove.length > 0);
-
+  // ---- Library: sermon folder (series folders: SeriesFolders)
   async function chooseSermonFolder() {
     const folder = await bridge().selectFolder('Choose your sermon folder');
     if (!folder || folder === config?.sermonFolder) return;
     await save({ sermonFolder: folder }, 'Sermon folder saved');
   }
 
-  async function applyFolders() {
-    applying = true;
-    try {
-      const result = await bridge().updateLibraryMarkers(pending);
-      if (!result.success) throw new Error(result.error);
-      await updateConfig({ libraryFolders: [...checked] });
-      marked = [...checked];
-      toast.success('Series folders updated. Index the library to pick up the change.');
-    } catch (e) {
-      toast.error(`Couldn’t update the series folders: ${(e as Error).message}`);
-      // Some markers may have been written: show what is on disk now
-      await loadFolders(config?.sermonFolder);
-    } finally {
-      applying = false;
+  // ---- Database: open an existing file or start a new one
+  async function openDatabase() {
+    const file = await chooseExistingDatabase();
+    if (file && file !== config?.databaseLocation) await save({ databaseLocation: file }, 'Library database opened');
+  }
+
+  async function newDatabase() {
+    const file = await chooseNewDatabase(config?.sermonFolder);
+    if (file && file !== config?.databaseLocation) {
+      await save({ databaseLocation: file }, 'Database location saved: the next index run creates it');
     }
   }
 
-  // ---- Database
-  async function chooseDatabaseFolder() {
-    const folder = await bridge().selectFolder('Choose the folder for the library database');
-    if (!folder) return;
-    const location = joinPath(folder, 'sermon_index.db');
-    if (location === config?.databaseLocation) return;
-    await save({ databaseLocation: location }, 'Database location saved');
-  }
-
   // ---- AI
-  let apiKey = $state('');
-  let showKey = $state(false);
+  // A key being typed (not saved yet), so models can be loaded with it
+  let apiKeyDraft = $state('');
   let models = $state<ClaudeModel[]>([]);
   let modelStatus = $state('');
   let prompt = $state('');
   let savedPrompt = '';
   let defaultPrompt = $state('');
   let aiLoaded = false;
+  let promptError = $state<string | null>(null);
 
   async function loadModels() {
     modelStatus = 'Loading models…';
-    const result = await bridge().listClaudeModels(apiKey || undefined);
-    const list = result.success ? (result.models ?? []) : [];
+    let list: ClaudeModel[] = [];
+    try {
+      const result = await bridge().listClaudeModels(apiKeyDraft.trim() || undefined);
+      list = result.success ? (result.models ?? []) : [];
+      modelStatus = result.success ? 'The model used when analyzing sermons' : `Couldn’t load models: ${result.error}`;
+    } catch (e) {
+      modelStatus = `Couldn’t load models: ${(e as Error).message}`;
+    }
     const current = config?.claudeModel;
     if (current && !list.some((m) => m.id === current)) list.push({ id: current, displayName: current });
     models = list;
-    modelStatus = result.success ? 'The model used when analyzing sermons' : `Couldn’t load models: ${result.error}`;
   }
 
-  $effect(() => {
-    if (!active || aiLoaded || !config) return;
-    aiLoaded = true;
-    apiKey = config.apiKey ?? '';
-    void (async () => {
+  async function loadPrompt() {
+    promptError = null;
+    try {
       const api = bridge();
       const [current, original] = await Promise.all([api.getPromptTemplate(), api.getDefaultPromptTemplate()]);
       prompt = current ?? '';
       savedPrompt = prompt;
       defaultPrompt = original ?? '';
-      await loadModels();
-    })();
-  });
-
-  async function saveApiKey() {
-    if (apiKey === (config?.apiKey ?? '')) return;
-    if (await save({ apiKey }, apiKey ? 'API key saved' : 'API key removed')) await loadModels();
+    } catch (e) {
+      promptError = (e as Error).message;
+      aiLoaded = false;
+    }
   }
+
+  $effect(() => {
+    if (!active || aiLoaded || !config) return;
+    aiLoaded = true;
+    void loadPrompt();
+    void loadModels();
+  });
 
   const modelOptions = $derived(
     models.map((m) => ({ value: m.id, label: m.displayName && m.displayName !== m.id ? `${m.displayName} (${m.id})` : m.id })),
@@ -173,7 +145,12 @@
     if (!prompt.includes('{text}')) {
       toast.warning('The template has no {text} placeholder, so Claude won’t see the sermon.');
     }
-    const ok = await bridge().savePromptTemplate(prompt);
+    let ok = false;
+    try {
+      ok = await bridge().savePromptTemplate(prompt);
+    } catch {
+      ok = false;
+    }
     if (ok) {
       savedPrompt = prompt;
       toast.success('Prompt template saved');
@@ -190,11 +167,12 @@
       danger: true,
     });
     if (!ok) return;
-    if (await bridge().resetPromptTemplate()) {
+    try {
+      if (!(await bridge().resetPromptTemplate())) throw new Error('not saved');
       prompt = (await bridge().getDefaultPromptTemplate()) ?? '';
       savedPrompt = prompt;
       toast.success('Prompt template reset to the default');
-    } else {
+    } catch {
       toast.error('Couldn’t reset the prompt template');
     }
   }
@@ -207,15 +185,17 @@
 
   // ---- Topics (the summary; the page itself is TopicSettings)
   // Which page: kept while another view shows, so Settings › Topics stays as it was left
-  let topicsPage = $state(false);
+  let subpage = $state<'topics' | 'locations' | null>(null);
   $effect(() => {
-    if (route.name === 'settings') topicsPage = route.params[0] === 'topics';
+    if (route.name !== 'settings') return;
+    const page = route.params[0];
+    subpage = page === 'topics' || page === 'locations' ? page : null;
   });
   let topicSummary = $state<TopicVocabulary | null>(null);
   let topicSummaryError = $state<string | null>(null);
   $effect(() => {
     void app.dataVersion;
-    if (!active || topicsPage || !canQuery()) return;
+    if (!active || subpage || !canQuery()) return;
     db.listTopics()
       .then((v) => {
         topicSummary = v;
@@ -227,19 +207,40 @@
       });
   });
 
+  // ---- Locations (the summary; the page itself is LocationSettings)
+  let locationSummary = $state<LocationVocabulary | null>(null);
+  let locationSummaryError = $state<string | null>(null);
+  $effect(() => {
+    void app.dataVersion;
+    if (!active || subpage || !canQuery()) return;
+    db.locationVocabulary()
+      .then((v) => {
+        locationSummary = v;
+        locationSummaryError = null;
+      })
+      .catch((e: Error) => {
+        locationSummary = null;
+        locationSummaryError = e.message;
+      });
+  });
+
   // ---- Interface
   let shortcutsOpen = $state(false);
 
   const useClassic = () => switchToClassic();
 </script>
 
-{#if topicsPage}
+{#if subpage === 'topics'}
   <TopicSettings {active} />
+{:else if subpage === 'locations'}
+  <LocationSettings {active} />
 {:else}
 <div class="view">
   <TopBar title="Settings" />
   <div class="scroll">
-    {#if !config}
+    {#if app.initError}
+      <LoadError title="Couldn’t read the settings" message={app.initError} retry={() => location.reload()} />
+    {:else if !config}
       <EmptyState title="Loading settings…" compact />
     {:else}
       <Card title="Appearance" id="appearance">
@@ -266,30 +267,15 @@
 
         <div class="subsection">
           <p class="setting-label">Series folders</p>
-          {#if !config.sermonFolder}
-            <p class="setting-hint">Choose a sermon folder first.</p>
-          {:else if foldersLoaded && folders.length === 0}
-            <p class="setting-hint">The sermon folder has no subfolders.</p>
-          {:else}
-            <p class="setting-hint">Checked folders are series (a <code>.library</code> file is written in each). Checking a folder checks the folders inside it.</p>
-            <FolderTreeChecklist label="Series folders" {folders} {checked} disabled={busy || applying} onchange={(next) => (checked = next)} />
-            <div class="row-actions">
-              <Button variant="primary" disabled={!foldersChanged || busy || applying} title={busy ? BUSY : undefined} onclick={applyFolders}>
-                {applying ? 'Applying…' : 'Apply'}
-              </Button>
-              <Button variant="ghost" disabled={!foldersChanged || applying} onclick={() => (checked = new Set(marked))}>Discard</Button>
-              {#if foldersChanged}
-                <span class="setting-hint">{pending.toAdd.length} to add, {pending.toRemove.length} to remove</span>
-              {/if}
-            </div>
-          {/if}
+          <SeriesFolders folder={config.sermonFolder} {active} />
         </div>
       </Card>
 
-      <Card title="Database" id="database" description="The library database is a single file. It can live in a synced folder such as OneDrive.">
+      <Card title="Database" id="database" description="The library database is a single file. It can live in a synced folder such as OneDrive, so another computer can open it too.">
         <TextField label="Database file" value={config.databaseLocation} readonly placeholder={placeholders.database} mono>
           {#snippet trailing()}
-            <Button icon={FolderOpen} onclick={chooseDatabaseFolder}>Choose folder…</Button>
+            <Button icon={FolderOpen} disabled={busy} title={busy ? BUSY : undefined} onclick={openDatabase}>Open…</Button>
+            <Button icon={FilePlus} disabled={busy} title={busy ? BUSY : undefined} onclick={newDatabase}>New…</Button>
           {/snippet}
         </TextField>
         <p class="setting-hint">
@@ -311,28 +297,7 @@
             if (!(await save({ enableClaudeIntegration: on }, on ? 'Claude turned on' : 'Claude turned off'))) claudeOn = !on;
           }}
         />
-        <TextField
-          label="Anthropic API key"
-          type={showKey ? 'text' : 'password'}
-          bind:value={apiKey}
-          placeholder="sk-ant-…"
-          autocomplete="off"
-          spellcheck={false}
-          mono
-          hint="Stored in your settings file on this computer."
-          onblur={saveApiKey}
-          onkeydown={(event) => event.key === 'Enter' && saveApiKey()}
-        >
-          {#snippet trailing()}
-            <Button
-              icon={showKey ? EyeOff : Eye}
-              iconOnly
-              label={showKey ? 'Hide API key' : 'Show API key'}
-              pressed={showKey}
-              onclick={() => (showKey = !showKey)}
-            />
-          {/snippet}
-        </TextField>
+        <ApiKeyField bind:draft={apiKeyDraft} onchange={loadModels} />
         <div class="model-row">
           <div class="grow">
             <Select
@@ -345,6 +310,12 @@
           </div>
           <Button icon={RefreshCw} iconOnly label="Reload models" onclick={loadModels} />
         </div>
+        {#if promptError}
+          <InlineAlert kind="danger" title="Couldn’t load the prompt template">
+            {promptError}
+            {#snippet actions()}<Button size="sm" onclick={() => { aiLoaded = true; void loadPrompt(); }}>Try again</Button>{/snippet}
+          </InlineAlert>
+        {/if}
         <Textarea label="Prompt template" bind:value={prompt} rows={14} mono onblur={savePrompt} hint="{'{text}'} is replaced by the sermon and {'{topics}'} by the topic list. Saved when you leave the field.">
           {#snippet aside()}
             {#if customPrompt}<Badge kind="accent">Custom</Badge>{:else}<Badge>Default</Badge>{/if}
@@ -368,10 +339,8 @@
       <Card title="Topics" id="topics" description="One short list of topics, in groups, used to tag and browse sermons.">
         <div class="setting">
           <div>
-            {#if !app.connected}
-              <p class="setting-hint">No database yet.</p>
-            {:else if app.schema?.needsUpgrade}
-              <p class="setting-hint">The database needs upgrading first: run indexing once (Indexing page).</p>
+            {#if !canQuery()}
+              <p class="setting-hint">{app.databaseError || (app.connected && !app.schema) ? 'The database couldn’t be read.' : app.connected ? 'The database needs upgrading first.' : 'No database yet.'}</p>
             {:else if topicSummaryError}
               <p class="setting-hint">Couldn’t load the topics: {topicSummaryError}</p>
             {:else if !topicSummary}
@@ -391,6 +360,30 @@
             {/if}
           </div>
           <Button href={href('/settings/topics')}>Manage topics</Button>
+        </div>
+      </Card>
+
+      <Card title="Locations" id="locations" description="Where sermons were preached, one name per place.">
+        <div class="setting">
+          <div>
+            {#if !canQuery()}
+              <p class="setting-hint">{app.databaseError || (app.connected && !app.schema) ? 'The database couldn’t be read.' : app.connected ? 'The database needs upgrading first.' : 'No database yet.'}</p>
+            {:else if locationSummaryError}
+              <p class="setting-hint">Couldn’t load the locations: {locationSummaryError}</p>
+            {:else if !locationSummary}
+              <p class="setting-hint">Loading…</p>
+            {:else}
+              <p class="setting-label">{plural(locationSummary.locations.length, 'location')}</p>
+              <p class="setting-hint">
+                {#if locationSummary.suggestions.length}
+                  <Badge kind="warning">{plural(locationSummary.suggestions.length, 'suggested merge')}</Badge>
+                {:else}
+                  Each place has one name.
+                {/if}
+              </p>
+            {/if}
+          </div>
+          <Button href={href('/settings/locations')}>Manage locations</Button>
         </div>
       </Card>
 

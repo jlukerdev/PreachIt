@@ -22,8 +22,10 @@
   import Scriptures from './views/Scriptures.svelte';
   import Topics from './views/Topics.svelte';
   import KitchenSink from './views/KitchenSink.svelte';
-  import { route, startRouter, navigateHash, viewHref, back, forward } from './lib/router.svelte';
-  import { initApp } from './lib/stores/app.svelte';
+  import Welcome from './views/Welcome.svelte';
+  import { route, startRouter, navigate, navigateHash, viewHref, back, forward } from './lib/router.svelte';
+  import { app, initApp, updateConfig } from './lib/stores/app.svelte';
+  import { firstRunAction } from './lib/first-run';
   import { initIndexer } from './lib/stores/indexer.svelte';
   import { dialogs } from './lib/stores/dialogs.svelte';
   import { palette, openPalette } from './lib/stores/palette.svelte';
@@ -32,7 +34,7 @@
   import { inTextField, runShortcut } from './lib/shortcuts';
   import { isMac } from './lib/format';
 
-  const VIEWS = ['overview', 'search', 'scriptures', 'topics', 'sermons', 'series', 'indexing', 'settings', 'kitchen-sink'];
+  const VIEWS = ['overview', 'search', 'scriptures', 'topics', 'sermons', 'series', 'indexing', 'settings', 'kitchen-sink', 'welcome'];
 
   let collapsed = $state(localStorage.getItem('preachit.sidebarCollapsed') === '1');
   $effect(() => localStorage.setItem('preachit.sidebarCollapsed', collapsed ? '1' : '0'));
@@ -41,13 +43,13 @@
   let visited = $state<Record<string, boolean>>({});
   const current = $derived(route.name === '' ? 'overview' : VIEWS.includes(route.name) ? route.name : 'not-found');
   $effect(() => {
-    visited[current] = true;
+    if (current !== 'welcome') visited[current] = true;
   });
 
   // The page title follows the view (for the window switcher)
   $effect(() => {
     const item = MAIN_NAV.find((n) => n.name === current);
-    const name = item?.label ?? (current === 'indexing' ? 'Indexing' : current === 'settings' ? 'Settings' : '');
+    const name = item?.label ?? (current === 'indexing' ? 'Indexing' : current === 'settings' ? 'Settings' : current === 'welcome' ? 'Setup' : '');
     document.title = name ? `${name} · Preach It` : 'Preach It';
   });
 
@@ -69,10 +71,18 @@
     });
   });
 
+  async function start() {
+    await initApp();
+    if (!app.ready) return;
+    const action = firstRunAction(app.config, app.connected, route.name);
+    if (action === 'complete') await updateConfig({ setupComplete: true }).catch(() => {});
+    else if (action === 'welcome') void navigate('/welcome', { replace: true });
+  }
+
   onMount(() => {
     startRouter('/overview');
-    void initApp();
-    void initIndexer();
+    void start();
+    initIndexer().catch((error) => console.error('Could not read the indexer status', error));
     const off = bridge().onNavigateHistory((direction) => (direction === 'back' ? back() : forward()));
     return off;
   });
@@ -155,12 +165,15 @@
 
 <svelte:window onkeydown={keydown} onmouseup={mouseup} />
 
+{#if current === 'welcome'}
+<Welcome />
+{:else}
 <div class="shell">
   <Sidebar bind:collapsed />
   <main class="main" id="main">
     <SchemaBanner />
     <div class="views">
-      {#if visited.overview}<div class="view" data-view="overview" hidden={current !== 'overview'}><Overview /></div>{/if}
+      {#if visited.overview}<div class="view" data-view="overview" hidden={current !== 'overview'}><Overview active={current === 'overview'} /></div>{/if}
       {#if visited.search}<div class="view" data-view="search" hidden={current !== 'search'}><Search active={current === 'search'} /></div>{/if}
       {#if visited.scriptures}<div class="view" data-view="scriptures" hidden={current !== 'scriptures'}><Scriptures active={current === 'scriptures'} /></div>{/if}
       {#if visited.topics}<div class="view" data-view="topics" hidden={current !== 'topics'}><Topics active={current === 'topics'} /></div>{/if}
@@ -179,6 +192,7 @@
     </div>
   </main>
 </div>
+{/if}
 
 <ToastRegion />
 <ConfirmHost />

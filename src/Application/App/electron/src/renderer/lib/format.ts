@@ -98,3 +98,9 @@ export function joinPath(folder: string, name: string): string {
   const sep = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
   return folder.replace(/[\\/]+$/, '') + sep + name;
 }
+
+/** A message ending in one full stop, whether or not it came with one */
+export function sentence(message: string): string {
+  const text = message.trim();
+  return /[.!?…]$/.test(text) ? text : `${text}.`;
+}

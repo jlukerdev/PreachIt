@@ -1,9 +1,10 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
 const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries');
+const { compareWithIndex, inspectSermonFolder } = require('./library-scan');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer selection =====
@@ -193,6 +194,34 @@ function notifyDatabaseChanged(reason) {
   sendToWindow('db-changed', { reason, connected: databaseService.isConnected() });
 }
 
+// OneDrive can replace the database file with a new one (after syncing a
+// change, or bringing one from another computer). The connection would then
+// read the old file and every write would fail ("attempt to write a readonly
+// database"): reconnect first. Not while the indexer runs (it reopens after).
+function refreshDatabaseFile() {
+  if (isIndexerRunning()) return false;
+  try {
+    return databaseService.refreshIfReplaced();
+  } catch (error) {
+    console.error('[db] Could not check the database file:', error.message);
+    return false;
+  }
+}
+
+// IPC calls that read or write the database start by checking the file
+function handleDatabase(channel, handler) {
+  ipcMain.handle(channel, (...args) => {
+    refreshDatabaseFile();
+    return handler(...args);
+  });
+}
+
+// ...and a quiet check, so the views show a file swapped in meanwhile
+const DATABASE_FILE_CHECK_MS = 15000;
+setInterval(() => {
+  if (refreshDatabaseFile()) notifyDatabaseChanged('replaced');
+}, DATABASE_FILE_CHECK_MS).unref();
+
 // Open a connection to the configured database. This (plus the reopen after
 // indexing) is the only time a connection is opened; views query through it.
 async function openConfiguredDatabase() {
@@ -218,6 +247,10 @@ async function openConfiguredDatabase() {
 
 // App ready
 app.on('ready', async () => {
+  // The API key is kept encrypted with the OS keychain from here on; a key
+  // still saved in plain text (before 2.2) is encrypted now
+  configManager.setSecretStore(safeStorage);
+  configManager.secureStoredKey();
   applyTheme();
   // With theme 'system' the OS can switch between light and dark later
   nativeTheme.on('updated', () => {
@@ -358,8 +391,14 @@ ipcMain.handle('select-file', async (event, title, filters) => {
 });
 
 // Get configuration
+// The new UI never receives the API key itself (publicConfig: whether one is
+// saved, its last characters); the legacy UI still edits it in a text field
 ipcMain.handle('get-config', async (event) => {
-  return configManager.load();
+  if (uiVersion === 'legacy') {
+    const { apiKeyEncrypted, ...config } = configManager.load();
+    return config;
+  }
+  return configManager.publicConfig();
 });
 
 // Pick up a changed database location or sermon folder after a settings
@@ -378,7 +417,15 @@ async function reloadDatabaseForConfig(config) {
 
 // Save configuration (legacy UI: the whole config object)
 ipcMain.handle('save-config', async (event, config) => {
-  const saved = configManager.save(config);
+  // The key as typed in the legacy form (encrypted on save); an empty field
+  // removes it, so a stored encrypted key isn't carried over, except one that
+  // couldn't be read here (the form showed it empty, it wasn't cleared)
+  const { apiKeyEncrypted, hasApiKey, apiKeyHint, apiKeyStorage, apiKeyUnreadable, ...fields } = config || {};
+  if (!fields.apiKey) {
+    const current = configManager.load();
+    if (current.apiKeyEncrypted && !current.apiKey) fields.apiKeyEncrypted = current.apiKeyEncrypted;
+  }
+  const saved = configManager.save(fields);
   await reloadDatabaseForConfig(config);
   return saved;
 });
@@ -396,7 +443,7 @@ ipcMain.handle('update-config', async (event, changes) => {
     if ('databaseLocation' in changes || 'sermonFolder' in changes) {
       await reloadDatabaseForConfig(config);
     }
-    return { success: true, data: config };
+    return { success: true, data: configManager.publicConfig(config) };
   } catch (error) {
     return { success: false, error: error.message };
   }
@@ -483,13 +530,24 @@ function launchIndexer(options) {
   }
 
   try {
+    // The API key comes from the saved settings, never from the renderer,
+    // and reaches the indexer in its environment rather than on its command
+    // line (where other processes could read it)
+    const { anthropicApiKey: legacyKey, ...indexerOptions } = options;
+    options = indexerOptions;
+    const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
+    const config = configManager.load();
     if (!options.migrateOnly) {
       // Get the prompt template and add it to options
       const promptTemplate = configManager.getPromptTemplate();
       if (promptTemplate) {
         options.promptTemplate = promptTemplate;
       }
-      options.claudeModel = configManager.get('claudeModel');
+      options.claudeModel = config.claudeModel;
+      const apiKey = config.apiKey || legacyKey || '';
+      if (options.enableClaudeIntegration && apiKey) {
+        env.ANTHROPIC_API_KEY = apiKey;
+      }
     }
     
     // Get the correct paths for Python and script based on whether app is packaged
@@ -513,10 +571,8 @@ function launchIndexer(options) {
       pythonScript = path.join(__dirname, '../../../..', 'Indexer/sermon_indexer.py');
     }
     
-    pythonProcesses.indexer = spawn(pythonExe, [pythonScript, JSON.stringify(options)], {
-      // Don't write .pyc files into the (code-signed) app bundle
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
-    });
+    // PYTHONDONTWRITEBYTECODE: no .pyc files in the (code-signed) app bundle
+    pythonProcesses.indexer = spawn(pythonExe, [pythonScript, JSON.stringify(options)], { env });
 
     configSavedDuringIndexing = false;
     indexerRunIsUpgrade = !!options.migrateOnly;
@@ -619,7 +675,7 @@ ipcMain.handle('stop-indexer', async (event) => {
 // ===== Database Service IPC Handlers =====
 
 // Open database connection
-ipcMain.handle('db-open', async (event, dbPath) => {
+handleDatabase('db-open', async (event, dbPath) => {
   try {
     // Stored document paths are relative to the configured sermon folder
     databaseService.setRootFolder(configManager.get('sermonFolder'));
@@ -631,7 +687,7 @@ ipcMain.handle('db-open', async (event, dbPath) => {
 });
 
 // Close database connection
-ipcMain.handle('db-close', async (event) => {
+handleDatabase('db-close', async (event) => {
   try {
     databaseService.close();
     return { success: true };
@@ -641,12 +697,12 @@ ipcMain.handle('db-close', async (event) => {
 });
 
 // Check database connection status
-ipcMain.handle('db-is-connected', async (event) => {
+handleDatabase('db-is-connected', async (event) => {
   return databaseService.isConnected();
 });
 
 // Health check
-ipcMain.handle('db-health', async (event) => {
+handleDatabase('db-health', async (event) => {
   try {
     return { success: true, data: databaseService.healthCheck() };
   } catch (error) {
@@ -655,7 +711,7 @@ ipcMain.handle('db-health', async (event) => {
 });
 
 // Schema version of the open database vs. the version this app requires
-ipcMain.handle('db-schema-status', async (event) => {
+handleDatabase('db-schema-status', async (event) => {
   try {
     if (!databaseService.isConnected()) {
       return { success: true, data: null };
@@ -667,7 +723,7 @@ ipcMain.handle('db-schema-status', async (event) => {
 });
 
 // Get statistics
-ipcMain.handle('db-statistics', async (event) => {
+handleDatabase('db-statistics', async (event) => {
   try {
     return { success: true, data: databaseService.getStatistics() };
   } catch (error) {
@@ -676,7 +732,7 @@ ipcMain.handle('db-statistics', async (event) => {
 });
 
 // Search by category
-ipcMain.handle('db-search-category', async (event, category) => {
+handleDatabase('db-search-category', async (event, category) => {
   try {
     return { success: true, data: databaseService.searchByCategory(category) };
   } catch (error) {
@@ -685,7 +741,7 @@ ipcMain.handle('db-search-category', async (event, category) => {
 });
 
 // Search by theme
-ipcMain.handle('db-search-theme', async (event, theme) => {
+handleDatabase('db-search-theme', async (event, theme) => {
   try {
     return { success: true, data: databaseService.searchByTheme(theme) };
   } catch (error) {
@@ -694,7 +750,7 @@ ipcMain.handle('db-search-theme', async (event, theme) => {
 });
 
 // Search by scripture
-ipcMain.handle('db-search-scripture', async (event, reference) => {
+handleDatabase('db-search-scripture', async (event, reference) => {
   try {
     return { success: true, data: databaseService.searchByScripture(reference) };
   } catch (error) {
@@ -703,7 +759,7 @@ ipcMain.handle('db-search-scripture', async (event, reference) => {
 });
 
 // Search by book
-ipcMain.handle('db-search-book', async (event, book) => {
+handleDatabase('db-search-book', async (event, book) => {
   try {
     return { success: true, data: databaseService.searchByBook(book) };
   } catch (error) {
@@ -712,7 +768,7 @@ ipcMain.handle('db-search-book', async (event, book) => {
 });
 
 // Full-text search
-ipcMain.handle('db-search-fulltext', async (event, query) => {
+handleDatabase('db-search-fulltext', async (event, query) => {
   try {
     return { success: true, data: databaseService.fulltextSearch(query) };
   } catch (error) {
@@ -721,7 +777,7 @@ ipcMain.handle('db-search-fulltext', async (event, query) => {
 });
 
 // Get all themes
-ipcMain.handle('db-themes', async (event) => {
+handleDatabase('db-themes', async (event) => {
   try {
     return { success: true, data: databaseService.getAllThemes() };
   } catch (error) {
@@ -730,7 +786,7 @@ ipcMain.handle('db-themes', async (event) => {
 });
 
 // Get all categories
-ipcMain.handle('db-categories', async (event) => {
+handleDatabase('db-categories', async (event) => {
   try {
     return { success: true, data: databaseService.getAllCategories() };
   } catch (error) {
@@ -739,7 +795,7 @@ ipcMain.handle('db-categories', async (event) => {
 });
 
 // Get all scriptures
-ipcMain.handle('db-scriptures', async (event) => {
+handleDatabase('db-scriptures', async (event) => {
   try {
     return { success: true, data: databaseService.getAllScriptures() };
   } catch (error) {
@@ -748,7 +804,7 @@ ipcMain.handle('db-scriptures', async (event) => {
 });
 
 // Get all series
-ipcMain.handle('db-series', async (event) => {
+handleDatabase('db-series', async (event) => {
   try {
     return { success: true, data: databaseService.getAllSeries() };
   } catch (error) {
@@ -757,7 +813,7 @@ ipcMain.handle('db-series', async (event) => {
 });
 
 // Get series sermons
-ipcMain.handle('db-series-sermons', async (event, seriesId) => {
+handleDatabase('db-series-sermons', async (event, seriesId) => {
   try {
     return { success: true, data: databaseService.getSeriesSermons(seriesId) };
   } catch (error) {
@@ -767,7 +823,7 @@ ipcMain.handle('db-series-sermons', async (event, seriesId) => {
 
 
 // Paginated sermons for infinite scroll
-ipcMain.handle('db-sermons-page', async (event, limit, offset) => {
+handleDatabase('db-sermons-page', async (event, limit, offset) => {
   try {
     return { success: true, data: databaseService.getSermonsPage(limit, offset) };
   } catch (error) {
@@ -776,7 +832,7 @@ ipcMain.handle('db-sermons-page', async (event, limit, offset) => {
 });
 
 // Series metadata (without sermons)
-ipcMain.handle('db-series-metadata', async (event) => {
+handleDatabase('db-series-metadata', async (event) => {
   try {
     return { success: true, data: databaseService.getSeriesMetadata() };
   } catch (error) {
@@ -785,7 +841,7 @@ ipcMain.handle('db-series-metadata', async (event) => {
 });
 
 // Get sermons by series ID
-ipcMain.handle('db-sermons-by-series', async (event, seriesId) => {
+handleDatabase('db-sermons-by-series', async (event, seriesId) => {
   try {
     return { success: true, data: databaseService.getSermonsBySeries(seriesId) };
   } catch (error) {
@@ -793,7 +849,7 @@ ipcMain.handle('db-sermons-by-series', async (event, seriesId) => {
   }
 });
 
-ipcMain.handle('db-last-indexed', async (event) => {
+handleDatabase('db-last-indexed', async (event) => {
   try {
     return { success: true, data: databaseService.getLastIndexed() };
   } catch (error) {
@@ -801,7 +857,7 @@ ipcMain.handle('db-last-indexed', async (event) => {
   }
 });
 
-ipcMain.handle('db-sermon-details', async (event, sermonId) => {
+handleDatabase('db-sermon-details', async (event, sermonId) => {
   try {
     return { success: true, data: databaseService.getSermonDetails(sermonId) };
   } catch (error) {
@@ -809,7 +865,7 @@ ipcMain.handle('db-sermon-details', async (event, sermonId) => {
   }
 });
 
-ipcMain.handle('db-update-sermon', async (event, sermonId, updates) => {
+handleDatabase('db-update-sermon', async (event, sermonId, updates) => {
   // Edits go to sermon_overrides, which the indexer never writes, but stay
   // blocked while it runs: a --reindex run deletes sermons (and so their
   // overrides), and the connection is reopened when the run ends
@@ -825,7 +881,7 @@ ipcMain.handle('db-update-sermon', async (event, sermonId, updates) => {
 });
 
 // Drop a user's edit of one field (back to the indexed value)
-ipcMain.handle('db-revert-sermon-field', async (event, sermonId, field) => {
+handleDatabase('db-revert-sermon-field', async (event, sermonId, field) => {
   if (isIndexerRunning()) {
     return { success: false, error: INDEXER_BUSY_ERROR };
   }
@@ -836,7 +892,7 @@ ipcMain.handle('db-revert-sermon-field', async (event, sermonId, field) => {
   }
 });
 
-ipcMain.handle('db-toggle-archive', async (event, sermonId) => {
+handleDatabase('db-toggle-archive', async (event, sermonId) => {
   if (isIndexerRunning()) {
     return { success: false, error: INDEXER_BUSY_ERROR };
   }
@@ -852,7 +908,7 @@ ipcMain.handle('db-toggle-archive', async (event, sermonId) => {
 // search:query, scripture:*, sermons:*, series:list, locations:list,
 // stats:overview: read-only, same {success, data|error} envelope as above
 for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
-  ipcMain.handle(channel, async (event, ...args) => {
+  handleDatabase(channel, async (event, ...args) => {
     try {
       return { success: true, data: handler(databaseService, ...args) };
     } catch (error) {
@@ -864,7 +920,7 @@ for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
 // Writes for the new UI (sermons:update, sermons:revert, sermons:setArchived):
 // blocked while the indexer runs, like the legacy edit channels
 for (const [channel, handler] of Object.entries(WRITE_HANDLERS)) {
-  ipcMain.handle(channel, async (event, ...args) => {
+  handleDatabase(channel, async (event, ...args) => {
     if (isIndexerRunning()) {
       return { success: false, error: INDEXER_BUSY_ERROR };
     }
@@ -933,6 +989,61 @@ ipcMain.handle('topics-proposal-discard', async () => {
   } catch (error) {
     return { success: false, error: error.message };
   }
+});
+
+// ===== The sermon folder and database files =====
+
+// New, changed and missing documents since the last index run (Overview).
+// null when there is no library to compare with.
+handleDatabase('library-changes', async () => {
+  try {
+    // The folder the open database resolves its paths against (the config's
+    // can be newer while an indexing run holds the old one)
+    const root = databaseService.rootFolder || configManager.get('sermonFolder');
+    if (!databaseService.isConnected() || !root || !fs.existsSync(root)) {
+      return { success: true, data: null };
+    }
+    if (isIndexerRunning()) return { success: false, error: 'The indexer is running: check again when it finishes' };
+    const sermons = databaseService.queryAll('SELECT filepath, file_hash, last_modified, archived FROM sermons');
+    const result = await compareWithIndex(root, sermons, (stored) => databaseService.resolveDocumentPath(stored), {
+      claude: !!configManager.get('enableClaudeIntegration'),
+    });
+    return { success: true, data: { ...result, checkedAt: new Date().toISOString() } };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// A folder about to be chosen as the sermon folder (first-run setup)
+ipcMain.handle('inspect-sermon-folder', async (event, folder) => {
+  try {
+    if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new Error('Not a full path');
+    return { success: true, data: await inspectSermonFolder(folder) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Is this file a Preach It library database? Opened read-only, never changed.
+ipcMain.handle('inspect-database', async (event, file) => {
+  try {
+    if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('Not a full path');
+    if (!fs.existsSync(file)) return { success: true, data: { exists: false, valid: false } };
+    return { success: true, data: { exists: true, ...DatabaseService.inspect(file) } };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Save dialog for a new library database (first-run setup, Settings)
+ipcMain.handle('choose-new-database', async (event, defaultFolder) => {
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Create a library database',
+    defaultPath: path.join(typeof defaultFolder === 'string' && defaultFolder ? defaultFolder : app.getPath('documents'), 'sermon_index.db'),
+    filters: [{ name: 'Library database', extensions: ['db'] }],
+    properties: ['createDirectory'],
+  });
+  return result.canceled ? null : result.filePath || null;
 });
 
 // ===== Sermon documents =====

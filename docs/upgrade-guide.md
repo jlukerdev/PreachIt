@@ -2,7 +2,7 @@
 
 Do this once, after the UI refresh is finished and built.
 
-**Current state:** up to date through Phase 4, app version 2.1.0, database schema v6 (Phase 4 adds the topic tables). Phases 5–6 are not built yet. This guide gets updated as each phase lands.
+**Current state:** up to date through Phase 5, app version 2.2.0, database schema v7 (Phase 4 adds the topic tables, Phase 5 the location names). Phase 6 is not built yet. This guide gets updated as each phase lands.
 
 ## 1. Before you start
 1. Quit Preach It.
@@ -25,6 +25,8 @@ Open the DMG and drag Preach It into Applications, replacing the old app. The bu
 2. Click **Upgrade database**. Before it changes anything, it writes `sermon_index.db.pre-v<N>.backup` next to the database. It takes a few seconds.
 3. Run **one normal index** with Claude off. This fills in each sermon's body text for full-text search and costs nothing.
 
+**Your API key moves to the Keychain.** On the first launch, the app encrypts the Anthropic API key from `config.json` with the macOS Keychain and removes the plain-text copy. macOS may ask to let Preach It use its "Safe Storage" Keychain item: click **Always Allow**. Because the build isn't Developer ID signed, macOS can ask again after you install a new build. If you click Deny, or the key can't be read for another reason, Settings → AI says so: enter the key again there. Settings only shows the key's last four characters from now on.
+
 ## 4. Optional: better scripture roles (costs API calls)
 Your custom prompt (`~/.sermon-index/prompt_template.txt`) still asks for the old "primary" scripture flag. It keeps working, but to get the new main / reading / supporting / mention roles:
 1. In Settings → Prompt template, click **Reset to Default**. Copy out any custom wording first if you want to keep it, then merge it back in.
@@ -43,16 +45,25 @@ The upgrade turns every theme and category into a topic, so at first Topics list
 
 Your custom prompt template has no `{topics}` placeholder. You don't need to change it: once the topics are applied, the topic list and how to use it are added after the sermon text automatically. To put the list somewhere specific, add `{topics}` to the template (Settings → AI shows it in the default).
 
-## 6. The new interface
+## 6. Merge location names
+The same church is often written several ways in the documents ("OGBC", "Oak Grove Baptist Church", "OGBC (online service)"). Merging shows them under one name in lists, filters and counts. Documents and sermons don't change, and a merge can be undone.
+1. Go to Settings → **Locations** (the Locations card → **Manage locations**, or the Locations tile on the Overview).
+2. **Suggested merges** lists names that look like the same place. Click **Merge** for those that are, or **Not the same place** to stop suggesting it.
+3. To merge anything else, click **Rename or merge…** on a location and type or choose the name to show it under. The same dialog renames a location, and **Separate** undoes a merge.
+
+No Claude calls. A full re-index keeps the merges.
+
+## 7. The new interface
 From 2.0 the app opens in the new interface, even if you used the original one before.
 1. In Settings → Appearance, pick **Dark**, **Light** or **System**.
 2. Press **⌘K** anywhere to search: a passage (`Rom 8`), words (`forgiveness`), or both (`rom 8 suffering`). **Scriptures** browses by book, chapter and verse. **⌘/** lists the shortcuts.
 3. **Topics** lists the topics by group with sermon counts. Choose one to see its sermons, or several to find sermons with all of them (or any, with the switch). Words, year and book narrow it further. In a sermon's detail pane, **Edit topics** changes its topics; re-indexing keeps your choice, and **Revert** goes back to Claude's.
-4. The original interface is still there for this release: Settings → Interface → **Use classic interface** (its Settings has a button to come back). The next release removes it.
+4. **Overview** is the start page: recently preached, this week in past years, sermons per year, Bible coverage, and how many documents in the sermon folder are new or changed since the last index run (with **Index now**).
+5. The original interface is still there for this release: Settings → Interface → **Use classic interface** (its Settings has a button to come back). The next release removes it.
 
 Your settings, edits and archived sermons are shared by both interfaces. Edits made in the new one are stored the same way (as overrides), so the original interface shows them too.
 
-## 7. Check it worked
+## 8. Check it worked
 - [ ] The upgrade banner is gone.
 - [ ] Your sermon count matches what it was before.
 - [ ] Edited titles and summaries, and archived sermons, are still the same.
@@ -61,8 +72,11 @@ Your settings, edits and archived sermons are shared by both interfaces. Edits m
 - [ ] **Open document** opens the file in Word.
 - [ ] Settings → Topics says **Curated** with about 120 topics in about 15 groups.
 - [ ] In Topics, choosing **Trust in God** and then **Suffering** lists only sermons with both, and the count beside Suffering matched that number before you chose it.
+- [ ] Settings → AI says **Anthropic API key saved …** with the last four characters of your key, and "Encrypted with the macOS Keychain".
+- [ ] After merging in Settings → Locations, OGBC lists about 230 sermons, and clicking its count lists the same number in Sermons.
+- [ ] The Overview's Index status says what changed in the sermon folder since the last run, or "Up to date".
 
-## 8. If something goes wrong
+## 9. If something goes wrong
 1. Quit the app.
 2. Rename the broken `sermon_index.db` out of the way.
 3. Put back your copy from step 1.3, or the newest `sermon_index.db.pre-v<N>.backup` (renamed to `sermon_index.db`). If only the topic step went wrong, the oldest `sermon_index.db.pre-topics-….backup` is the database just before the first **Apply** (each later Apply leaves a newer one).
@@ -71,3 +85,4 @@ Your settings, edits and archived sermons are shared by both interfaces. Edits m
 ## Added by later phases
 <!-- Add each phase's upgrade steps here as it lands (new migrations, re-index needs, settings changes). -->
 - Phase 4 (2.1.0): the topic tables come with the same **Upgrade database** step (schema v6); the topic step is section 5.
+- Phase 5 (2.2.0): the location tables come with the same **Upgrade database** step (schema v7); merging names is section 6. The API key moves into the Keychain on first launch (section 3). The new first-run setup only opens by itself when no sermon folder is set, so it never appears for an existing library (even if OneDrive hasn't synced the database yet).

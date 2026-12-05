@@ -65,3 +65,22 @@ describe.each(['dark', 'light'] as const)('%s theme', (theme) => {
     }
   }
 });
+
+// Heat cells (HeatCell.svelte) mix the accent into bg-surface up to the
+// theme's --heat-max; text-primary must pass AA on every shade up to it.
+describe.each(['dark', 'light'] as const)('%s theme heat cells', (theme) => {
+  const tokens = themeTokens(theme);
+  const block = new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`).exec(css)![1];
+  const heatMax = Number(/--heat-max:\s*(\d+(?:\.\d+)?)%/.exec(block)?.[1]);
+  const mix = (a: string, b: string, p: number) =>
+    '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * p + parseInt(b.slice(i, i + 2), 16) * (1 - p)).toString(16).padStart(2, '0')).join('');
+
+  it('defines --heat-max', () => expect(heatMax).toBeGreaterThan(0));
+
+  it('text-primary on every shade up to --heat-max ≥ 4.5:1', () => {
+    for (let level = 0.12; level <= 1.0001; level += 0.02) {
+      const shade = mix(tokens['accent'], tokens['bg-surface'], (level * heatMax) / 100);
+      expect(contrast(tokens['text-primary'], shade), `${Math.round(level * heatMax)}%`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
