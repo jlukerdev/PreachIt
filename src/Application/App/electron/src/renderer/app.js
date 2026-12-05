@@ -21,6 +21,7 @@ const app = {
         await this.loadConfiguration();
 
         this.setupIPCListeners();
+        await this.syncIndexingState();
         this.initSermonBrowser();
 
         await this.loadLastIndexedTime();
@@ -529,6 +530,16 @@ const app = {
             this.state.stopRequested = false;
             document.getElementById('stop-indexing-btn').disabled = !this.state.indexing;
             alert('Error stopping indexer: ' + error.message);
+        }
+    },
+
+    // After a renderer reload the main process may still be running the indexer
+    async syncIndexingState() {
+        if (!window.electronAPI) return;
+        this.state.indexing = await window.electronAPI.isIndexerRunning();
+        this.setIndexingControls(this.state.indexing);
+        if (this.state.indexing) {
+            this.updateIndexStatus('running');
         }
     },
 

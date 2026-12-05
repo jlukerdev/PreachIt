@@ -274,10 +274,12 @@ ipcMain.handle('save-config', async (event, config) => {
   const saved = configManager.save(config);
   // Pick up a changed database location or sermon folder. Not while the
   // indexer runs: the close handler reloads the database when it exits.
-  if (!isIndexerRunning()) {
-    await openConfiguredDatabase();
-  } else {
+  if (isIndexerRunning()) {
     configSavedDuringIndexing = true;
+  } else if (config.databaseLocation !== databaseService.dbPath
+      || config.sermonFolder !== databaseService.rootFolder
+      || !databaseService.isConnected()) {
+    await openConfiguredDatabase();
   }
   return saved;
 });
@@ -387,12 +389,17 @@ ipcMain.handle('start-indexer', async (event, options) => {
       // run) before views re-query. The indexer only counts as stopped once
       // this is done, so edits stay blocked until then.
       try {
-        if (configSavedDuringIndexing) {
-          await openConfiguredDatabase();
-        } else if (options.databaseLocation) {
-          // Show what was just indexed (the renderer may hold unsaved paths)
-          databaseService.setRootFolder(options.sermonFolder);
+        if (!configSavedDuringIndexing && options.databaseLocation
+            && require('fs').existsSync(options.databaseLocation)) {
+          // Show what was just indexed (the renderer may hold unsaved paths).
+          // The root only changes once the open has succeeded.
           await databaseService.open(options.databaseLocation);
+          databaseService.setRootFolder(options.sermonFolder);
+        }
+        // A save during the run (or during the reopen above) wins
+        if (configSavedDuringIndexing) {
+          configSavedDuringIndexing = false;
+          await openConfiguredDatabase();
         }
       } catch (error) {
         console.error('Error reloading database after indexing:', error);
@@ -416,6 +423,9 @@ ipcMain.handle('start-indexer', async (event, options) => {
     return { success: false, error: error.message };
   }
 });
+
+// Lets a (re)loaded renderer pick up a run that is already in progress
+ipcMain.handle('is-indexer-running', async () => isIndexerRunning());
 
 // Stop indexer
 ipcMain.handle('stop-indexer', async (event) => {
@@ -646,6 +656,10 @@ function resolveSermonDocument(sermonId) {
   }
   if (!sermon.absolute_path || !fs.existsSync(sermon.absolute_path)) {
     throw new Error(`Document not found: ${sermon.absolute_path || sermon.filepath}`);
+  }
+  // Only ever hand Word documents to the OS, whatever the database says
+  if (!/\.(docx?|docm)$/i.test(sermon.absolute_path)) {
+    throw new Error('Not a Word document');
   }
   return sermon.absolute_path;
 }

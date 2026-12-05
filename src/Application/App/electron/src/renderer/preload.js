@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Indexer control
   startIndexer: (options) => ipcRenderer.invoke('start-indexer', options),
   stopIndexer: () => ipcRenderer.invoke('stop-indexer'),
+  isIndexerRunning: () => ipcRenderer.invoke('is-indexer-running'),
 
   // Event listeners
   onIndexerOutput: (callback) => ipcRenderer.on('indexer-output', (event, data) => callback(data)),
