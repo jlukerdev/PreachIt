@@ -29,6 +29,7 @@ import type {
   SermonRow,
   SeriesSummary,
   UiVersion,
+  VerseStats,
 } from './types';
 
 type Ok = { success: boolean; error?: string };
@@ -69,6 +70,7 @@ interface ElectronAPI {
     scripturePassage(params: PassageParams): Promise<IpcResult<PassageResult>>;
     scriptureBooks(options?: { filters?: Filters }): Promise<IpcResult<BookStat[]>>;
     scriptureChapters(bookId: number, options?: { filters?: Filters }): Promise<IpcResult<ChapterStats>>;
+    scriptureVerses(bookId: number, chapter: number, options?: { filters?: Filters }): Promise<IpcResult<VerseStats>>;
     scriptureParse(text: string, options?: { prefix?: boolean }): Promise<IpcResult<ParsedScripture>>;
     listSermons(options?: { filters?: Filters; sort?: ListSort }): Promise<IpcResult<SermonRow[]>>;
     sermonDetail(sermonId: number): Promise<IpcResult<SermonDetail | null>>;
@@ -110,6 +112,8 @@ export const db = {
   scriptureBooks: (filters?: Filters) => unwrap(bridge().v2.scriptureBooks({ filters })),
   scriptureChapters: (bookId: number, filters?: Filters) =>
     unwrap(bridge().v2.scriptureChapters(bookId, { filters })),
+  scriptureVerses: (bookId: number, chapter: number, filters?: Filters) =>
+    unwrap(bridge().v2.scriptureVerses(bookId, chapter, { filters })),
   scriptureParse: (text: string, prefix = false) => unwrap(bridge().v2.scriptureParse(text, { prefix })),
   listSermons: (filters?: Filters, sort?: ListSort) => unwrap(bridge().v2.listSermons({ filters, sort })),
   sermonDetail: (id: number) => unwrap(bridge().v2.sermonDetail(id)),

@@ -5,12 +5,10 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
-  import Search from '@lucide/svelte/icons/search';
-  import BookOpen from '@lucide/svelte/icons/book-open';
-  import Tags from '@lucide/svelte/icons/tags';
   import Sidebar from './lib/shell/Sidebar.svelte';
   import SchemaBanner from './lib/shell/SchemaBanner.svelte';
   import ShortcutsDialog from './lib/shell/ShortcutsDialog.svelte';
+  import CommandPalette from './lib/shell/CommandPalette.svelte';
   import ToastRegion from './lib/components/ToastRegion.svelte';
   import ConfirmHost from './lib/components/ConfirmHost.svelte';
   import EmptyState from './lib/components/EmptyState.svelte';
@@ -20,12 +18,15 @@
   import Series from './views/Series.svelte';
   import Indexing from './views/Indexing.svelte';
   import Settings from './views/Settings.svelte';
-  import ComingSoon from './views/ComingSoon.svelte';
+  import Search from './views/Search.svelte';
+  import Scriptures from './views/Scriptures.svelte';
+  import Topics from './views/Topics.svelte';
   import KitchenSink from './views/KitchenSink.svelte';
-  import { route, startRouter, navigate, navigateHash, viewHref, back, forward } from './lib/router.svelte';
+  import { route, startRouter, navigateHash, viewHref, back, forward } from './lib/router.svelte';
   import { initApp } from './lib/stores/app.svelte';
   import { initIndexer } from './lib/stores/indexer.svelte';
   import { dialogs } from './lib/stores/dialogs.svelte';
+  import { palette, openPalette } from './lib/stores/palette.svelte';
   import { bridge } from './lib/api';
   import { MAIN_NAV } from './lib/nav';
   import { inTextField, runShortcut } from './lib/shortcuts';
@@ -76,7 +77,7 @@
     return off;
   });
 
-  const modalOpen = () => !!dialogs.current || shortcutsOpen || !!document.querySelector('dialog[open]');
+  const modalOpen = () => !!dialogs.current || shortcutsOpen || palette.open || !!document.querySelector('dialog[open]');
 
   function keydown(event: KeyboardEvent) {
     if (event.defaultPrevented) return;
@@ -97,10 +98,9 @@
       switch (key.toLowerCase()) {
         case 'k':
           event.preventDefault();
-          // Phase 3: Search must focus its field when shown (this runs
-          // before the route changes, so the handler can't rely on it)
-          void navigate('/search');
-          runShortcut('focus-search');
+          // On the Search page its own box takes it; elsewhere the palette
+          if (current === 'search' && runShortcut('focus-search')) return;
+          openPalette();
           return;
         case ',':
           event.preventDefault();
@@ -161,21 +161,9 @@
     <SchemaBanner />
     <div class="views">
       {#if visited.overview}<div class="view" data-view="overview" hidden={current !== 'overview'}><Overview /></div>{/if}
-      {#if visited.search}
-        <div class="view" data-view="search" hidden={current !== 'search'}>
-          <ComingSoon title="Search" icon={Search} description="One search box for passages and words in your sermons arrives in the next update." />
-        </div>
-      {/if}
-      {#if visited.scriptures}
-        <div class="view" data-view="scriptures" hidden={current !== 'scriptures'}>
-          <ComingSoon title="Scriptures" icon={BookOpen} description="Browsing by book, chapter and passage arrives in the next update." />
-        </div>
-      {/if}
-      {#if visited.topics}
-        <div class="view" data-view="topics" hidden={current !== 'topics'}>
-          <ComingSoon title="Topics" icon={Tags} description="Topics replace Categories and Themes once the topic list has been tidied up." />
-        </div>
-      {/if}
+      {#if visited.search}<div class="view" data-view="search" hidden={current !== 'search'}><Search active={current === 'search'} /></div>{/if}
+      {#if visited.scriptures}<div class="view" data-view="scriptures" hidden={current !== 'scriptures'}><Scriptures active={current === 'scriptures'} /></div>{/if}
+      {#if visited.topics}<div class="view" data-view="topics" hidden={current !== 'topics'}><Topics active={current === 'topics'} /></div>{/if}
       {#if visited.sermons}<div class="view" data-view="sermons" hidden={current !== 'sermons'}><Sermons active={current === 'sermons'} /></div>{/if}
       {#if visited.series}<div class="view" data-view="series" hidden={current !== 'series'}><Series active={current === 'series'} /></div>{/if}
       {#if visited.indexing}<div class="view" data-view="indexing" hidden={current !== 'indexing'}><Indexing /></div>{/if}
@@ -195,6 +183,7 @@
 <ToastRegion />
 <ConfirmHost />
 <ShortcutsDialog bind:open={shortcutsOpen} />
+<CommandPalette />
 
 <style>
   .shell {

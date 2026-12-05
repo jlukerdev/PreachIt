@@ -20,6 +20,8 @@ export type {
   BookStat,
   ChapterStat,
   ChapterStats,
+  VerseStat,
+  VerseStats,
   SearchParams,
   SearchResult,
   EntityTopic,

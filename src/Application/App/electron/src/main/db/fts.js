@@ -62,6 +62,7 @@ const SPACE = /\s/;
  * @property {string} text    the word or phrase as typed (never contains '"')
  * @property {boolean} phrase came from "quotes"
  * @property {boolean} prefix match as a prefix (only ever the last term)
+ * @property {number} start   where `text` begins in the input
  *
  * @typedef {Object} ParsedQuery
  * @property {Term[][]} groups  OR-separated groups of ANDed terms (no empty groups)
@@ -81,7 +82,7 @@ function scan(text) {
     if (QUOTES.test(ch)) {
       let end = i + 1;
       while (end < text.length && !QUOTES.test(text[end])) end += 1;
-      tokens.push({ kind: 'phrase', text: text.slice(i + 1, end), open: end >= text.length });
+      tokens.push({ kind: 'phrase', text: text.slice(i + 1, end), open: end >= text.length, start: i + 1 });
       i = end + 1;
       continue;
     }
@@ -91,7 +92,7 @@ function scan(text) {
     if (/^-+$/.test(word) && end < text.length && QUOTES.test(text[end])) {
       tokens.push({ kind: 'minus' }); // -"phrase"
     } else {
-      tokens.push({ kind: 'word', text: word });
+      tokens.push({ kind: 'word', text: word, start: i });
     }
     i = end;
   }
@@ -131,16 +132,19 @@ function parseQuery(input) {
     }
 
     let termText = token.text;
+    let start = token.start;
     let negated = negateNext;
     negateNext = false;
     if (token.kind === 'word' && termText.startsWith('-')) {
       negated = true;
-      termText = termText.replace(/^-+/, '');
+      const stripped = termText.replace(/^-+/, '');
+      start += termText.length - stripped.length;
+      termText = stripped;
     }
     if (!SEARCHABLE.test(termText) || count >= MAX_TERMS) continue;
     count += 1;
 
-    const term = { text: termText, phrase: token.kind === 'phrase', prefix: false };
+    const term = { text: termText, phrase: token.kind === 'phrase', prefix: false, start };
     (negated ? excludes : groups[groups.length - 1]).push(term);
     if (!negated) last = { term, open: !!token.open };
   }

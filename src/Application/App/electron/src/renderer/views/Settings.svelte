@@ -336,7 +336,7 @@
         <div class="setting">
           <div>
             <p class="setting-label">Classic interface</p>
-            <p class="setting-hint">The previous design, kept while Search, Scriptures and Topics are rebuilt here. You can switch back from its Settings.</p>
+            <p class="setting-hint">The previous design, kept for this release only. You can switch back from its Settings.</p>
           </div>
           <Button onclick={useClassic}>Use classic interface</Button>
         </div>

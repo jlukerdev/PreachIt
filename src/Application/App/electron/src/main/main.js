@@ -7,8 +7,8 @@ const { IPC_HANDLERS, WRITE_HANDLERS } = require('./db/queries');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer selection =====
-// Two renderers ship until the new one replaces the old (Phase 3.5): the
-// Svelte app (src/renderer, built to renderer-dist/) and the original one
+// Two renderers ship for one more release: the Svelte app (src/renderer,
+// built to renderer-dist/; the default from 2.0) and the original one
 // (src/renderer-legacy). Config `uiVersion` picks one; --legacy-ui and
 // --new-ui override it for a single launch.
 const APP_ROOT = path.join(__dirname, '../..');
@@ -421,7 +421,8 @@ ipcMain.handle('switch-ui', async (event, version) => {
     return { success: false, error: 'The new interface is not built in this copy of the app (run npm run build:renderer).' };
   }
   try {
-    if (!configManager.set('uiVersion', version)) {
+    const config = configManager.load();
+    if (!configManager.save({ ...config, uiVersion: version, uiVersionChosen: true })) {
       return { success: false, error: 'Could not save settings' };
     }
     uiVersion = version;

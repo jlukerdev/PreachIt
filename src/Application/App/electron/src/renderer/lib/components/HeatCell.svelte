@@ -12,10 +12,15 @@
     href?: string;
     onclick?: () => void;
     title?: string;
+    /** the page or item being shown (aria-current) */
+    current?: boolean;
+    /** take part in a roving-focus group (lib/roving.ts) */
+    roving?: boolean;
     children?: Snippet;
   }
 
-  let { value, max, label, href, onclick, title, children }: Props = $props();
+  let { value, max, label, href, onclick, title, current = false, roving = false, children }: Props = $props();
+  const ariaCurrent = $derived(current ? (href ? 'page' : 'true') : undefined);
   const strength = $derived(value <= 0 || max <= 0 ? 0 : 8 + Math.round((Math.min(value, max) / max) * 92));
   // Above ~70% the shade is dark/bright enough to need the on-accent text
   const strong = $derived(strength > 70);
@@ -26,9 +31,9 @@
 {/snippet}
 
 {#if href}
-  <a class="cell" class:zero={value <= 0} class:strong {href} {title} style:--heat="{strength}%">{@render body()}</a>
+  <a class="cell" class:zero={value <= 0} class:strong class:current {href} {title} aria-current={ariaCurrent} data-roving={roving ? '' : undefined} style:--heat="{strength}%">{@render body()}</a>
 {:else if onclick}
-  <button type="button" class="cell" class:zero={value <= 0} class:strong {title} {onclick} style:--heat="{strength}%">{@render body()}</button>
+  <button type="button" class="cell" class:zero={value <= 0} class:strong class:current {title} {onclick} aria-current={ariaCurrent} data-roving={roving ? '' : undefined} style:--heat="{strength}%">{@render body()}</button>
 {:else}
   <div class="cell" class:zero={value <= 0} class:strong {title} style:--heat="{strength}%">{@render body()}</div>
 {/if}
@@ -59,6 +64,10 @@
   a.cell:hover,
   button.cell:hover {
     border-color: var(--text-secondary);
+  }
+  .current {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 1px;
   }
   .label {
     font-size: var(--text-12);

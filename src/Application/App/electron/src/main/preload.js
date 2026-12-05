@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     scripturePassage: (params) => ipcRenderer.invoke('scripture:passage', params),
     scriptureBooks: (options) => ipcRenderer.invoke('scripture:books', options),
     scriptureChapters: (bookId, options) => ipcRenderer.invoke('scripture:chapters', bookId, options),
+    scriptureVerses: (bookId, chapter, options) => ipcRenderer.invoke('scripture:verses', bookId, chapter, options),
     scriptureParse: (text, options) => ipcRenderer.invoke('scripture:parse', text, options),
     listSermons: (options) => ipcRenderer.invoke('sermons:list', options),
     sermonDetail: (sermonId) => ipcRenderer.invoke('sermons:detail', sermonId),

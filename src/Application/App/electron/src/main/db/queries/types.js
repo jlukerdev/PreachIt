@@ -27,6 +27,7 @@
  * | scripture:passage  | scripturePassage   | PassageParams                     | PassageResult     |
  * | scripture:books    | scriptureBooks     | {filters?}                        | BookStat[]        |
  * | scripture:chapters | scriptureChapters  | bookId, {filters?}                | ChapterStats      |
+ * | scripture:verses   | scriptureVerses    | bookId, chapter, {filters?}       | VerseStats        |
  * | scripture:parse    | scriptureParse     | text, {prefix?}                   | ParsedScripture   |
  * | sermons:list       | listSermons        | {filters?, sort?}                 | SermonRow[]       |
  * | sermons:detail     | sermonDetail       | sermonId                          | SermonDetail|null |
@@ -190,6 +191,24 @@
  * @typedef {{book: BookStat, chapters: ChapterStat[]}} ChapterStats
  */
 
+/**
+ * @typedef {Object} VerseStat
+ * @property {number} verse
+ * @property {number} sermonCount    sermons citing the verse; = scripturePassage({q: "Book c:v"}).total
+ * @property {number} mainCount      of those, sermons with it in a main text (= that click's role 'main' hits)
+ * @property {number} specificCount  sermons citing it in a reference narrower than the whole chapter
+ */
+
+/**
+ * scripture:verses; one entry per verse of the chapter.
+ * @typedef {Object} VerseStats
+ * @property {{id: number, name: string}} book
+ * @property {number} chapter
+ * @property {number} verseCount
+ * @property {number} wholeChapter   sermons citing the whole chapter (or more) in some reference
+ * @property {VerseStat[]} verses
+ */
+
 // ---------------------------------------------------------------- search
 
 /**
@@ -212,9 +231,13 @@
  * @property {(PassageResult & {passageTotal: number, textFilter: string|null})|null} passage
  *   null when q doesn't start with a reference. textFilter: the words that
  *   narrowed hits (null = none); passageTotal: hits before that narrowing.
- * @property {{hits: TextHit[], total: number, mode: 'all'|'any'|null}} text
+ * @property {{hits: TextHit[], total: number, mode: 'all'|'any'|null, suggestion: string|null}} text
  *   total: all matches (hits is one page). mode 'all' = every word matched;
  *   'any' = nothing matched them all, so any word counts; null = no text.
+ *   suggestion: when no sermon has every word (mode 'any', or nothing at
+ *   all), the whole query with each word found nowhere in the library
+ *   replaced by the closest word that is, if that finds sermons under the
+ *   same filters ("Did you mean"); else null.
  * @property {{topics: EntityTopic[], series: EntitySeries[]}} entities
  * @property {Facets|null} facets
  */

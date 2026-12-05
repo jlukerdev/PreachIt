@@ -32,6 +32,15 @@ function checkCountsMatchClicks(Q, svc, { filters = {}, queries = [] } = {}) {
       const chapter = Q.scripturePassage(svc, { bookId: book.id, chapter: ch.chapter, filters });
       expect(`${book.name} ${ch.chapter}`, ch.sermonCount, chapter.total);
       expect(`${book.name} ${ch.chapter} main`, ch.mainCount, chapter.byRole.main);
+      if (ch.sermonCount === 0) continue;
+      // Verse ribbon vs the passage page for one verse
+      const base = book.id * 1e6 + ch.chapter * 1e3;
+      for (const v of Q.verseStats(svc, book.id, ch.chapter, { filters }).verses) {
+        if (v.sermonCount === 0) continue;
+        const verse = Q.scripturePassage(svc, { qs: base + v.verse, qe: base + v.verse, filters });
+        expect(`${book.name} ${ch.chapter}:${v.verse}`, v.sermonCount, verse.total);
+        expect(`${book.name} ${ch.chapter}:${v.verse} main`, v.mainCount, verse.byRole.main);
+      }
     }
   }
 

@@ -51,10 +51,10 @@ class ConfigManager {
       libraryFolders: [],
       // 'dark' | 'light' | 'system'
       theme: 'dark',
-      // 'legacy' (the original renderer) | 'v2' (the Svelte renderer).
-      // The legacy UI stays the default until the new one covers search and
-      // scripture (Phase 3); --legacy-ui / --new-ui override this per launch.
-      uiVersion: 'legacy'
+      // 'v2' (the Svelte renderer, the default from 2.0) | 'legacy' (the
+      // original renderer, kept for one release). --legacy-ui / --new-ui
+      // override this per launch.
+      uiVersion: 'v2'
     };
 
     this.ensureConfigDir();
@@ -70,7 +70,13 @@ class ConfigManager {
     try {
       if (fs.existsSync(this.configFile)) {
         const data = fs.readFileSync(this.configFile, 'utf-8');
-        return { ...this.defaultConfig, ...JSON.parse(data) };
+        const saved = JSON.parse(data);
+        const config = { ...this.defaultConfig, ...saved };
+        // Before 2.0 every save wrote the then-default uiVersion 'legacy', so
+        // a saved value only counts when the user picked it (switch-ui sets
+        // uiVersionChosen); otherwise 2.0 moves everyone to the new UI once
+        if (!saved.uiVersionChosen) config.uiVersion = this.defaultConfig.uiVersion;
+        return config;
       }
     } catch (error) {
       console.error('Error loading config:', error);

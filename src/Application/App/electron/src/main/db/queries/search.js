@@ -12,6 +12,7 @@ const {
   FILTER_SQL, filterParams, intOption, sortOption, sermonRowsById, asciiLower, byDate, uniqueNames,
 } = require('./common');
 const { passageHits, countByRole, toPassageRef, overlapMatches } = require('./passage');
+const { suggestText } = require('./suggest');
 
 /** @typedef {import('./types').SearchParams} SearchParams */
 /** @typedef {import('./types').SearchResult} SearchResult */
@@ -215,6 +216,14 @@ function searchUnified(svc, params = {}) {
   }
 
   const found = textSearch(svc, text, { params: filterArgs, sort, limit, offset });
+  // Nothing has every word: offer the query with misspelt words corrected
+  let suggestion = null;
+  if (text && (found.total === 0 || found.mode === 'any')) {
+    const corrected = suggestText(svc, text, filterArgs, { anyFound: found.total > 0 });
+    const whole = q.trim();
+    const head = whole.endsWith(text) ? whole.slice(0, whole.length - text.length) : '';
+    if (corrected) suggestion = head + corrected;
+  }
   // Name chips: the text's positive terms (not -exclusions); for a bare
   // passage ("Romans 8"), its book names
   const entityText = text
@@ -229,7 +238,7 @@ function searchUnified(svc, params = {}) {
   return {
     query: { q, passage: passage ? passage.display : null, text },
     passage,
-    text: { hits: found.hits, total: found.total, mode: found.mode },
+    text: { hits: found.hits, total: found.total, mode: found.mode, suggestion },
     entities,
     facets,
   };

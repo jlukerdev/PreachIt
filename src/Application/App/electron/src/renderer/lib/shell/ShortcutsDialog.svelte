@@ -12,7 +12,7 @@
     {
       name: 'Everywhere',
       items: [
-        [join('K'), 'Search'],
+        [join('K'), 'Search (the Search page’s box when it is open)'],
         [`${join('1')} – ${join('6')}`, 'Overview, Search, Scriptures, Topics, Sermons, Series'],
         [join(','), 'Settings'],
         [`${join('[')}  ${join(']')}`, 'Back / forward'],
@@ -23,9 +23,17 @@
       name: 'Lists and details',
       items: [
         [join('F'), 'Filter the page'],
-        ['↑  ↓', 'Previous / next sermon'],
+        ['↑  ↓', 'Previous / next sermon or result'],
+        [join('↵'), 'Open the result’s document (search results)'],
         [join('O'), 'Open the sermon document'],
         ['Esc', 'Close the detail pane or dialog'],
+      ],
+    },
+    {
+      name: 'Scriptures',
+      items: [
+        [join('F'), 'Find a passage'],
+        ['←  →', 'Move along the chapter strip or verse bars'],
       ],
     },
   ]);
