@@ -105,6 +105,11 @@ class ScriptureRef:
     start_idx: int
     end_idx: int
     display: str
+    # 1-based verse numbers across the whole canon (Genesis 1:1 = 1), so a
+    # range's length in verses is end_ord - start_ord + 1. None when the book
+    # data lacks verse counts or isn't the full canon in order.
+    start_ord: Optional[int] = None
+    end_ord: Optional[int] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -185,6 +190,7 @@ class ScriptureParser:
             else:
                 alias, book_id = row
                 self._add_alias(alias, int(book_id))
+        self._chapter_offsets = _chapter_offsets(self.books)
 
     def _add_alias(self, alias: str, book_id: int) -> None:
         key = normalize_alias(alias)
@@ -459,7 +465,14 @@ class ScriptureParser:
             start_idx=start,
             end_idx=end,
             display=format_reference(book, c1, v1, c2, v2),
+            start_ord=self._verse_ord(book["id"], c1, v1),
+            end_ord=self._verse_ord(book["id"], c2, v2),
         )
+
+    def _verse_ord(self, book_id: int, chapter: int, verse: int) -> Optional[int]:
+        if self._chapter_offsets is None:
+            return None
+        return self._chapter_offsets[book_id][chapter - 1] + verse
 
 
 def format_reference(book: Dict[str, Any], c1: int, v1: int, c2: int, v2: int) -> str:
@@ -481,6 +494,25 @@ def format_reference(book: Dict[str, Any], c1: int, v1: int, c2: int, v2: int) -
     if c1 == c2:
         return "%s %d:%d" % (name, c1, v1) if v1 == v2 else "%s %d:%d-%d" % (name, c1, v1, v2)
     return "%s %d:%d-%d:%d" % (name, c1, v1, c2, v2)
+
+
+def _chapter_offsets(books: Dict[int, Dict[str, Any]]) -> Optional[Dict[int, List[int]]]:
+    """Verses before each chapter, counted across the canon, per book id.
+
+    None unless the books are ids 1..N, all with verse counts.
+    """
+    ids = sorted(books)
+    if ids != list(range(1, len(ids) + 1)) or any(not books[i]["verse_counts"] for i in ids):
+        return None
+    offsets: Dict[int, List[int]] = {}
+    total = 0
+    for book_id in ids:
+        starts = []
+        for count in books[book_id]["verse_counts"]:
+            starts.append(total)
+            total += count
+        offsets[book_id] = starts
+    return offsets
 
 
 def _at_list_end(s: str, pos: int) -> bool:

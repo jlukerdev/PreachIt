@@ -12,6 +12,9 @@ Rules for writing a migration:
   ``rollback()`` or ``executescript()`` (which commits first), so a failure
   rolls back the whole migration.
 - Never edit a migration that has shipped; add a new one instead.
+- ``up(conn, report)`` may take a second argument: a callback
+  ``report(message, level="info")`` for progress and warnings (e.g. data the
+  migration could not convert). It is never None.
 
 Databases created before this framework have no ``schema_version`` table. If
 one already holds the original schema (a ``sermons`` table exists), it is
@@ -22,6 +25,7 @@ nothing else). The Electron app never migrates; it only reads the version.
 """
 
 import importlib
+import inspect
 import pkgutil
 import re
 import shutil
@@ -134,6 +138,18 @@ def _backup(conn: sqlite3.Connection, db_path: Union[str, Path], target_version:
     return destination
 
 
+def _call_up(migration: Migration, conn: sqlite3.Connection, report: Callable[..., None]) -> None:
+    """Run ``up(conn)`` or, when it takes a second argument, ``up(conn, report)``."""
+    try:
+        takes_report = len(inspect.signature(migration.up).parameters) >= 2
+    except (TypeError, ValueError):
+        takes_report = False
+    if takes_report:
+        migration.up(conn, report)
+    else:
+        migration.up(conn)
+
+
 def _ensure_version_table(conn: sqlite3.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS schema_version (
@@ -241,10 +257,10 @@ def run_migrations(
                         # CREATE ... IF NOT EXISTS, so this adds what's missing
                         # and leaves existing tables and rows alone.
                         report(f"Existing database lacks {', '.join(missing)}; creating", "warning")
-                        m.up(conn)
+                        _call_up(m, conn, report)
                     _record(conn, m.version, f"{m.name} (existing database)")
                 else:
-                    m.up(conn)
+                    _call_up(m, conn, report)
                     _record(conn, m.version, m.name)
 
             try:

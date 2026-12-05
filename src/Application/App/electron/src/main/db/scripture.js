@@ -48,6 +48,8 @@ const CHAPTER_FACTOR = 1000;
  * @property {number} start_idx   book_id*1e6 + chapter*1e3 + verse
  * @property {number} end_idx
  * @property {string} display
+ * @property {number|null} start_ord   1-based verse number across the canon (Genesis 1:1 = 1)
+ * @property {number|null} end_ord     null without verse counts for the full canon
  *
  * @typedef {{refs: ScriptureRef[], error: string|null}} ParseResult
  * @typedef {{refs: ScriptureRef[], rest: string, error: string|null}} PrefixResult
@@ -150,6 +152,28 @@ function coerceBook(raw) {
 }
 
 /** @param {Book} book @param {number} chapter */
+/**
+ * Verses before each chapter, counted across the canon, per book id; null
+ * unless the books are ids 1..N, all with verse counts.
+ * @param {Map<number, Book>} bookMap
+ * @returns {Map<number, number[]>|null}
+ */
+function computeChapterOffsets(bookMap) {
+  const ids = [...bookMap.keys()].sort((a, b) => a - b);
+  if (ids.some((id, i) => id !== i + 1) || ids.some((id) => !bookMap.get(id).verse_counts)) return null;
+  const offsets = new Map();
+  let total = 0;
+  for (const id of ids) {
+    const starts = [];
+    for (const count of bookMap.get(id).verse_counts) {
+      starts.push(total);
+      total += count;
+    }
+    offsets.set(id, starts);
+  }
+  return offsets;
+}
+
 function lastVerse(book, chapter) {
   return book.verse_counts ? book.verse_counts[chapter - 1] : 999;
 }
@@ -216,6 +240,12 @@ function createParser({ books, aliases = [] }) {
     if (Array.isArray(row)) addAlias(row[0], Number(row[1]));
     else addAlias(row.alias, Number(row.book_id));
   }
+  const chapterOffsets = computeChapterOffsets(bookMap);
+
+  /** 1-based verse number across the canon, or null (see computeChapterOffsets). */
+  function verseOrd(bookId, chapter, verse) {
+    return chapterOffsets ? chapterOffsets.get(bookId)[chapter - 1] + verse : null;
+  }
 
   // -- validation and construction ------------------------------------------
 
@@ -250,6 +280,8 @@ function createParser({ books, aliases = [] }) {
       start_idx: start,
       end_idx: end,
       display: formatReference(book, c1, v1, c2, v2),
+      start_ord: verseOrd(book.id, c1, v1),
+      end_ord: verseOrd(book.id, c2, v2),
     };
   }
 

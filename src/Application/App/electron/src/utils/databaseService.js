@@ -12,17 +12,38 @@
 
 const Database = require('better-sqlite3');
 const path = require('path');
-const { normalizeAlias } = require('../main/db/scripture');
+const { createParser, normalizeAlias } = require('../main/db/scripture');
 
 // Schema version this app's queries are written for. Must equal the Python
 // indexer's migrations.CURRENT_VERSION (tests/python/test_schema_version_sync.py
 // checks this). The app never migrates: an older database is upgraded by
 // running the indexer with migrateOnly.
-const REQUIRED_SCHEMA_VERSION = 3;
+const REQUIRED_SCHEMA_VERSION = 4;
 
 // Sermon fields a user can edit. Edits are stored in sermon_overrides (never
 // written by the indexer) and read back through the v_sermons view.
 const OVERRIDABLE_FIELDS = ['title', 'summary', 'preached_date', 'preached_location'];
+
+// scripture_refs roles, strongest first, and their ranking weights
+const ROLE_WEIGHT = { main: 3, reading: 2, supporting: 1, mention: 0 };
+const ROLE_NAMES = ['mention', 'supporting', 'reading', 'main'];
+const roleWeightSql = (t) =>
+    `CASE ${t}.role WHEN 'main' THEN 3 WHEN 'reading' THEN 2 WHEN 'supporting' THEN 1 ELSE 0 END`;
+const roleOrderSql = (t) =>
+    `CASE ${t}.role WHEN 'main' THEN 0 WHEN 'reading' THEN 1 WHEN 'supporting' THEN 2 ELSE 3 END`;
+
+// Matches within a sermon: best role, most relevant, narrowest, then citation order
+function sortMatches(matches) {
+    return matches.sort((a, b) =>
+        ROLE_WEIGHT[b.role] - ROLE_WEIGHT[a.role]
+        || (b.relevance ?? 0) - (a.relevance ?? 0)
+        || (a.width ?? Infinity) - (b.width ?? Infinity)
+        || a.ordinal - b.ordinal);
+}
+
+// SQLite's LIKE folds ASCII case only
+const asciiLower = (text) => String(text).replace(/[A-Z]/g, c => c.toLowerCase());
+const TESTAMENT_NAMES = { OT: 'Old Testament', NT: 'New Testament' };
 
 // Same text, treating NULL and '' alike (an unanalysed sermon has '' fields)
 function sameText(a, b) {
@@ -42,6 +63,9 @@ class DatabaseService {
         this.db = null;
         // Prepared statements for the current connection, keyed by SQL
         this.statements = new Map();
+        // Scripture parser for the open database (undefined = not built yet)
+        this.scriptureParser = undefined;
+        this.aliasesByLength = null;
         // Sermon folder that stored document paths are relative to
         this.rootFolder = rootFolder;
     }
@@ -125,6 +149,8 @@ class DatabaseService {
      */
     close() {
         this.statements.clear();
+        this.scriptureParser = undefined;
+        this.aliasesByLength = null;
         if (this.db) {
             this.db.close();
             this.db = null;
@@ -244,7 +270,13 @@ class DatabaseService {
         const totalSeries = this.queryOne('SELECT COUNT(DISTINCT s.id) as count FROM series s INNER JOIN v_sermons ser ON s.id = ser.series_id WHERE ser.archived = 0').count;
         const totalThemes = this.queryOne('SELECT COUNT(*) as count FROM themes').count;
         const totalCategories = this.queryOne('SELECT COUNT(*) as count FROM categories').count;
-        const totalScriptures = this.queryOne('SELECT COUNT(*) as count FROM scriptures').count;
+        // Distinct references (one per verse range, or per raw text when
+        // unparsed) cited by non-archived sermons
+        const totalScriptures = this.queryOne(`
+            SELECT COUNT(DISTINCT COALESCE(r.start_idx || '-' || r.end_idx, 'raw:' || r.raw)) AS count
+            FROM scripture_refs r
+            JOIN v_sermons s ON s.id = r.sermon_id AND s.archived = 0
+        `).count;
 
         // Get last updated
         const lastUpdatedRow = this.queryOne("SELECT value FROM index_metadata WHERE key = 'last_updated'");
@@ -270,13 +302,14 @@ class DatabaseService {
             LIMIT 5
         `);
 
-        // Get most cited scriptures
+        // Most cited references: non-archived sermons citing exactly that range
         const mostCitedScriptures = this.queryAll(`
-            SELECT sc.reference as scripture, COUNT(*) as count
-            FROM scriptures sc
-            JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-            GROUP BY sc.reference
-            ORDER BY count DESC, sc.reference
+            SELECT COALESCE(MIN(r.display), MIN(r.raw)) AS scripture,
+                   COUNT(DISTINCT r.sermon_id) AS count
+            FROM scripture_refs r
+            JOIN v_sermons s ON s.id = r.sermon_id AND s.archived = 0
+            GROUP BY COALESCE(r.start_idx || '-' || r.end_idx, 'raw:' || r.raw)
+            ORDER BY count DESC, MIN(r.start_idx) IS NULL, MIN(r.start_idx), scripture
             LIMIT 5
         `);
 
@@ -346,12 +379,7 @@ class DatabaseService {
             `, [sermon.id]).map(r => r.category_name);
 
             // Get scriptures with primary flag
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
+            const scriptures = this.sermonCitations(sermon.id);
 
             return {
                 id: sermon.id,
@@ -406,12 +434,7 @@ class DatabaseService {
             `, [sermon.id]).map(r => r.category_name);
 
             // Get scriptures with primary flag
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
+            const scriptures = this.sermonCitations(sermon.id);
 
             return {
                 id: sermon.id,
@@ -432,153 +455,312 @@ class DatabaseService {
         return results;
     }
 
+    // ===== Scripture (source of truth: scripture_refs) =====
+
     /**
-     * Search sermons by scripture reference
+     * Scripture parser built from this database's bible_books + book_aliases,
+     * once per open connection. null when the database predates them.
+     * @returns {import('../main/db/scripture').ScriptureParser|null}
+     */
+    getScriptureParser() {
+        if (this.scriptureParser === undefined) {
+            try {
+                this.scriptureParser = createParser({
+                    books: this.queryAll('SELECT * FROM bible_books ORDER BY id'),
+                    aliases: this.queryAll('SELECT alias, book_id FROM book_aliases'),
+                });
+            } catch (error) {
+                console.warn(`[db] Scripture parser unavailable: ${error.message}`);
+                this.scriptureParser = null;
+            }
+        }
+        return this.scriptureParser;
+    }
+
+    /**
+     * The book a raw (unparsed) reference starts with: the longest alias that
+     * prefixes its normalised text at a word boundary ("1 Cor 13:4x" -> 1
+     * Corinthians; "Judges 99" is not Jude). null when none does.
+     * @param {string} raw
+     * @returns {number|null} book id
+     */
+    bookOfRawReference(raw) {
+        if (!this.aliasesByLength) {
+            this.aliasesByLength = this.queryAll('SELECT alias, book_id FROM book_aliases')
+                .sort((a, b) => b.alias.length - a.alias.length);
+        }
+        const text = normalizeAlias(raw ?? '');
+        const hit = this.aliasesByLength.find(({ alias }) =>
+            text.startsWith(alias) && !/[a-z]/.test(text.charAt(alias.length)));
+        return hit ? hit.book_id : null;
+    }
+
+    /** Theme names of a sermon */
+    sermonThemes(sermonId) {
+        return this.queryAll(`
+            SELECT t.theme_name
+            FROM themes t
+            JOIN sermon_themes st ON t.id = st.theme_id
+            WHERE st.sermon_id = ?
+        `, [sermonId]).map(r => r.theme_name);
+    }
+
+    /** Category names of a sermon */
+    sermonCategories(sermonId) {
+        return this.queryAll(`
+            SELECT c.category_name
+            FROM categories c
+            JOIN sermon_categories sc ON c.id = sc.category_id
+            WHERE sc.sermon_id = ?
+        `, [sermonId]).map(r => r.category_name);
+    }
+
+    /**
+     * A sermon's scripture citations, one entry per citation (a list such as
+     * "Psalm 51:2,7" is one citation of several refs), main texts first.
+     * Legacy shape ({reference, primary_scripture, context, book, chapter,
+     * verse_start, verse_end}, taken from the citation's first ref) plus role.
+     * @param {number} sermonId
+     * @param {{bookIds?: number[], refIds?: number[]}} [only] - Only citations
+     *   with a ref in these books, or containing these (unparsed) refs
+     */
+    sermonCitations(sermonId, only = null) {
+        let filter = '';
+        const params = [sermonId];
+        if (only) {
+            const bookIds = only.bookIds || [];
+            const refIds = only.refIds || [];
+            filter = `AND r.ordinal IN (
+                SELECT ordinal FROM scripture_refs
+                WHERE sermon_id = r.sermon_id
+                  AND (book_id IN (${bookIds.map(() => '?').join(', ')})
+                       OR id IN (${refIds.map(() => '?').join(', ')})))`;
+            params.push(...bookIds, ...refIds);
+        }
+        return this.queryAll(`
+            SELECT f.id, g.reference, f.raw, f.role, f.context, f.ordinal,
+                   CASE WHEN f.role = 'main' THEN 1 ELSE 0 END AS primary_scripture,
+                   b.book_name AS book, f.chapter_start AS chapter, f.verse_start,
+                   f.chapter_end, f.verse_end
+            FROM (
+                SELECT r.ordinal, MIN(r.id) AS first_id,
+                       group_concat(COALESCE(r.display, r.raw), '; ' ORDER BY r.id) AS reference
+                FROM scripture_refs r
+                WHERE r.sermon_id = ? ${filter}
+                GROUP BY r.ordinal
+            ) g
+            JOIN scripture_refs f ON f.id = g.first_id
+            LEFT JOIN bible_books b ON b.id = f.book_id
+            ORDER BY ${roleOrderSql('f')}, f.ordinal
+        `, params);
+    }
+
+    /**
+     * Sermons citing any verse in the given ranges (the overlap query), one
+     * row per non-archived sermon. Each sermon is ranked by its best match:
+     * role, then relevance (overlap / union of the two ranges, in verses: a
+     * close fit beats a reference that merely contains the passage, so
+     * "Romans 1-11" doesn't lead a "Romans 8" search), then width (fewer
+     * verses first), then date (newest first). `coverage` (overlap / searched
+     * verses) is returned too.
+     * @param {{start_idx: number, end_idx: number, start_ord: number|null, end_ord: number|null}[]} ranges
+     */
+    scripturePassage(ranges) {
+        const values = ranges.map(() => '(?, ?, ?, ?)').join(', ');
+        const params = ranges.flatMap(r => [r.start_idx, r.end_idx, r.start_ord, r.end_ord]);
+        const rows = this.queryAll(`
+            WITH q(qs, qe, qso, qeo) AS (VALUES ${values}),
+            m AS (
+                SELECT r.id, r.sermon_id, r.role, r.display, r.context, r.ordinal,
+                       ${roleWeightSql('r')} AS role_w,
+                       r.end_ord - r.start_ord + 1 AS width,
+                       MAX((MIN(r.end_ord, q.qeo) - MAX(r.start_ord, q.qso) + 1) * 1.0
+                           / (q.qeo - q.qso + 1)) AS coverage,
+                       MAX((MIN(r.end_ord, q.qeo) - MAX(r.start_ord, q.qso) + 1) * 1.0
+                           / (MAX(r.end_ord, q.qeo) - MIN(r.start_ord, q.qso) + 1)) AS relevance
+                FROM q
+                JOIN scripture_refs r ON r.start_idx <= q.qe AND r.end_idx >= q.qs
+                GROUP BY r.id
+            ),
+            best AS (
+                SELECT m.*, ROW_NUMBER() OVER (
+                    PARTITION BY m.sermon_id
+                    ORDER BY m.role_w DESC, m.relevance DESC, m.width ASC, m.ordinal) AS rn
+                FROM m
+            ),
+            agg AS (
+                SELECT sermon_id, json_group_array(json_object(
+                    'ref', display, 'role', role, 'context', context, 'ordinal', ordinal,
+                    'coverage', coverage, 'relevance', relevance, 'width', width)) AS matches
+                FROM m
+                GROUP BY sermon_id
+            )
+            SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
+                   s.preached_date, s.preached_location, ser.name AS series_name,
+                   b.role, b.coverage, b.relevance, b.width, agg.matches
+            FROM best b
+            JOIN agg ON agg.sermon_id = b.sermon_id
+            JOIN v_sermons s ON s.id = b.sermon_id AND s.archived = 0
+            LEFT JOIN series ser ON ser.id = s.series_id
+            WHERE b.rn = 1
+            ORDER BY b.role_w DESC, b.relevance DESC, b.width ASC, date(s.preached_date) DESC, s.title
+        `, params);
+
+        return rows.map(row => ({ ...row, matches: sortMatches(JSON.parse(row.matches)) }));
+    }
+
+    /**
+     * Sermons with a stored reference whose text contains `text` (LIKE),
+     * one row per non-archived sermon, best role then newest first.
+     * @param {string} text
+     * @param {boolean} unparsedOnly - Only references the parser couldn't read
+     */
+    scriptureTextMatches(text, unparsedOnly) {
+        const like = `%${text}%`;
+        const where = unparsedOnly
+            ? 'r.start_idx IS NULL AND r.raw LIKE ?'
+            : "(COALESCE(r.display, '') LIKE ? OR r.raw LIKE ?)";
+        const rows = this.queryAll(`
+            SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
+                   s.preached_date, s.preached_location, ser.name AS series_name,
+                   MAX(${roleWeightSql('r')}) AS role_w,
+                   json_group_array(json_object(
+                       'ref', COALESCE(r.display, r.raw), 'role', r.role, 'context', r.context,
+                       'ordinal', r.ordinal)) AS matches
+            FROM scripture_refs r
+            JOIN v_sermons s ON s.id = r.sermon_id AND s.archived = 0
+            LEFT JOIN series ser ON ser.id = s.series_id
+            WHERE ${where}
+            GROUP BY s.id
+            ORDER BY role_w DESC, date(s.preached_date) DESC, s.title
+        `, unparsedOnly ? [like] : [like, like]);
+        return rows.map(row => ({
+            ...row,
+            role: ROLE_NAMES[row.role_w],
+            coverage: null,
+            relevance: null,
+            width: null,
+            matches: sortMatches(JSON.parse(row.matches))
+        }));
+    }
+
+    /**
+     * Ranked sermons for a scripture search (what searchByScripture returns,
+     * without the per-sermon tags). Parseable input: the overlap query, then
+     * sermons with an unparsed reference whose text contains the input.
+     * Otherwise a text match on all stored references.
+     * @param {string} reference
+     */
+    findScriptureSermons(reference) {
+        const text = String(reference ?? '').trim();
+        const parser = this.getScriptureParser();
+        const parsed = parser && text ? parser.parse(text) : null;
+        if (!parsed || parsed.error) {
+            return text ? this.scriptureTextMatches(text, false) : [];
+        }
+
+        const sermons = this.scripturePassage(parsed.refs);
+        const byId = new Map(sermons.map(s => [s.id, s]));
+        for (const extra of this.scriptureTextMatches(text, true)) {
+            const found = byId.get(extra.id);
+            if (found) {
+                found.matches = found.matches.concat(extra.matches);
+            } else {
+                sermons.push(extra);
+            }
+        }
+        return sermons;
+    }
+
+    /**
+     * Search sermons by scripture reference. Input the parser understands
+     * ("Rom 8:30", "Jn 3:16-18; 4") finds every sermon citing an overlapping
+     * passage; anything else falls back to a text match on the stored
+     * references.
      */
     searchByScripture(reference) {
-        const sermons = this.queryAll(`
-            SELECT DISTINCT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
-                   s.preached_date, s.preached_location, ser.name as series_name,
-                   ss.context, sc.reference
-            FROM v_sermons s
-            LEFT JOIN series ser ON s.series_id = ser.id
-            JOIN sermon_scriptures ss ON s.id = ss.sermon_id
-            JOIN scriptures sc ON ss.scripture_id = sc.id
-            WHERE sc.reference LIKE ?
-              AND s.archived = 0
-            ORDER BY date(s.preached_date) DESC, s.title
-        `, [`%${reference}%`]);
-
-        const results = sermons.map(sermon => {
-            // Get all themes for this sermon
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            // Get all categories for this sermon
-            const categories = this.queryAll(`
-                SELECT c.category_name
-                FROM categories c
-                JOIN sermon_categories sc ON c.id = sc.category_id
-                WHERE sc.sermon_id = ?
-            `, [sermon.id]).map(r => r.category_name);
-
-            // Get all scriptures for this sermon with primary flag
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
-
-            return {
-                id: sermon.id,
-                filename: sermon.filename,
-                title: sermon.title,
-                summary: sermon.summary,
-                series: sermon.series_name,
-                series_order: sermon.series_order,
-                preached_date: sermon.preached_date,
-                preached_location: sermon.preached_location,
-                matched_scripture: sermon.reference,
-                context: sermon.context,
-                themes: themes,
-                categories: categories,
-                scriptures: scriptures
-            };
-        });
-
-        return results;
+        return this.findScriptureSermons(reference).map(sermon => ({
+            id: sermon.id,
+            filename: sermon.filename,
+            title: sermon.title,
+            summary: sermon.summary,
+            series: sermon.series_name,
+            series_order: sermon.series_order,
+            preached_date: sermon.preached_date,
+            preached_location: sermon.preached_location,
+            matched_scripture: [...new Set(sermon.matches.map(m => m.ref))].join('; '),
+            context: sermon.matches[0] ? sermon.matches[0].context : null,
+            role: sermon.role,
+            coverage: sermon.coverage,
+            relevance: sermon.relevance,
+            matches: sermon.matches,
+            themes: this.sermonThemes(sermon.id),
+            categories: this.sermonCategories(sermon.id),
+            scriptures: this.sermonCitations(sermon.id)
+        }));
     }
 
     /**
-     * Canonical book name for a book name or alias ("Ps", "1 Cor."), via
-     * book_aliases; null when it isn't a known alias (or the database
-     * predates book_aliases).
+     * Book ids for a book search: the book a name or alias ("Ps", "1 Cor.")
+     * names, else every book whose name starts with the input ("Ju").
      * @param {string} input
-     * @returns {string|null}
+     * @returns {number[]}
      */
-    resolveBookName(input) {
-        const key = normalizeAlias(input ?? '');
+    resolveBookIds(input) {
+        const text = String(input ?? '').trim();
+        const key = normalizeAlias(text);
         if (!key) {
-            return null;
+            return [];
         }
-        try {
-            const row = this.queryOne(`
-                SELECT b.book_name
-                FROM book_aliases a
-                JOIN bible_books b ON b.id = a.book_id
-                WHERE a.alias = ?
-            `, [key]);
-            return row ? row.book_name : null;
-        } catch (error) {
-            // Schema older than v3: no book_aliases yet
-            if (/no such table/.test(error.message)) {
-                return null;
-            }
-            throw error;
+        const row = this.queryOne('SELECT book_id FROM book_aliases WHERE alias = ?', [key]);
+        if (row) {
+            return [row.book_id];
         }
+        // Plain prefix comparison: no LIKE, so "%" and "_" are literal
+        return this.queryAll(
+            'SELECT id FROM bible_books WHERE lower(substr(book_name, 1, ?)) = lower(?) ORDER BY id',
+            [text.length, text]
+        ).map(r => r.id);
     }
 
     /**
-     * Search sermons by book of the Bible. A known book name or alias matches
-     * that book exactly ("Jude" is not Judges); anything else falls back to a
-     * prefix match on the stored book name.
+     * Search sermons by book of the Bible: sermons citing the book, those
+     * preaching from it (a main text) first, then newest first. Unparsed
+     * references that start with the book's name or an alias count too,
+     * after the parsed ones. A known name or alias matches that book only
+     * ("Jude" is not Judges).
      */
     searchByBook(book) {
-        const canonical = this.resolveBookName(book);
-        const bookCondition = canonical ? 'sc.book = ?' : 'sc.book LIKE ?';
-        const bookParam = canonical ?? `${book}%`;
+        const bookIds = this.resolveBookIds(book);
+        if (bookIds.length === 0) {
+            return [];
+        }
+        const wanted = new Set(bookIds);
+        const unparsedIds = this.queryAll('SELECT id, raw FROM scripture_refs WHERE start_idx IS NULL')
+            .filter(r => wanted.has(this.bookOfRawReference(r.raw)))
+            .map(r => r.id);
 
         const sermons = this.queryAll(`
-            SELECT DISTINCT s.id, s.filename, s.title, s.summary
-            FROM v_sermons s
-            JOIN sermon_scriptures ss ON s.id = ss.sermon_id
-            JOIN scriptures sc ON ss.scripture_id = sc.id
-            WHERE ${bookCondition}
-              AND s.archived = 0
-            ORDER BY date(s.preached_date) DESC, s.title
-        `, [bookParam]);
+            SELECT s.id, s.filename, s.title, s.summary,
+                   MAX(r.book_id IS NOT NULL) AS has_parsed,
+                   MAX(CASE WHEN r.role = 'main' THEN 1 ELSE 0 END) AS has_main
+            FROM scripture_refs r
+            JOIN v_sermons s ON s.id = r.sermon_id AND s.archived = 0
+            WHERE r.book_id IN (${bookIds.map(() => '?').join(', ')})
+               OR r.id IN (${unparsedIds.map(() => '?').join(', ')})
+            GROUP BY s.id
+            ORDER BY has_parsed DESC, has_main DESC, date(s.preached_date) DESC, s.title
+        `, [...bookIds, ...unparsedIds]);
 
-        const seen = new Set();
-        const results = [];
-
-        sermons.forEach(sermon => {
-            if (seen.has(sermon.id)) {
-                return;
-            }
-            seen.add(sermon.id);
-
-            // Get themes
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            // Get scriptures from this book with primary flag
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ? AND ${bookCondition}
-            `, [sermon.id, bookParam]);
-
-            results.push({
-                id: sermon.id,
-                filename: sermon.filename,
-                title: sermon.title,
-                summary: sermon.summary,
-                all_themes: themes,
-                scriptures: scriptures
-            });
-        });
-
-        return results;
+        return sermons.map(sermon => ({
+            id: sermon.id,
+            filename: sermon.filename,
+            title: sermon.title,
+            summary: sermon.summary,
+            all_themes: this.sermonThemes(sermon.id),
+            // Citations from this book, with their primary flag
+            scriptures: this.sermonCitations(sermon.id, { bookIds, refIds: unparsedIds })
+        }));
     }
 
     /**
@@ -605,12 +787,7 @@ class DatabaseService {
             `, [sermon.id]).map(r => r.theme_name);
 
             // Get scriptures with primary flag
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
+            const scriptures = this.sermonCitations(sermon.id);
 
             return {
                 id: sermon.id,
@@ -652,41 +829,78 @@ class DatabaseService {
     }
 
     /**
-     * Get all scripture references organized by testament and book
+     * Every cited reference, grouped by testament ("Old Testament" first) and
+     * book in canonical order, then by range. Each count is the number of
+     * sermons that clicking the reference (searchByScripture on it) returns:
+     * non-archived sermons citing an overlapping passage, plus any whose
+     * unparsed reference text contains it. References that couldn't be parsed
+     * are listed last, under "Unknown Testament" / "Unknown Book".
      */
     getAllScriptures() {
-        const scriptures = this.queryAll(`
-            SELECT sc.reference, sc.book, sc.testament, sc.chapter, sc.verse_start, sc.verse_end, bb.sort_order, COUNT(*) as count
-            FROM scriptures sc
-            JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-            LEFT JOIN bible_books bb ON LOWER(sc.book) = LOWER(bb.book_name)
-            GROUP BY sc.reference, sc.book, sc.testament, sc.chapter, sc.verse_start, sc.verse_end, bb.sort_order
-            ORDER BY 
-                sc.testament,
-                COALESCE(bb.sort_order, 9999),
-                sc.reference
+        const parsed = this.queryAll(`
+            WITH live AS (SELECT id FROM v_sermons WHERE archived = 0),
+            g AS (
+                SELECT r.start_idx, r.end_idx, MIN(r.id) AS ref_id
+                FROM scripture_refs r
+                WHERE r.start_idx IS NOT NULL AND r.sermon_id IN live
+                GROUP BY r.start_idx, r.end_idx
+            )
+            SELECT b.id AS book_id, b.book_name AS book, b.testament, b.sort_order,
+                   f.display AS reference, f.chapter_start, f.verse_start, f.chapter_end, f.verse_end,
+                   g.start_idx, g.end_idx,
+                   (SELECT COUNT(DISTINCT o.sermon_id)
+                    FROM scripture_refs o
+                    WHERE o.start_idx <= g.end_idx AND o.end_idx >= g.start_idx
+                      AND o.sermon_id IN live) AS count
+            FROM g
+            JOIN scripture_refs f ON f.id = g.ref_id
+            JOIN bible_books b ON b.id = f.book_id
+            ORDER BY b.sort_order, g.start_idx, g.end_idx
         `);
+        const unparsed = this.queryAll(`
+            SELECT DISTINCT r.raw AS reference
+            FROM scripture_refs r
+            JOIN v_sermons s ON s.id = r.sermon_id AND s.archived = 0
+            WHERE r.start_idx IS NULL
+            ORDER BY r.raw
+        `).map(r => r.reference);
 
         const organized = {};
-        
-        scriptures.forEach(row => {
-            const testament = row.testament || 'Unknown Testament';
-            const book = row.book || 'Unknown Book';
+        const add = (testament, book, entry) => {
+            organized[testament] = organized[testament] || {};
+            organized[testament][book] = organized[testament][book] || [];
+            organized[testament][book].push(entry);
+        };
 
-            if (!organized[testament]) {
-                organized[testament] = {};
-            }
-            if (!organized[testament][book]) {
-                organized[testament][book] = [];
-            }
-
-            organized[testament][book].push({
+        // A click also returns sermons whose unparsed text contains the
+        // reference (LIKE: ASCII case-insensitive); rare, so recount those
+        const unparsedLower = unparsed.map(asciiLower);
+        parsed.forEach(row => {
+            const needle = asciiLower(row.reference);
+            const count = unparsedLower.some(raw => raw.includes(needle))
+                ? this.findScriptureSermons(row.reference).length
+                : row.count;
+            add(TESTAMENT_NAMES[row.testament] || row.testament, row.book, {
                 reference: row.reference,
-                count: row.count,
+                count,
                 sort_order: row.sort_order,
-                chapter: row.chapter,
+                book_id: row.book_id,
+                chapter: row.chapter_start,
                 verse_start: row.verse_start,
-                verse_end: row.verse_end
+                chapter_end: row.chapter_end,
+                verse_end: row.verse_end,
+                start_idx: row.start_idx,
+                end_idx: row.end_idx
+            });
+        });
+        unparsed.forEach(reference => {
+            add('Unknown Testament', 'Unknown Book', {
+                reference,
+                count: this.findScriptureSermons(reference).length,
+                sort_order: null,
+                chapter: null,
+                verse_start: null,
+                verse_end: null
             });
         });
 
@@ -757,12 +971,7 @@ class DatabaseService {
                 WHERE sc.sermon_id = ?
             `, [sermon.id]).map(r => r.category_name);
 
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
+            const scriptures = this.sermonCitations(sermon.id);
 
             return {
                 id: sermon.id,
@@ -833,12 +1042,7 @@ class DatabaseService {
                 WHERE sc.sermon_id = ?
             `, [sermon.id]).map(r => r.category_name);
 
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
+            const scriptures = this.sermonCitations(sermon.id);
 
             return {
                 id: sermon.id,
@@ -897,15 +1101,8 @@ class DatabaseService {
             ORDER BY c.category_name
         `, [sermon.id]).map(r => r.category_name);
 
-        // Get scriptures with context and primary flag
-        const scriptures = this.queryAll(`
-            SELECT sc.id, sc.reference, sc.book, sc.chapter, sc.verse_start, sc.verse_end,
-                   ss.context, ss.primary_scripture
-            FROM scriptures sc
-            JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-            WHERE ss.sermon_id = ?
-            ORDER BY ss.primary_scripture DESC, sc.reference
-        `, [sermon.id]);
+        // Scripture citations with role and context, main texts first
+        const scriptures = this.sermonCitations(sermon.id);
 
         // Get other sermons in the same series (if sermon is part of a series)
         let seriesSermons = [];

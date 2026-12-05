@@ -9,12 +9,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { ROOT, INDEXER_DIR, buildDatabase } = require('./helpers/python_db');
 
-const ROOT = path.resolve(__dirname, '..', '..');
-const INDEXER_DIR = path.join(ROOT, 'src/Application/Indexer');
 const { createParser, normalizeAlias } = require(
   path.join(ROOT, 'src/Application/App/electron/src/main/db/scripture.js')
 );
@@ -28,49 +25,14 @@ try {
   // Node < 22.5
 }
 
-function findPython() {
-  const candidates = [
-    process.env.PREACHIT_PYTHON,
-    path.join(ROOT, '.venv/bin/python'),
-    path.join(ROOT, '.venv/Scripts/python.exe'),
-    'python3',
-    'python',
-  ].filter(Boolean);
-  return candidates.find((p) => spawnSync(p, ['--version']).status === 0) || null;
-}
-
-/**
- * Build a fresh database with the indexer's migrations.
- * @returns {{dbPath: string|null, reason: string|null}} reason says why not
- */
-function buildDatabase() {
-  const python = findPython();
-  if (!python) return { dbPath: null, reason: 'no Python found' };
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-books-'));
-  const dbPath = path.join(dir, 'sermon_index.db');
-  const code = [
-    'import sqlite3, sys',
-    'from migrations import run_migrations',
-    'c = sqlite3.connect(sys.argv[1])',
-    'run_migrations(c, None)',
-    'c.close()',
-  ].join('\n');
-  const result = spawnSync(python, ['-c', code, dbPath], {
-    cwd: INDEXER_DIR,
-    env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
-    encoding: 'utf8',
-  });
-  if (result.status !== 0) {
-    fs.rmSync(dir, { recursive: true, force: true });
-    const detail = (result.stderr || String(result.error || '')).trim().split('\n').slice(-3).join(' | ');
-    return { dbPath: null, reason: `${python} could not build the database: ${detail}` };
-  }
-  return { dbPath, reason: null };
-}
-
-const { dbPath, reason } = sqlite
-  ? buildDatabase()
-  : { dbPath: null, reason: 'node:sqlite not available' };
+const BUILD = [
+  '-c',
+  'import sqlite3, sys\nfrom migrations import run_migrations\n'
+    + 'c = sqlite3.connect(sys.argv[1])\nrun_migrations(c, None)\nc.close()',
+];
+const { dbPath, reason, cleanup } = sqlite
+  ? buildDatabase(BUILD)
+  : { dbPath: null, reason: 'node:sqlite not available', cleanup: () => {} };
 const skip = reason || false;
 
 function readDb() {
@@ -115,6 +77,4 @@ test('parser from bible_books + book_aliases rows matches parser from JSON', { s
   assert.equal(fromDb.parse('Ps 23').refs[0].display, 'Psalm 23');
 });
 
-test.after(() => {
-  if (dbPath) fs.rmSync(path.dirname(dbPath), { recursive: true, force: true });
-});
+test.after(cleanup);

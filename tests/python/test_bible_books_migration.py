@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 import migrations
-from migrations import MIGRATIONS, get_schema_version, run_migrations
+from migrations import CURRENT_VERSION, MIGRATIONS, get_schema_version, run_migrations
 from migrations import m0003_bible_books as m0003
 from scripture_parser import create_parser, load_books, normalize_alias
 
@@ -84,7 +84,7 @@ def build_legacy_db(path):
 # ---------------------------------------------------------------- bible_books
 
 def test_fresh_database_has_66_canonical_books(fresh):
-    assert get_schema_version(fresh) == 3
+    assert get_schema_version(fresh) == CURRENT_VERSION
     rows = book_rows(fresh)
     assert len(rows) == 66
     assert [r["id"] for r in rows] == list(range(1, 67))
@@ -205,7 +205,7 @@ def test_legacy_database_rebuilds_books_and_fixes_scripture_rows(tmp_path):
     old_refs = conn.execute("SELECT id, reference, chapter, verse_start, verse_end FROM scriptures").fetchall()
     assert conn.execute("SELECT 1 FROM sqlite_sequence WHERE name = 'bible_books'").fetchone()
 
-    assert run_migrations(conn, path) == (0, 3)
+    assert run_migrations(conn, path) == (0, CURRENT_VERSION)
 
     assert book_rows(conn) == book_rows_of_fresh(tmp_path)
     assert len(alias_rows(conn)) >= 400
@@ -267,7 +267,7 @@ def test_runner_applies_it_once(tmp_path):
     run_migrations(conn, path)
     before = (book_rows(conn), alias_rows(conn), conn.execute("SELECT * FROM scriptures").fetchall())
 
-    assert run_migrations(conn, path) == (3, 3)
+    assert run_migrations(conn, path) == (CURRENT_VERSION, CURRENT_VERSION)
 
     assert (book_rows(conn), alias_rows(conn), conn.execute("SELECT * FROM scriptures").fetchall()) == before
     assert conn.execute("SELECT version, name FROM schema_version WHERE version = 3").fetchall() == [
@@ -282,7 +282,7 @@ def test_from_v2_to_v3(tmp_path):
     run_migrations(conn, path, migrations=MIGRATIONS[:2])
     assert conn.execute("SELECT COUNT(*) FROM bible_books WHERE book_name = 'Psalm'").fetchone() == (1,)
 
-    assert run_migrations(conn, path) == (2, 3)
+    assert run_migrations(conn, path, migrations=MIGRATIONS[:3]) == (2, 3)
     assert conn.execute("SELECT COUNT(*) FROM bible_books").fetchone() == (66,)
     assert conn.execute("SELECT COUNT(*) FROM bible_books WHERE book_name = 'Psalm'").fetchone() == (0,)
     conn.close()
@@ -320,7 +320,7 @@ def test_works_in_the_packaged_scripts_layout(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     lines = result.stdout.split()
-    assert "".join(lines[:2]) == "(0,3)" and int(lines[2]) >= 400
+    assert "".join(lines[:2]) == "(0,%d)" % CURRENT_VERSION and int(lines[2]) >= 400
 
 
 # ---------------------------------------------------------------- the indexer

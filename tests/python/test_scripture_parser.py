@@ -170,8 +170,30 @@ def test_to_dict(parser):
     d = parser.parse("Jn 3:16").refs[0].to_dict()
     assert set(d) == {
         "book_id", "book", "chapter_start", "verse_start", "chapter_end",
-        "verse_end", "start_idx", "end_idx", "display",
+        "verse_end", "start_idx", "end_idx", "display", "start_ord", "end_ord",
     }
+
+
+# Same values in tests/js/scripture.test.js
+VERSE_ORDS = {
+    "Gen 1:1": [(1, 1)],
+    "Genesis 2": [(32, 56)],
+    "Rev 22:21": [(31103, 31103)],
+    "Romans 8": [(28118, 28156)],
+    "Romans 1-11": [(27932, 28246)],
+    "Acts 3:1-4:16": [(26998, 27039)],
+    "Ps 51:2,7": [(14694, 14694), (14699, 14699)],
+}
+
+
+@pytest.mark.parametrize("text", sorted(VERSE_ORDS))
+def test_canon_verse_ordinals(parser, text):
+    assert [(r.start_ord, r.end_ord) for r in parser.parse(text).refs] == VERSE_ORDS[text]
+
+
+def test_canon_verse_ordinals_need_the_full_canon():
+    books = [{"id": 45, "name": "Romans", "chapter_count": 16, "aliases": ["Rom"]}]
+    assert create_parser(books).parse("Rom 8").refs[0].start_ord is None
 
 
 def test_db_shaped_input():

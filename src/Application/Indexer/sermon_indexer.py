@@ -28,6 +28,7 @@ if _SCRIPT_DIR not in sys.path:
 
 from migrations import MigrationError, run_migrations  # noqa: E402
 from scripture_parser import normalize_alias  # noqa: E402
+from scripture_refs import citations_from_analysis, parser_from_db, reparse_all, write_citations  # noqa: E402
 
 
 @dataclass
@@ -39,6 +40,8 @@ class IndexerSettings:
     enable_claude_integration: bool = False
     force_reindex: bool = False
     migrate_only: bool = False
+    # Rebuild scripture_refs from the stored raw references, then exit
+    reparse_scripture: bool = False
     prompt_template: str = ""
     claude_model: str = "claude-haiku-4-5"
 
@@ -97,11 +100,13 @@ class EnhancedSermonIndexer:
         self.output_handler = OutputHandler(is_running_as_app=settings.is_running_as_app)
         self.client = None
         self.prompt_template = ""
+        self._scripture_parser = None
         if not settings.migrate_only:
-            self.client = self._create_claude_client() if settings.enable_claude_integration else None
-            self.prompt_template = settings.prompt_template or (
-                self._get_default_prompt_template() if settings.enable_claude_integration else ""
-            )
+            if not settings.reparse_scripture:
+                self.client = self._create_claude_client() if settings.enable_claude_integration else None
+                self.prompt_template = settings.prompt_template or (
+                    self._get_default_prompt_template() if settings.enable_claude_integration else ""
+                )
             self._backup_database()
 
         self._init_database()
@@ -109,7 +114,7 @@ class EnhancedSermonIndexer:
         # Raises MigrationError, leaving the database at its prior version.
         self.schema_versions = self._run_migrations()
 
-        if settings.migrate_only:
+        if settings.migrate_only or settings.reparse_scripture:
             return
 
         # Older databases (and databases indexed on another machine) store
@@ -193,6 +198,7 @@ class EnhancedSermonIndexer:
         
         # Delete all data from tables (in correct order to respect foreign keys)
         cursor.execute("DELETE FROM sermon_scriptures")
+        cursor.execute("DELETE FROM scripture_refs")  # re-derived from the new analysis
         cursor.execute("DELETE FROM sermon_categories")
         cursor.execute("DELETE FROM sermon_themes")
         cursor.execute("DELETE FROM sermon_overrides")
@@ -838,6 +844,7 @@ class EnhancedSermonIndexer:
                     cursor.execute("DELETE FROM sermon_themes WHERE sermon_id = ?", (sermon_id,))
                     cursor.execute("DELETE FROM sermon_categories WHERE sermon_id = ?", (sermon_id,))
                     cursor.execute("DELETE FROM sermon_scriptures WHERE sermon_id = ?", (sermon_id,))
+                    # (scripture_refs rows are replaced by write_citations below)
                 
                     # Add category
                     category = analysis.get('category')
@@ -871,6 +878,17 @@ class EnhancedSermonIndexer:
                             ON CONFLICT(sermon_id, scripture_id) DO UPDATE SET
                                 primary_scripture = MAX(primary_scripture, excluded.primary_scripture)
                         """, (sermon_id, scripture_id, context, bool(is_primary)))
+
+                    # scripture_refs: the parsed references (the old tables
+                    # above are still written for one release)
+                    written = write_citations(
+                        self.conn, self.scripture_parser, sermon_id,
+                        citations_from_analysis(analysis.get('scriptures', [])),
+                    )
+                    for failure in written["failures"]:
+                        self.SendOutput(
+                            f'Could not parse scripture reference "{failure.raw}" in {filepath.name}: '
+                            f'{failure.error}; kept unparsed', level="warning")
                 
                     self.conn.commit()
                 
@@ -914,6 +932,46 @@ class EnhancedSermonIndexer:
         
         cursor.execute("SELECT COUNT(*) FROM scriptures")
         self.SendOutput(f"Unique scriptures: {cursor.fetchone()[0]}")
+
+        cursor.execute("SELECT COUNT(*), COUNT(*) - COUNT(start_idx) FROM scripture_refs")
+        refs, unparsed = cursor.fetchone()
+        self.SendOutput(f"Scripture references: {refs} ({unparsed} unparsed)")
+
+    @property
+    def scripture_parser(self):
+        """Parser built from this database's bible_books / book_aliases (once)."""
+        if self._scripture_parser is None:
+            self._scripture_parser = parser_from_db(self.conn)
+        return self._scripture_parser
+
+    def reparse_scripture(self) -> Dict:
+        """
+        Rebuild scripture_refs from the raw references already stored in it
+        (no Claude, no documents), in one transaction. Returns the counts.
+        """
+        self.SendOutput("Re-parsing stored scripture references...")
+        try:
+            result = reparse_all(self.conn, self.scripture_parser)
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+        for failure in result["failures"]:
+            self.SendOutput(
+                f'Could not parse scripture reference "{failure.raw}" (sermon {failure.sermon_id}): '
+                f'{failure.error}; kept unparsed', level="warning")
+        summary = {
+            "sermons": result["sermons"],
+            "citations": result["citations"],
+            "refs": result["refs"],
+            "failed": len(result["failures"]),
+        }
+        self.output_handler.send(
+            f"Re-parsed {summary['citations']} scripture citation(s) in {summary['sermons']} sermon(s): "
+            f"{summary['refs']} reference(s), {summary['failed']} could not be parsed",
+            output_type="reparse", level="warning" if summary["failed"] else "info", data=summary,
+        )
+        return summary
     
     def close(self):
         """Close database connection."""
@@ -942,8 +1000,10 @@ def main():
         database = options.get('databaseLocation', 'sermon_index.db')
         force_reindex = options.get('reindex', False)
         migrate_only = bool(options.get('migrateOnly', False))
+        reparse_scripture = bool(options.get('reparseScripture', False)) and not migrate_only
         api_key = options.get('anthropicApiKey', '')
-        enable_claude = options.get('enableClaudeIntegration', False) and not migrate_only
+        enable_claude = (options.get('enableClaudeIntegration', False)
+                         and not migrate_only and not reparse_scripture)
         prompt_template = options.get('promptTemplate', '')
         claude_model = options.get('claudeModel') or IndexerSettings.claude_model
 
@@ -951,7 +1011,7 @@ def main():
         if enable_claude and api_key:
             os.environ['ANTHROPIC_API_KEY'] = api_key
 
-        if not documents_dir and not migrate_only:
+        if not documents_dir and not migrate_only and not reparse_scripture:
             print("Error: sermonFolder is required in options")
             sys.exit(1)
         
@@ -962,6 +1022,7 @@ def main():
             enable_claude_integration=enable_claude,
             force_reindex=force_reindex,
             migrate_only=migrate_only,
+            reparse_scripture=reparse_scripture,
             prompt_template=prompt_template,
             claude_model=claude_model
         )
@@ -969,35 +1030,42 @@ def main():
         # Standard CLI usage
         parser = argparse.ArgumentParser(description="Enhanced Sermon Indexer with Series Support")
         parser.add_argument("documents_dir", nargs="?", default="",
-                           help="Root directory containing sermon documents (optional with --migrate-only)")
+                           help="Root directory containing sermon documents "
+                                "(optional with --migrate-only / --reparse-scripture)")
         parser.add_argument("--database", "-d", default="sermon_index.db",
                            help="SQLite database file (default: sermon_index.db)")
         parser.add_argument("--reindex", action="store_true",
                            help="Force reindex of all documents")
         parser.add_argument("--migrate-only", action="store_true",
                            help="Upgrade the database schema, then exit without indexing")
+        parser.add_argument("--reparse-scripture", action="store_true",
+                           help="Rebuild parsed scripture references from the stored raw references "
+                                "(no Claude, no documents), then exit")
         parser.add_argument("--claude", action="store_true",
                            help="Enable Claude integration")
         parser.add_argument("--model", default=IndexerSettings.claude_model,
                            help=f"Claude model for sermon analysis (default: {IndexerSettings.claude_model})")
 
         args = parser.parse_args()
-        if not args.documents_dir and not args.migrate_only:
-            parser.error("documents_dir is required unless --migrate-only is given")
+        if args.migrate_only and args.reparse_scripture:
+            parser.error("--migrate-only and --reparse-scripture can't be combined")
+        if not args.documents_dir and not args.migrate_only and not args.reparse_scripture:
+            parser.error("documents_dir is required unless --migrate-only or --reparse-scripture is given")
         
         settings = IndexerSettings(
             documents_dir=args.documents_dir,
             db_path=args.database,
             is_running_as_app=False,
-            enable_claude_integration=args.claude and not args.migrate_only,
+            enable_claude_integration=args.claude and not args.migrate_only and not args.reparse_scripture,
             force_reindex=args.reindex,
             migrate_only=args.migrate_only,
+            reparse_scripture=args.reparse_scripture,
             claude_model=args.model
         )
     
     output = OutputHandler(settings.is_running_as_app)
 
-    if settings.migrate_only:
+    if settings.migrate_only or settings.reparse_scripture:
         # Upgrading a database that isn't there would silently create a new one
         if not Path(settings.db_path).is_file():
             output.send(f"Database not found: {settings.db_path}", level="error")
@@ -1021,6 +1089,8 @@ def main():
                 message = f"Database schema upgraded from version {from_version} to {to_version}"
             output.send(message, output_type="schema",
                         data={"from": from_version, "to": to_version})
+        elif settings.reparse_scripture:
+            indexer.reparse_scripture()
         else:
             indexer.index_documents()
     finally:

@@ -92,6 +92,24 @@ test('error messages', () => {
   assert.ok(parser.findReferencePrefix('romans 17 hope').error);
 });
 
+// Same values in tests/python/test_scripture_parser.py
+test('canon verse ordinals', () => {
+  const expected = {
+    'Gen 1:1': [[1, 1]],
+    'Genesis 2': [[32, 56]],
+    'Rev 22:21': [[31103, 31103]],
+    'Romans 8': [[28118, 28156]],
+    'Romans 1-11': [[27932, 28246]],
+    'Acts 3:1-4:16': [[26998, 27039]],
+    'Ps 51:2,7': [[14694, 14694], [14699, 14699]],
+  };
+  for (const [text, ords] of Object.entries(expected)) {
+    assert.deepEqual(parser.parse(text).refs.map((r) => [r.start_ord, r.end_ord]), ords, text);
+  }
+  const partial = createParser({ books: [{ id: 45, name: 'Romans', chapter_count: 16, aliases: ['Rom'] }] });
+  assert.equal(partial.parse('Rom 8').refs[0].start_ord, null);
+});
+
 test('shared alias cases', async (t) => {
   for (const c of CASES.alias_cases) {
     await t.test(JSON.stringify(c.input), () => {
