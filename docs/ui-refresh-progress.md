@@ -219,6 +219,9 @@ One implementation commit again (the dashboard, setup, location names and the vi
 - Setup offered "A new one in the sermon folder" beside the one found there, the same file: offered only when there is none.
 - Suggested-merge counts included archived sermons (220 beside a link saying 217): they show what the link counts.
 
+**After review, from using it on the real library:**
+- Merging locations failed with "attempt to write a readonly database". OneDrive had replaced `sermon_index.db` with a new file after syncing the upgrade (its inode is newer than the `pre-v7.backup` written during it), and SQLite refuses writes through a connection to the replaced file (`SQLITE_READONLY_DBMOVED`); reads kept returning the old file. Not specific to locations: any edit after such a swap failed the same way. `DatabaseService.refreshIfReplaced()` reconnects when the file at the path changed (device/inode): at the start of every database IPC call, every 15 s (the views then re-query), and as a retry when a write meets that error. `tests/js/database_file.test.js` replaces the file under an open connection; checked in the app the same way.
+
 ## Phase 5 conventions (decided during implementation)
 
 - **Location names:** merging is in the view (`v_sermons`), never in `sermons` or the overrides; anything that reads a location reads `v_sermons.preached_location`. A location row exists only for a merged or renamed name. Merge writes are refused while indexing and rebuild nothing (FTS has no location column).

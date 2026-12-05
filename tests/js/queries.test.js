@@ -499,11 +499,12 @@ test('IPC: every channel has a handler, a preload v2 method, and main.js registe
   const invoked = [...v2.matchAll(/ipcRenderer\.invoke\('([a-z]+:[a-zA-Z]+)'/g)].map((m) => m[1]);
   assert.deepEqual(invoked.sort(), [...CHANNELS, ...WRITE_CHANNELS].sort());
   const main = fs.readFileSync(path.join(APP, 'src/main/main.js'), 'utf8');
-  assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(IPC_HANDLERS\)\)/);
-  assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(WRITE_HANDLERS\)\)/);
-  // Legacy channels: every db-* the preload calls is still handled
+  // Through handleDatabase, which reconnects first if OneDrive replaced the file
+  assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(IPC_HANDLERS\)\) \{\s*handleDatabase\(channel/);
+  assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(WRITE_HANDLERS\)\) \{\s*handleDatabase\(channel/);
+  // Legacy channels: every db-* the preload calls is still handled, the same way
   for (const [, channel] of preload.matchAll(/ipcRenderer\.invoke\('(db-[a-z-]+)'/g)) {
-    assert.ok(main.includes(`ipcMain.handle('${channel}'`), channel);
+    assert.ok(main.includes(`handleDatabase('${channel}'`), channel);
   }
 });
 

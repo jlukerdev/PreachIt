@@ -11,6 +11,7 @@
  */
 
 const Database = require('better-sqlite3');
+const fs = require('fs');
 const path = require('path');
 const { createParser, normalizeAlias } = require('../main/db/scripture');
 const fts = require('../main/db/fts');
@@ -62,6 +63,39 @@ function toBindable(value) {
     if (typeof value === 'boolean') return value ? 1 : 0;
     return value;
 }
+
+/**
+ * Which file a path names right now (device and inode), or null if it is
+ * missing. A sync client (OneDrive) can replace the database file with a new
+ * one: a connection still on the old file reads stale data and every write
+ * fails with SQLITE_READONLY_DBMOVED ("attempt to write a readonly database").
+ */
+function fileIdentity(file) {
+    try {
+        const stat = fs.statSync(file);
+        return `${stat.dev}:${stat.ino}`;
+    } catch {
+        return null;
+    }
+}
+
+/** A read-write connection with the app's settings */
+function connect(dbPath) {
+    const db = new Database(dbPath, { fileMustExist: true, timeout: 5000 });
+    try {
+        // Never WAL: the database lives in OneDrive, which syncs the
+        // -wal/-shm sidecar files badly
+        db.pragma('journal_mode = DELETE');
+        db.pragma('busy_timeout = 5000');
+        db.pragma('foreign_keys = ON');
+    } catch (error) {
+        db.close();
+        throw error;
+    }
+    return db;
+}
+
+const MOVED_MESSAGE = 'The library database file was replaced while it was open (a sync client such as OneDrive may still be updating it). Try again in a moment.';
 
 class DatabaseService {
     constructor(dbPath = null, rootFolder = null) {
@@ -130,18 +164,12 @@ class DatabaseService {
         }
 
         let db = null;
+        let identity = null;
         try {
             console.log(`[db] Loading database: opening connection to ${this.dbPath}`);
-            db = new Database(this.dbPath, { fileMustExist: true, timeout: 5000 });
-            // Never WAL: the database lives in OneDrive, which syncs the
-            // -wal/-shm sidecar files badly
-            db.pragma('journal_mode = DELETE');
-            db.pragma('busy_timeout = 5000');
-            db.pragma('foreign_keys = ON');
+            identity = fileIdentity(this.dbPath);
+            db = connect(this.dbPath);
         } catch (error) {
-            if (db) {
-                db.close();
-            }
             // Still connected to the previous file: keep reporting that path
             if (this.isConnected()) {
                 this.dbPath = previousPath;
@@ -151,7 +179,45 @@ class DatabaseService {
 
         this.close();
         this.db = db;
+        this.fileIdentity = identity;
         return true;
+    }
+
+    /**
+     * Reconnect when the file at the database path is no longer the one this
+     * connection opened (a sync client replaced it), so reads see the current
+     * file and writes don't fail. Never inside a transaction. Main calls it at
+     * the start of each IPC call; writes also retry through it. True when it
+     * reconnected.
+     */
+    refreshIfReplaced() {
+        if (!this.isConnected() || !this.dbPath || this.db.inTransaction) return false;
+        const identity = fileIdentity(this.dbPath);
+        // Missing for a moment while it is being swapped: keep the connection
+        if (!identity || identity === this.fileIdentity) return false;
+        let db;
+        try {
+            db = connect(this.dbPath);
+        } catch (error) {
+            console.error(`[db] The database file was replaced but couldn't be reopened yet: ${error.message}`);
+            return false;
+        }
+        console.log('[db] The database file was replaced (a sync client may have swapped it): reconnected');
+        this.close();
+        this.db = db;
+        this.fileIdentity = identity;
+        return true;
+    }
+
+    /** Run a write; if the file was replaced under the connection, reconnect and run it once more (it was rolled back) */
+    _retryIfMoved(write) {
+        try {
+            return write();
+        } catch (error) {
+            if (error.code !== 'SQLITE_READONLY_DBMOVED') throw error;
+            if (this.refreshIfReplaced()) return write();
+            throw new Error(MOVED_MESSAGE);
+        }
     }
 
     /**
@@ -211,7 +277,9 @@ class DatabaseService {
      * @returns {{changes: number, lastInsertRowid: number}}
      */
     run(sql, params = []) {
-        return this.statement(sql).run(params.map(toBindable));
+        const bound = params.map(toBindable);
+        if (this.isConnected() && this.db.inTransaction) return this.statement(sql).run(bound);
+        return this._retryIfMoved(() => this.statement(sql).run(bound));
     }
 
     /**
@@ -222,7 +290,10 @@ class DatabaseService {
         if (!this.isConnected()) {
             throw new Error('Database not connected');
         }
-        return this.db.transaction(fn).immediate();
+        // Nested: part of the outer transaction (which handles a moved file)
+        if (this.db.inTransaction) return this.db.transaction(fn).immediate();
+        this.refreshIfReplaced();
+        return this._retryIfMoved(() => this.db.transaction(fn).immediate());
     }
 
     // ===== Queries =====
