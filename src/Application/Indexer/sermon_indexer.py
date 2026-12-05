@@ -459,8 +459,25 @@ class EnhancedSermonIndexer:
             if not isinstance(analysis, dict):
                 raise ValueError("expected a JSON object")
             # Drop malformed items rather than failing on them later
-            analysis['themes'] = [t for t in analysis.get('themes') or [] if isinstance(t, str) and t.strip()]
-            analysis['scriptures'] = [s for s in analysis.get('scriptures') or [] if isinstance(s, dict) and s.get('reference')]
+            analysis['themes'] = [t.strip() for t in analysis.get('themes') or [] if isinstance(t, str) and t.strip()]
+            analysis['scriptures'] = [
+                s for s in analysis.get('scriptures') or []
+                if isinstance(s, dict) and isinstance(s.get('reference'), str) and s['reference'].strip()
+            ]
+            for s in analysis['scriptures']:
+                for key in ('context', 'book'):
+                    if not isinstance(s.get(key), (str, type(None))):
+                        s[key] = None
+            preached = analysis.get('preached')
+            if isinstance(preached, dict):
+                for key in ('date', 'location'):
+                    if not isinstance(preached.get(key), (str, type(None))):
+                        preached[key] = None
+            else:
+                analysis['preached'] = {}
+            for key in ('title', 'summary'):
+                if not isinstance(analysis.get(key), (str, type(None))):
+                    analysis[key] = ''
             if not isinstance(analysis.get('category'), (str, type(None))):
                 analysis['category'] = None
             return analysis
@@ -697,148 +714,155 @@ class EnhancedSermonIndexer:
                 # self.SendOutput(f"")
                 self.SendOutput(f"Processing {filepath.name} ({i} of {fileCount})...")
 
-                # Check if already indexed and unchanged, or if archived
-                if self._sermon_exists(filepath):
-                    total_skipped += 1
-                    continue
-                
-                # Extract text
-                text = self._extract_text_from_docx(filepath)
-                if not text:
-                    self.SendOutput(f"Warning: No text extracted", level="warning")
-                    continue
-                
-                # Determine series order
-                series_order = None
-                if processAsSeries:
-                    series_order = self._determine_series_order(filepath, sFolder)
-                
-                # Analyze with Claude. analysis stays None when Claude is off,
-                # in which case previously analysed fields are left as they are.
-                analysis = None
-                if self.settings.enable_claude_integration:  
-                    self.SendOutput(f"Analyzing with Claude...", level="trace")
-                    analysis = self._analyze_sermon_with_claude(text, filepath.name)
-                    if analysis is None:
-                        # Leave the row (and its hash) untouched so the file is retried next run
-                        total_errors += 1
+                try:
+                    # Check if already indexed and unchanged, or if archived
+                    if self._sermon_exists(filepath):
+                        total_skipped += 1
                         continue
+                
+                    # Extract text
+                    text = self._extract_text_from_docx(filepath)
+                    if not text:
+                        self.SendOutput(f"Warning: No text extracted", level="warning")
+                        continue
+                
+                    # Determine series order
+                    series_order = None
+                    if processAsSeries:
+                        series_order = self._determine_series_order(filepath, sFolder)
+                
+                    # Analyze with Claude. analysis stays None when Claude is off,
+                    # in which case previously analysed fields are left as they are.
+                    analysis = None
+                    if self.settings.enable_claude_integration:  
+                        self.SendOutput(f"Analyzing with Claude...", level="trace")
+                        analysis = self._analyze_sermon_with_claude(text, filepath.name)
+                        if analysis is None:
+                            # Leave the row (and its hash) untouched so the file is retried next run
+                            total_errors += 1
+                            continue
                     
-                    # Extract preached date and location from Claude's analysis if available
-                    preached_data = analysis.get('preached', {})
-                    preached_date = preached_data.get('date') if isinstance(preached_data, dict) else None
-                    preached_location = preached_data.get('location') if isinstance(preached_data, dict) else None
+                        # Extract preached date and location from Claude's analysis if available
+                        preached_data = analysis.get('preached', {})
+                        preached_date = preached_data.get('date') if isinstance(preached_data, dict) else None
+                        preached_location = preached_data.get('location') if isinstance(preached_data, dict) else None
                     
-                    if preached_date:
-                        self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""), level="trace")
-                else:
-                    self.SendOutput("Claude integration is off: recorded without analysis; it will be analysed once Claude is on", level="trace")
+                        if preached_date:
+                            self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""), level="trace")
+                    else:
+                        self.SendOutput("Claude integration is off: recorded without analysis; it will be analysed once Claude is on", level="trace")
 
-                relative_path = self._to_relative_path(filepath)
-                file_values = (
-                    filepath.name,
-                    relative_path,
-                    # Without analysis, record no hash: the file then counts as
-                    # changed and is analysed once Claude integration is on.
-                    self._get_file_hash(filepath) if analysis is not None else '',
-                    datetime.fromtimestamp(filepath.stat().st_mtime).isoformat(),
-                    datetime.now().isoformat(),
-                    series_id,
-                    series_order,
-                )
+                    relative_path = self._to_relative_path(filepath)
+                    file_values = (
+                        filepath.name,
+                        relative_path,
+                        # Without analysis, record no hash: the file then counts as
+                        # changed and is analysed once Claude integration is on.
+                        self._get_file_hash(filepath) if analysis is not None else '',
+                        datetime.fromtimestamp(filepath.stat().st_mtime).isoformat(),
+                        datetime.now().isoformat(),
+                        series_id,
+                        series_order,
+                    )
 
-                # Upsert keyed on filepath: an existing sermon keeps its id, its
-                # archived flag and (unless re-analysed) its themes/scriptures.
-                if analysis is None:
+                    # Upsert keyed on filepath: an existing sermon keeps its id, its
+                    # archived flag and (unless re-analysed) its themes/scriptures.
+                    if analysis is None:
+                        cursor.execute("""
+                            INSERT INTO sermons
+                            (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
+                             title, summary)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, '', '')
+                            ON CONFLICT(filepath) DO UPDATE SET
+                                filename = excluded.filename,
+                                last_modified = excluded.last_modified,
+                                indexed_at = excluded.indexed_at,
+                                series_id = excluded.series_id,
+                                series_order = excluded.series_order
+                        """, file_values)
+                        self.conn.commit()
+                        total_processed += 1
+                        continue
+
+                    additional_metadata_json = json.dumps(analysis.get('additional_metadata', {})) if analysis.get('additional_metadata') else None
+                
                     cursor.execute("""
-                        INSERT INTO sermons
+                        INSERT INTO sermons 
                         (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
-                         title, summary)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, '', '')
+                         title, summary, preached_date, preached_location, additional_metadata)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(filepath) DO UPDATE SET
                             filename = excluded.filename,
+                            file_hash = excluded.file_hash,
                             last_modified = excluded.last_modified,
                             indexed_at = excluded.indexed_at,
                             series_id = excluded.series_id,
-                            series_order = excluded.series_order
-                    """, file_values)
-                    self.conn.commit()
-                    total_processed += 1
-                    continue
-
-                additional_metadata_json = json.dumps(analysis.get('additional_metadata', {})) if analysis.get('additional_metadata') else None
+                            series_order = excluded.series_order,
+                            title = excluded.title,
+                            summary = excluded.summary,
+                            preached_date = excluded.preached_date,
+                            preached_location = excluded.preached_location,
+                            additional_metadata = excluded.additional_metadata
+                    """, file_values + (
+                        analysis.get('title', ''),
+                        analysis.get('summary', ''),
+                        preached_date,
+                        preached_location,
+                        additional_metadata_json,
+                    ))
                 
-                cursor.execute("""
-                    INSERT INTO sermons 
-                    (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
-                     title, summary, preached_date, preached_location, additional_metadata)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(filepath) DO UPDATE SET
-                        filename = excluded.filename,
-                        file_hash = excluded.file_hash,
-                        last_modified = excluded.last_modified,
-                        indexed_at = excluded.indexed_at,
-                        series_id = excluded.series_id,
-                        series_order = excluded.series_order,
-                        title = excluded.title,
-                        summary = excluded.summary,
-                        preached_date = excluded.preached_date,
-                        preached_location = excluded.preached_location,
-                        additional_metadata = excluded.additional_metadata
-                """, file_values + (
-                    analysis.get('title', ''),
-                    analysis.get('summary', ''),
-                    preached_date,
-                    preached_location,
-                    additional_metadata_json,
-                ))
+                    # lastrowid isn't reliable after an upsert that updated; look the id up
+                    cursor.execute("SELECT id FROM sermons WHERE filepath = ?", (relative_path,))
+                    sermon_id = cursor.fetchone()[0]
                 
-                # lastrowid isn't reliable after an upsert that updated; look the id up
-                cursor.execute("SELECT id FROM sermons WHERE filepath = ?", (relative_path,))
-                sermon_id = cursor.fetchone()[0]
+                    # The sermon was re-analysed, so its relationships are replaced
+                    cursor.execute("DELETE FROM sermon_themes WHERE sermon_id = ?", (sermon_id,))
+                    cursor.execute("DELETE FROM sermon_categories WHERE sermon_id = ?", (sermon_id,))
+                    cursor.execute("DELETE FROM sermon_scriptures WHERE sermon_id = ?", (sermon_id,))
                 
-                # The sermon was re-analysed, so its relationships are replaced
-                cursor.execute("DELETE FROM sermon_themes WHERE sermon_id = ?", (sermon_id,))
-                cursor.execute("DELETE FROM sermon_categories WHERE sermon_id = ?", (sermon_id,))
-                cursor.execute("DELETE FROM sermon_scriptures WHERE sermon_id = ?", (sermon_id,))
+                    # Add category
+                    category = analysis.get('category')
+                    if category:
+                        category_id = self._get_or_create_category(category)
+                        cursor.execute("""
+                            INSERT INTO sermon_categories (sermon_id, category_id)
+                            VALUES (?, ?)
+                        """, (sermon_id, category_id))
                 
-                # Add category
-                category = analysis.get('category')
-                if category:
-                    category_id = self._get_or_create_category(category)
-                    cursor.execute("""
-                        INSERT INTO sermon_categories (sermon_id, category_id)
-                        VALUES (?, ?)
-                    """, (sermon_id, category_id))
+                    # Add themes
+                    for theme in analysis.get('themes', []):
+                        theme_id = self._get_or_create_theme(theme)
+                        cursor.execute("""
+                            INSERT OR IGNORE INTO sermon_themes (sermon_id, theme_id)
+                            VALUES (?, ?)
+                        """, (sermon_id, theme_id))
                 
-                # Add themes
-                for theme in analysis.get('themes', []):
-                    theme_id = self._get_or_create_theme(theme)
-                    cursor.execute("""
-                        INSERT OR IGNORE INTO sermon_themes (sermon_id, theme_id)
-                        VALUES (?, ?)
-                    """, (sermon_id, theme_id))
-                
-                # Add scriptures
-                for scripture in analysis.get('scriptures', []):
-                    reference = scripture.get('reference', '')
-                    context = scripture.get('context', '')
-                    is_primary = scripture.get('primary', False)
-                    book = scripture.get('book', '')
+                    # Add scriptures
+                    for scripture in analysis.get('scriptures', []):
+                        reference = scripture.get('reference', '')
+                        context = scripture.get('context', '')
+                        is_primary = scripture.get('primary', False)
+                        book = scripture.get('book', '')
                     
-                    scripture_id = self._get_or_create_scripture(reference, book)
+                        scripture_id = self._get_or_create_scripture(reference, book)
 
-                    cursor.execute("""
-                        INSERT INTO sermon_scriptures (sermon_id, scripture_id, context, primary_scripture)
-                        VALUES (?, ?, ?, ?)
-                        ON CONFLICT(sermon_id, scripture_id) DO UPDATE SET
-                            primary_scripture = MAX(primary_scripture, excluded.primary_scripture)
-                    """, (sermon_id, scripture_id, context, bool(is_primary)))
+                        cursor.execute("""
+                            INSERT INTO sermon_scriptures (sermon_id, scripture_id, context, primary_scripture)
+                            VALUES (?, ?, ?, ?)
+                            ON CONFLICT(sermon_id, scripture_id) DO UPDATE SET
+                                primary_scripture = MAX(primary_scripture, excluded.primary_scripture)
+                        """, (sermon_id, scripture_id, context, bool(is_primary)))
                 
-                self.conn.commit()
+                    self.conn.commit()
                 
-                self.SendOutput(f"Found {len(analysis.get('themes', []))} themes, {len(analysis.get('scriptures', []))} scriptures", level="trace")
-                total_processed += 1
+                    self.SendOutput(f"Found {len(analysis.get('themes', []))} themes, {len(analysis.get('scriptures', []))} scriptures", level="trace")
+                    total_processed += 1
+                except Exception as e:
+                    # One bad document (locked file, odd Claude output) must not
+                    # stop the run: undo its partial writes and move on
+                    self.conn.rollback()
+                    self.SendOutput(f"Error indexing {filepath.name}: {e}", level="error")
+                    total_errors += 1
         
         # Put back edits and archived flags saved by --reindex (this run's or
         # an interrupted earlier one's)

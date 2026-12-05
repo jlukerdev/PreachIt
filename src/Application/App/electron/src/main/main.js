@@ -112,15 +112,16 @@ async function openConfiguredDatabase() {
   const config = configManager.load();
   // Stored document paths are relative to the configured sermon folder
   databaseService.setRootFolder(config.sermonFolder);
-  databaseService.close();
-  // Remember the path even if the file doesn't exist yet, so the database
-  // the first index run creates is loaded when it finishes
-  databaseService.dbPath = config.databaseLocation || null;
-  if (!databaseService.dbPath || !fs.existsSync(databaseService.dbPath)) {
+  if (!config.databaseLocation || !fs.existsSync(config.databaseLocation)) {
+    // Remember the path even though the file doesn't exist yet, so the
+    // database the first index run creates is loaded when it finishes
+    databaseService.close();
+    databaseService.dbPath = config.databaseLocation || null;
     return false;
   }
   try {
-    await databaseService.open();
+    // open() keeps the current connection if the new file can't be opened
+    await databaseService.open(config.databaseLocation);
     return true;
   } catch (error) {
     console.error('Error opening database:', error);
