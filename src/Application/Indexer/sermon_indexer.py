@@ -33,6 +33,7 @@ from scripture_refs import (  # noqa: E402
     stored_citations, write_citations,
 )
 import search_index  # noqa: E402
+import topics  # noqa: E402
 
 
 @dataclass
@@ -53,6 +54,10 @@ class IndexerSettings:
     # then exit. reanalyze_only: None (full analysis) or "scripture-roles".
     reanalyze: bool = False
     reanalyze_only: Optional[str] = None
+    # Topic consolidation (topics.py), then exit: ask Claude for a proposed
+    # vocabulary (written beside the database), or apply the proposal file
+    propose_topics: bool = False
+    apply_topics: bool = False
     prompt_template: str = ""
     claude_model: str = "claude-haiku-4-5"
 
@@ -132,8 +137,9 @@ def reanalyze_only_error(value: Optional[str]) -> Optional[str]:
     if value is None or value in REANALYZE_ONLY_CHOICES:
         return None
     if value == "topics":
-        return ("Re-analysing only topics isn't available yet: topics arrive in a later version. "
-                "Use --only scripture-roles, or no --only for a full re-analysis.")
+        return ("Re-analysing only topics isn't available: topics are re-mapped from the stored "
+                "themes without Claude (Settings > Topics). Use --only scripture-roles, or no --only "
+                "for a full re-analysis.")
     return f"Unknown re-analysis part {value!r}; the only choice is 'scripture-roles'"
 
 
@@ -179,7 +185,7 @@ class EnhancedSermonIndexer:
         self._restored_edits = 0
         self._restored_archived = 0
         if not settings.migrate_only:
-            if not settings.reparse_scripture and not settings.rebuild_search:
+            if not settings.reparse_scripture and not settings.rebuild_search and not settings.apply_topics:
                 self.client = self._create_claude_client() if settings.enable_claude_integration else None
                 self.prompt_template = settings.prompt_template or (
                     self._get_default_prompt_template() if settings.enable_claude_integration else ""
@@ -191,7 +197,7 @@ class EnhancedSermonIndexer:
         # Raises MigrationError, leaving the database at its prior version.
         self.schema_versions = self._run_migrations()
 
-        if settings.migrate_only or settings.reparse_scripture:
+        if settings.migrate_only or settings.reparse_scripture or settings.propose_topics or settings.apply_topics:
             return
 
         # Older databases (and databases indexed on another machine) store
@@ -284,18 +290,24 @@ class EnhancedSermonIndexer:
         cursor.execute("DELETE FROM scripture_refs")  # re-derived from the new analysis
         cursor.execute("DELETE FROM sermon_categories")
         cursor.execute("DELETE FROM sermon_themes")
+        # The topic vocabulary (topics, groups, aliases, rejected names) stays;
+        # each sermon's topics are derived again as it is re-analysed
+        cursor.execute("DELETE FROM sermon_topics")
+        cursor.execute("DELETE FROM sermon_raw_themes")
+        cursor.execute("DELETE FROM topic_suggestions")
         cursor.execute("DELETE FROM sermon_overrides")
         cursor.execute("DELETE FROM sermons")
         cursor.execute("DELETE FROM series")
         cursor.execute("DELETE FROM scriptures")
         cursor.execute("DELETE FROM categories")
         cursor.execute("DELETE FROM themes")
-        cursor.execute("DELETE FROM index_metadata")
+        # (keeps the record that a curated topic vocabulary is in use)
+        cursor.execute("DELETE FROM index_metadata WHERE key != ?", (topics.APPLIED_KEY,))
         
         # Reset autoincrement counters
         cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('series', 'sermons', 'themes', 'categories', 'scriptures')")
 
-        if preserved["overrides"] or preserved["archived"]:
+        if preserved["overrides"] or preserved["archived"] or preserved["topics"]:
             cursor.execute(
                 "INSERT INTO index_metadata (key, value) VALUES (?, ?)",
                 (self.PRESERVED_KEY, json.dumps(preserved)),
@@ -303,7 +315,8 @@ class EnhancedSermonIndexer:
         
         self.conn.commit()
         self.SendOutput(
-            f"Database cleared successfully; saved {len(preserved['overrides'])} edit(s) and "
+            f"Database cleared successfully; saved {len(preserved['overrides'])} edit(s), "
+            f"{len(preserved['topics'])} sermon(s)' topics and "
             f"{len(preserved['archived'])} archived flag(s) to restore",
             level="trace",
         )
@@ -321,6 +334,8 @@ class EnhancedSermonIndexer:
         return {
             "overrides": [dict(o, filepath=key(o["filepath"])) for o in preserved["overrides"]],
             "archived": [key(f) for f in preserved["archived"]],
+            # (saved by an indexer from before topics: none)
+            "topics": [dict(t, filepath=key(t["filepath"])) for t in preserved.get("topics", [])],
         }
 
     def _snapshot_user_data(self) -> Dict:
@@ -329,7 +344,7 @@ class EnhancedSermonIndexer:
         anything still waiting from an earlier, interrupted --reindex (the
         current rows win).
         """
-        leftover = self._load_preserved() or {"overrides": [], "archived": []}
+        leftover = self._load_preserved() or {"overrides": [], "archived": [], "topics": []}
         key = self._relative_key
 
         overrides = {}
@@ -348,7 +363,12 @@ class EnhancedSermonIndexer:
         archived = {key(f) for f in leftover["archived"]}
         archived.update(key(r[0]) for r in self.conn.execute("SELECT filepath FROM sermons WHERE archived = 1"))
 
-        return {"overrides": list(overrides.values()), "archived": sorted(archived)}
+        user_topics = {t["filepath"]: t for t in leftover["topics"]}
+        for t in topics.snapshot_user_topics(self.conn, key):
+            user_topics[t["filepath"]] = t
+
+        return {"overrides": list(overrides.values()), "archived": sorted(archived),
+                "topics": list(user_topics.values())}
 
     def _relative_key(self, filepath: str) -> str:
         """
@@ -364,7 +384,7 @@ class EnhancedSermonIndexer:
 
     def _save_preserved(self, preserved: Dict) -> None:
         """Store what's still waiting to be restored (no commit)."""
-        if preserved["overrides"] or preserved["archived"]:
+        if preserved["overrides"] or preserved["archived"] or preserved.get("topics"):
             self.conn.execute(
                 "INSERT OR REPLACE INTO index_metadata (key, value) VALUES (?, ?)",
                 (self.PRESERVED_KEY, json.dumps(preserved)),
@@ -387,8 +407,11 @@ class EnhancedSermonIndexer:
             return
         mine = [o for o in preserved["overrides"] if o["filepath"] == relative_path]
         archived = relative_path in preserved["archived"]
-        if not mine and not archived:
+        my_topics = next((t for t in preserved["topics"] if t["filepath"] == relative_path), None)
+        if not mine and not archived and my_topics is None:
             return
+        if my_topics is not None:
+            topics.set_user_topics(self.conn, sermon_id, my_topics["names"])
         for item in mine:
             self.conn.execute("""
                 INSERT INTO sermon_overrides (sermon_id, field, value, updated_at)
@@ -400,6 +423,7 @@ class EnhancedSermonIndexer:
         self._save_preserved({
             "overrides": [o for o in preserved["overrides"] if o["filepath"] != relative_path],
             "archived": [f for f in preserved["archived"] if f != relative_path],
+            "topics": [t for t in preserved["topics"] if t["filepath"] != relative_path],
         })
         self._restored_edits += len(mine)
         self._restored_archived += int(archived)
@@ -437,7 +461,7 @@ class EnhancedSermonIndexer:
 
         dropped = 0
         not_rearchived = []
-        kept = {"overrides": [], "archived": []}
+        kept = {"overrides": [], "archived": [], "topics": []}
 
         for item in preserved["overrides"]:
             row_id = sermon_id(item["filepath"])
@@ -452,6 +476,19 @@ class EnhancedSermonIndexer:
                 restored_edits += max(added, 0)
             elif (root / item["filepath"]).is_file():
                 kept["overrides"].append(item)
+            else:
+                dropped += 1
+
+        for item in preserved["topics"]:
+            row_id = sermon_id(item["filepath"])
+            if row_id is not None:
+                # Only where the user hasn't chosen topics since
+                if not topics.has_user_topics(self.conn, row_id):
+                    search_index.fts_remove(self.conn, row_id)
+                    topics.set_user_topics(self.conn, row_id, item["names"])
+                    search_index.fts_add(self.conn, row_id)
+            elif (root / item["filepath"]).is_file():
+                kept["topics"].append(item)
             else:
                 dropped += 1
 
@@ -478,7 +515,7 @@ class EnhancedSermonIndexer:
                 f"Dropped {dropped} saved edit(s)/archived flag(s) for documents that no longer exist",
                 level="warning",
             )
-        waiting = len(kept["overrides"]) + len(kept["archived"])
+        waiting = len(kept["overrides"]) + len(kept["archived"]) + len(kept["topics"])
         if waiting:
             self.SendOutput(
                 f"{waiting} saved edit(s)/archived flag(s) are waiting for documents that weren't indexed "
@@ -668,12 +705,17 @@ class EnhancedSermonIndexer:
     def _analyze_sermon_with_claude(self, text: str, filename: str) -> Optional[Dict]:
         """Use Claude to analyze sermon content. Returns None if analysis failed."""
         # Use the loaded prompt template and substitute {text} with the actual sermon text
-        prompt = self.prompt_template.replace('{text}', text)
+        # {topics} becomes the topic vocabulary (topics.render_prompt)
+        prompt = topics.render_prompt(self.prompt_template, text, self.conn)
 
         try:
             analysis = self._ask_claude(prompt)
             # Drop malformed items rather than failing on them later
-            analysis['themes'] = [t.strip() for t in analysis.get('themes') or [] if isinstance(t, str) and t.strip()]
+            for key in ('themes', 'topics', 'new_topic_suggestions'):
+                value = analysis.get(key)
+                if isinstance(value, str):
+                    value = [value]
+                analysis[key] = [t.strip() for t in value or [] if isinstance(t, str) and t.strip()]
             analysis['scriptures'] = self._clean_scriptures(analysis.get('scriptures'))
             preached = analysis.get('preached')
             if isinstance(preached, dict):
@@ -991,12 +1033,21 @@ class EnhancedSermonIndexer:
                     VALUES (?, ?)
                 """, (sermon_id, category_id))
 
-            for theme in analysis.get('themes', []):
+            # The old tables still get the topics as themes (legacy UI, one release)
+            for theme in analysis.get('themes') or analysis.get('topics') or []:
                 theme_id = self._get_or_create_theme(theme)
                 cursor.execute("""
                     INSERT OR IGNORE INTO sermon_themes (sermon_id, theme_id)
                     VALUES (?, ?)
                 """, (sermon_id, theme_id))
+
+            # Topics: what Claude said is kept verbatim, then mapped onto the
+            # vocabulary (unless the user chose this sermon's topics)
+            topics.write_raw_terms(self.conn, sermon_id, analysis)
+            topics.derive_sermon_topics(self.conn, sermon_id)
+            queued = topics.queue_unmapped(self.conn, sermon_id)
+            if queued:
+                self.SendOutput(f"Queued for topic review: {', '.join(queued)}", level="trace")
 
             citations = self._citations_for(analysis.get('scriptures', []), document.body, filepath.name)
 
@@ -1016,7 +1067,8 @@ class EnhancedSermonIndexer:
                     f'Could not parse scripture reference "{failure.raw}" in {filepath.name}: '
                     f'{failure.error}; kept unparsed', level="warning")
 
-            self.SendOutput(f"Found {len(analysis.get('themes', []))} themes, {len(citations)} scriptures", level="trace")
+            topic_count = self.conn.execute("SELECT COUNT(*) FROM sermon_topics WHERE sermon_id = ?", (sermon_id,)).fetchone()[0]
+            self.SendOutput(f"Found {topic_count} topics, {len(citations)} scriptures", level="trace")
 
         if existing_id is None:
             # A re-created row gets back the user's edits/archived flag saved by --reindex
@@ -1176,11 +1228,12 @@ class EnhancedSermonIndexer:
         cursor.execute("SELECT COUNT(*) FROM series")
         self.SendOutput(f"Total series: {cursor.fetchone()[0]}")
         
-        cursor.execute("SELECT COUNT(*) FROM categories")
-        self.SendOutput(f"Unique categories: {cursor.fetchone()[0]}")
-
-        cursor.execute("SELECT COUNT(*) FROM themes")
-        self.SendOutput(f"Unique themes: {cursor.fetchone()[0]}")
+        cursor.execute("SELECT COUNT(*) FROM topics")
+        self.SendOutput(f"Topics: {cursor.fetchone()[0]}")
+        cursor.execute("SELECT COUNT(DISTINCT name) FROM topic_suggestions")
+        pending = cursor.fetchone()[0]
+        if pending:
+            self.SendOutput(f"Topic names waiting for review (Settings > Topics): {pending}")
         
         cursor.execute("SELECT COUNT(*) FROM scriptures")
         self.SendOutput(f"Unique scriptures: {cursor.fetchone()[0]}")
@@ -1422,6 +1475,34 @@ class EnhancedSermonIndexer:
         )
         return summary
 
+    def propose_topics(self) -> Dict:
+        """
+        Ask Claude (one call) to consolidate every stored theme and category
+        into a short grouped vocabulary; writes the proposal beside the
+        database for review (topics.run_propose). Changes nothing else.
+        """
+        summary = topics.run_propose(
+            self.conn, self.settings.db_path, self.client, self.settings.claude_model,
+            lambda message, level="info": self.SendOutput(message, level=level))
+        text = (f"Proposed {summary['topics']} topics in {summary['groups']} groups, mapping "
+                f"{summary['termsMapped']} of {summary['terms']} terms. Review it in Settings > Topics.")
+        self.output_handler.send(text, output_type="topics-proposal",
+                                 level="warning" if summary["warnings"] else "info", data=summary)
+        return summary
+
+    def apply_topics(self) -> Dict:
+        """
+        Apply the proposal file beside the database: replaces the topic
+        vocabulary and re-tags every sermon from its stored themes, no Claude
+        (topics.run_apply; the database is backed up first).
+        """
+        summary = topics.run_apply(
+            self.conn, self.settings.db_path,
+            output=lambda message, level="info": self.SendOutput(message, level=level))
+        self.output_handler.send(topics.describe_apply(summary), output_type="topics-apply",
+                                 level="warning" if summary["warnings"] else "info", data=summary)
+        return summary
+
     def close(self):
         """Close database connection."""
         if self.conn:
@@ -1454,12 +1535,26 @@ def main():
                           and not migrate_only and not reparse_scripture)
         reanalyze = bool(options.get('reanalyze', False))
         reanalyze_only = options.get('reanalyzeOnly') or None
+        propose_topics = bool(options.get('proposeTopics', False))
+        apply_topics = bool(options.get('applyTopics', False))
         api_key = options.get('anthropicApiKey', '')
         enable_claude = (options.get('enableClaudeIntegration', False)
-                         and not migrate_only and not reparse_scripture and not rebuild_search)
+                         and not migrate_only and not reparse_scripture and not rebuild_search
+                         and not apply_topics)
 
         problem = None
-        if reanalyze_only is not None and not reanalyze:
+        topic_modes = [name for name, on in (("proposeTopics", propose_topics), ("applyTopics", apply_topics)) if on]
+        if topic_modes:
+            others = [name for name, on in (("migrateOnly", migrate_only), ("reparseScripture", options.get('reparseScripture')),
+                                            ("rebuildSearch", options.get('rebuildSearch')), ("reindex", options.get('reindex')),
+                                            ("reanalyze", reanalyze)) if on] + topic_modes[1:]
+            if others:
+                problem = f"{topic_modes[0]} can't be combined with {', '.join(others)}"
+            elif propose_topics and not enable_claude:
+                problem = "Proposing topics calls Claude: turn on Claude integration first"
+        if problem:
+            pass
+        elif reanalyze_only is not None and not reanalyze:
             problem = "reanalyzeOnly needs reanalyze"
         elif reanalyze:
             problem = reanalyze_only_error(reanalyze_only)
@@ -1480,7 +1575,7 @@ def main():
         if enable_claude and api_key:
             os.environ['ANTHROPIC_API_KEY'] = api_key
 
-        if not documents_dir and not migrate_only and not reparse_scripture:
+        if not documents_dir and not migrate_only and not reparse_scripture and not topic_modes:
             print("Error: sermonFolder is required in options")
             sys.exit(1)
         
@@ -1495,6 +1590,8 @@ def main():
             rebuild_search=rebuild_search,
             reanalyze=reanalyze,
             reanalyze_only=reanalyze_only,
+            propose_topics=propose_topics,
+            apply_topics=apply_topics,
             prompt_template=prompt_template,
             claude_model=claude_model
         )
@@ -1565,7 +1662,7 @@ def main():
         output.send(problem, level="error")
         sys.exit(1)
 
-    if settings.migrate_only or settings.reparse_scripture:
+    if settings.migrate_only or settings.reparse_scripture or settings.propose_topics or settings.apply_topics:
         # Upgrading a database that isn't there would silently create a new one
         if not Path(settings.db_path).is_file():
             output.send(f"Database not found: {settings.db_path}", level="error")
@@ -1595,6 +1692,16 @@ def main():
             indexer.rebuild_search()
         elif settings.reanalyze:
             indexer.reanalyze()
+        elif settings.propose_topics or settings.apply_topics:
+            try:
+                indexer.propose_topics() if settings.propose_topics else indexer.apply_topics()
+            except topics.ProposalError as e:
+                output.send(str(e), level="error")
+                sys.exit(1)
+            except Exception as e:
+                # e.g. an API error: say what failed, not a traceback
+                output.send(f"{'Proposing' if settings.propose_topics else 'Applying'} topics failed: {e}", level="error")
+                sys.exit(1)
         else:
             indexer.index_documents()
     finally:

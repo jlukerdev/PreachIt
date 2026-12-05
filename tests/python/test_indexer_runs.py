@@ -511,7 +511,7 @@ def cli(*args):
 
 @pytest.mark.parametrize("args, message", [
     (["--only", "scripture-roles"], "--only needs --reanalyze"),
-    (["--reanalyze", "--only", "topics"], "topics arrive in a later version"),
+    (["--reanalyze", "--only", "topics"], "re-mapped from the stored themes without Claude"),
     (["--reanalyze", "--only", "themes"], "Unknown re-analysis part 'themes'"),
     (["--reanalyze", "--rebuild-search"], "can't be combined"),
     (["--reanalyze", "--reparse-scripture"], "can't be combined"),
@@ -526,7 +526,7 @@ def test_cli_flag_validation(tmp_path, args, message):
 
 @pytest.mark.parametrize("extra, message", [
     ({"reanalyze": True}, "turn on Claude integration first"),
-    ({"reanalyze": True, "enableClaudeIntegration": True, "reanalyzeOnly": "topics"}, "later version"),
+    ({"reanalyze": True, "enableClaudeIntegration": True, "reanalyzeOnly": "topics"}, "re-mapped from the stored themes"),
     ({"reanalyzeOnly": "scripture-roles"}, "reanalyzeOnly needs reanalyze"),
     ({"reanalyze": True, "enableClaudeIntegration": True, "reindex": True}, "can't be combined with reindex"),
 ])

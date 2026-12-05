@@ -72,7 +72,13 @@ export const indexer = $state({
   /** why the last run failed, in a few words */
   failure: null as string | null,
   lines: [] as LogLine[],
+  /** the run is a topic consolidation step rather than indexing */
+  topicStep: null as TopicStep | null,
+  /** what the last topic step reported (its end event's data) */
+  topicResult: null as { step: TopicStep; data: Record<string, unknown> } | null,
 });
+
+export type TopicStep = 'propose' | 'apply';
 
 let lineId = 1;
 const buffer = new LineBuffer();
@@ -90,13 +96,18 @@ function handleLine(line: string, stream: 'stdout' | 'stderr') {
   } else if (parsed.kind === 'summary') {
     indexer.summary = parsed.data;
     if (parsed.text) addLine(parsed.text, parsed.level, stream);
+  } else if (parsed.kind === 'topics') {
+    indexer.topicResult = { step: parsed.step, data: parsed.data };
+    if (parsed.text) addLine(parsed.text, parsed.level, stream);
   } else {
     addLine(parsed.text, stream === 'stderr' && parsed.level === 'info' ? 'warning' : parsed.level, stream);
   }
 }
 
-function beginRun(upgrade: boolean) {
+function beginRun(upgrade: boolean, topicStep: TopicStep | null = null) {
   indexer.running = true;
+  indexer.topicStep = topicStep;
+  if (topicStep) indexer.topicResult = null;
   indexer.upgrading = upgrade;
   indexer.stopRequested = false;
   indexer.status = upgrade ? 'upgrading' : 'running';
@@ -115,10 +126,29 @@ function exitReason(data: IndexerComplete): string {
 async function handleComplete(data: IndexerComplete) {
   for (const [stream, rest] of buffer.flush()) handleLine(rest, stream as 'stdout' | 'stderr');
   const stopped = indexer.stopRequested;
+  const step = indexer.topicStep;
   indexer.running = false;
   indexer.stopRequested = false;
+  indexer.topicStep = null;
 
-  if (data.migrateOnly) {
+  if (step) {
+    const what = step === 'propose' ? 'The topic proposal' : 'Applying the topics';
+    if (data.code === 0) {
+      indexer.status = 'complete';
+      addLine(step === 'propose' ? 'Topic proposal ready to review' : 'Topics applied', 'success');
+      toast.success(step === 'propose' ? 'Topic proposal ready: review it in Settings → Topics' : 'Topics applied');
+    } else if (stopped) {
+      indexer.status = 'stopped';
+      addLine(`${what} was stopped`, 'warning');
+      toast.warning(`${what} was stopped`);
+    } else {
+      indexer.status = 'failed';
+      indexer.failure = exitReason(data);
+      const last = [...indexer.lines].reverse().find((l) => l.level === 'error');
+      addLine(`${what} failed (${indexer.failure})`, 'error');
+      toast.error(`${what} failed${last ? `: ${last.text}` : ` (${indexer.failure})`}`);
+    }
+  } else if (data.migrateOnly) {
     if (data.code === 0) {
       indexer.status = 'upgraded';
       addLine('Database upgrade complete', 'success');
@@ -168,6 +198,7 @@ export async function initIndexer() {
     indexer.running = true;
     indexer.upgrading = status.migrateOnly;
     indexer.status = status.migrateOnly ? 'upgrading' : 'running';
+    indexer.topicStep = status.topicStep ?? null;
   }
 }
 
@@ -240,6 +271,55 @@ export async function startIndexing(mode: IndexMode): Promise<boolean> {
     return true;
   } catch (error) {
     indexer.running = false;
+    indexer.status = 'failed';
+    indexer.failure = (error as Error).message;
+    addLine(`Could not start the indexer: ${indexer.failure}`, 'error');
+    toast.error(`Could not start the indexer: ${indexer.failure}`);
+    return false;
+  }
+}
+
+/**
+ * A topic consolidation step through the indexer: 'propose' (one Claude call
+ * that writes the proposal file beside the database) or 'apply' (replaces
+ * the vocabulary from that file, no Claude). Resolves false if not started.
+ */
+export async function runTopicStep(step: TopicStep): Promise<boolean> {
+  const config = app.config;
+  if (indexer.running || !config) return false;
+  if (app.schema?.newerThanApp || app.schema?.needsUpgrade) {
+    toast.error('Upgrade the database first.');
+    return false;
+  }
+  if (step === 'propose') {
+    if (!config.enableClaudeIntegration || !config.apiKey) {
+      toast.error('Proposing topics calls Claude. Turn Claude on and add an API key in Settings → AI first.');
+      return false;
+    }
+    const ok = await confirm({
+      title: 'Ask Claude for a topic list?',
+      message:
+        'Every theme and category in the library is sent to Claude in one API call, which proposes a short grouped topic list. Nothing changes until you review the proposal and apply it.',
+      confirmLabel: 'Propose topics',
+    });
+    if (!ok) return false;
+  }
+  beginRun(false, step);
+  addLine(step === 'propose' ? 'Asking Claude for a topic list' : 'Applying the topic proposal (a backup is made first)', 'info');
+  try {
+    await check(
+      bridge().startIndexer({
+        sermonFolder: config.sermonFolder,
+        databaseLocation: config.databaseLocation,
+        anthropicApiKey: step === 'propose' ? config.apiKey : '',
+        enableClaudeIntegration: step === 'propose',
+        ...(step === 'propose' ? { proposeTopics: true } : { applyTopics: true }),
+      }),
+    );
+    return true;
+  } catch (error) {
+    indexer.running = false;
+    indexer.topicStep = null;
     indexer.status = 'failed';
     indexer.failure = (error as Error).message;
     addLine(`Could not start the indexer: ${indexer.failure}`, 'error');

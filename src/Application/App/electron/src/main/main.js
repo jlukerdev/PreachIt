@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
-const { IPC_HANDLERS, WRITE_HANDLERS } = require('./db/queries');
+const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer selection =====
@@ -59,6 +59,7 @@ let databaseService = new DatabaseService();
 const isIndexerRunning = () => pythonProcesses.indexer !== null;
 // Whether the current run is a database upgrade (migrateOnly), not indexing
 let indexerRunIsUpgrade = false;
+let indexerTopicStep = null; // 'propose' | 'apply' while a topic step runs
 // Set when the config is saved mid-run; the database is then reloaded from
 // the saved config, rather than the one indexed, once the indexer exits
 let configSavedDuringIndexing = false;
@@ -519,6 +520,7 @@ function launchIndexer(options) {
 
     configSavedDuringIndexing = false;
     indexerRunIsUpgrade = !!options.migrateOnly;
+    indexerTopicStep = options.proposeTopics ? 'propose' : options.applyTopics ? 'apply' : null;
 
     // Decode as UTF-8 streams so a character split across chunks survives
     pythonProcesses.indexer.stdout.setEncoding('utf8');
@@ -599,7 +601,8 @@ ipcMain.handle('is-indexer-running', async () => isIndexerRunning());
 // Same, plus whether the run is a database upgrade, so the state is restored right
 ipcMain.handle('get-indexer-status', async () => ({
   running: isIndexerRunning(),
-  migrateOnly: isIndexerRunning() && indexerRunIsUpgrade
+  migrateOnly: isIndexerRunning() && indexerRunIsUpgrade,
+  topicStep: isIndexerRunning() ? indexerTopicStep : null,
 }));
 
 // Stop indexer
@@ -872,6 +875,65 @@ for (const [channel, handler] of Object.entries(WRITE_HANDLERS)) {
     }
   });
 }
+
+// ===== Topic consolidation proposal =====
+// The indexer writes it beside the open database (proposeTopics) and applies
+// it from there (applyTopics); the renderer only previews, reveals or
+// discards it, and never names the path.
+function proposalFile() {
+  if (!databaseService.isConnected() || !databaseService.dbPath) {
+    throw new Error('No database is open');
+  }
+  const parsed = path.parse(databaseService.dbPath);
+  return path.join(parsed.dir, `${parsed.name}.topic_proposal.json`);
+}
+
+ipcMain.handle('topics-proposal-get', async () => {
+  try {
+    const file = proposalFile();
+    if (!fs.existsSync(file)) {
+      return { success: true, data: { exists: false, path: file } };
+    }
+    const modifiedAt = fs.statSync(file).mtime.toISOString();
+    let proposal;
+    try {
+      proposal = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (error) {
+      return { success: true, data: { exists: true, path: file, modifiedAt, preview: null, error: `Not valid JSON: ${error.message}` } };
+    }
+    try {
+      return { success: true, data: { exists: true, path: file, modifiedAt, preview: proposalPreview(databaseService, proposal), error: null } };
+    } catch (error) {
+      return { success: true, data: { exists: true, path: file, modifiedAt, preview: null, error: error.message } };
+    }
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('topics-proposal-reveal', async () => {
+  try {
+    const file = proposalFile();
+    if (!fs.existsSync(file)) throw new Error('There is no proposal file');
+    shell.showItemInFolder(file);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('topics-proposal-discard', async () => {
+  if (isIndexerRunning()) {
+    return { success: false, error: INDEXER_BUSY_ERROR };
+  }
+  try {
+    const file = proposalFile();
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
 
 // ===== Sermon documents =====
 // Keyed by sermon id: the path is resolved here from the database, so the

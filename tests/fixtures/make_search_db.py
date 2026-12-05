@@ -20,6 +20,7 @@ if str(INDEXER_DIR) not in sys.path:
     sys.path.insert(0, str(INDEXER_DIR))
 
 import search_index  # noqa: E402
+import topics  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("make_scripture_db", FIXTURES / "make_scripture_db.py")
 make_scripture_db = importlib.util.module_from_spec(_spec)
@@ -78,6 +79,8 @@ def build(path):
     )
     for sermon_id, body in BODIES.items():
         search_index.store_body(conn, sermon_id, body)
+    # The old tables were written: bring the topic tables (v6) in step
+    topics.import_legacy_terms(conn)
     search_index.rebuild(conn)
     conn.commit()
     conn.close()

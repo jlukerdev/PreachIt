@@ -6,7 +6,7 @@ import SermonDetail from '../../src/Application/App/electron/src/renderer/lib/do
 import ToastRegion from '../../src/Application/App/electron/src/renderer/lib/components/ToastRegion.svelte';
 import { indexer } from '../../src/Application/App/electron/src/renderer/lib/stores/indexer.svelte';
 import { toasts, dismissToast } from '../../src/Application/App/electron/src/renderer/lib/stores/toasts.svelte';
-import { app } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
+import { app, invalidate } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
 import type { SermonDetail as Detail } from '../../src/Application/App/electron/src/renderer/lib/types';
 
 function detail(overrides: Partial<Detail> = {}): Detail {
@@ -32,8 +32,12 @@ function detail(overrides: Partial<Detail> = {}): Detail {
       { ordinal: 2, reference: 'John 16:33', raw: 'John 16:33', role: 'supporting', context: 'Trouble in the world.', parsed: true, refs: [] },
     ],
     topics: ['Hope', 'Suffering'],
-    themes: ['Hope'],
-    categories: ['Suffering'],
+    topicTags: [
+      { id: 1, name: 'Hope', groupId: 10, groupName: 'Christian Life' },
+      { id: 2, name: 'Suffering', groupId: 10, groupName: 'Christian Life' },
+    ],
+    topicsEdited: false,
+    rawTopics: ['Hope', 'Suffering'],
     applicationPoints: [{ point: 'Wait with patience', description: 'Glory is coming.' }],
     tone: [],
     series: null,
@@ -58,6 +62,36 @@ const api = {
       return { success: true, data: current };
     }),
     listLocations: vi.fn(async () => ({ success: true, data: [{ name: 'OGBC', count: 200, lastPreached: null }] })),
+    listTopics: vi.fn(async () => ({
+      success: true,
+      data: {
+        curated: true,
+        appliedAt: null,
+        topicCount: 3,
+        pendingSuggestions: 0,
+        ungrouped: [],
+        groups: [
+          {
+            id: 10, name: 'Christian Life', slug: 'christian-life', description: null, count: 5,
+            topics: [
+              { id: 1, name: 'Hope', slug: 'hope', description: null, groupId: 10, groupName: 'Christian Life', count: 4, aliases: [] },
+              { id: 2, name: 'Suffering', slug: 'suffering', description: null, groupId: 10, groupName: 'Christian Life', count: 3, aliases: [] },
+              { id: 3, name: 'Prayer', slug: 'prayer', description: null, groupId: 10, groupName: 'Christian Life', count: 2, aliases: [] },
+            ],
+          },
+        ],
+      },
+    })),
+    setSermonTopics: vi.fn(async (_id: number, ids: number[]) => {
+      const names: Record<number, string> = { 1: 'Hope', 2: 'Suffering', 3: 'Prayer' };
+      const tags = ids.map((id) => ({ id, name: names[id], groupId: 10, groupName: 'Christian Life' }));
+      current = detail({ ...current, topics: tags.map((t) => t.name), topicTags: tags, topicsEdited: true });
+      return { success: true, data: current };
+    }),
+    revertSermonTopics: vi.fn(async () => {
+      current = detail();
+      return { success: true, data: current };
+    }),
   },
   openDocument: vi.fn(async () => ({ success: true })),
   revealDocument: vi.fn(async () => ({ success: false, error: 'Document not found: x' })),
@@ -85,7 +119,7 @@ describe('SermonDetail', () => {
     );
     expect(screen.getByText('Wait with patience')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Other scripture/ }).getAttribute('aria-expanded')).toBe('false');
-    expect(screen.getByRole('link', { name: 'Hope' }).getAttribute('href')).toBe('#/sermons?topic=Hope');
+    expect(screen.getByRole('link', { name: 'Hope' }).getAttribute('href')).toBe('#/topics?t=Hope&sermon=1');
   });
 
   it('edits the title as an override, tracks dirty, and reverts', async () => {
@@ -158,6 +192,54 @@ describe('SermonDetail', () => {
     await screen.findByRole('heading', { name: 'Hope in Suffering' });
     expect(screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Archive' }).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('chooses topics: remove one, save by id, revert', async () => {
+    mount();
+    await screen.findByRole('heading', { name: 'Hope in Suffering' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit topics' }));
+    await waitFor(() => expect(api.v2.listTopics).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Save topics' }).hasAttribute('disabled')).toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove Hope' }));
+    expect(screen.getByRole('button', { name: 'Save topics' }).hasAttribute('disabled')).toBe(false);
+    await fireEvent.click(screen.getByRole('button', { name: 'Save topics' }));
+    await waitFor(() => expect(api.v2.setSermonTopics).toHaveBeenCalledWith(1, [2]));
+    // Saved: the chips show the new choice, marked as edited, with Revert
+    expect(await screen.findByRole('link', { name: 'Suffering' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Hope' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(api.v2.revertSermonTopics).toHaveBeenCalledWith(1));
+    expect(await screen.findByRole('link', { name: 'Hope' })).toBeTruthy();
+  });
+
+  it('refuses to save no topics at all', async () => {
+    render(ToastRegion);
+    mount();
+    await screen.findByRole('heading', { name: 'Hope in Suffering' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit topics' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove Hope' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove Suffering' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Save topics' }));
+    expect(await screen.findByText(/Choose at least one topic/)).toBeTruthy();
+    expect(api.v2.setSermonTopics).not.toHaveBeenCalled();
+  });
+
+  it('drops a topic choice when applying a vocabulary hands its ids to other topics', async () => {
+    render(ToastRegion);
+    mount();
+    await screen.findByRole('heading', { name: 'Hope in Suffering' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit topics' }));
+    await waitFor(() => expect(api.v2.listTopics).toHaveBeenCalled());
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove Hope' }));
+    // Apply: id 2 is now "Grief"
+    const renumbered = structuredClone((await api.v2.listTopics()).data);
+    renumbered.groups[0].topics[1].name = 'Grief';
+    api.v2.listTopics.mockResolvedValue({ success: true, data: renumbered });
+    invalidate();
+    expect(await screen.findByText(/topic list changed under your edit/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save topics' })).toBeNull();
+    expect(api.v2.setSermonTopics).not.toHaveBeenCalled();
+    api.v2.listTopics.mockReset();
   });
 
   it('reports a document that cannot be shown', async () => {

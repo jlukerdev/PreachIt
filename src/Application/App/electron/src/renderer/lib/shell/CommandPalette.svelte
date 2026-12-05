@@ -24,6 +24,7 @@
   import { searchState, addRecentSearch, recentSearches, toFilters, activeSearchFilters } from '../stores/search.svelte';
   import { toast } from '../stores/toasts.svelte';
   import { href, navigateHash } from '../router.svelte';
+  import { topicsHref } from '../topic-links';
   import { pageForRefs } from '../scripture-links';
   import { ROLE_LABELS, formatDate, plural, shortcutLabel } from '../format';
   import type { IconComponent } from '../icons';
@@ -147,7 +148,7 @@
       out.push({ kind: 'link', hash: href(`/series/${s.id}`), label: s.name, icon: Library, group: 'names' });
     }
     for (const t of entities.topics) {
-      out.push({ kind: 'link', hash: href('/sermons', { topic: t.name }), label: t.name, icon: Tag, group: 'names' });
+      out.push({ kind: 'link', hash: topicsHref([t.name]), label: t.name, icon: Tag, group: 'names' });
     }
     out.push({ kind: 'link', hash: href('/search', { q: text }), label: `See all results for “${text}”`, icon: SearchIcon, group: 'all' });
     return out;

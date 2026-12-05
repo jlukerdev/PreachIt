@@ -374,8 +374,9 @@ test('getSermonDetail: effective and indexed values, citations, points, series n
     { point: 'Pray without ceasing', description: null },
   ]);
   assert.deepEqual(one.tone, ['Encouraging']);
-  assert.deepEqual([one.themes, one.categories, one.topics],
-    [['Assurance', 'Predestination'], ['Salvation'], ['Assurance', 'Predestination', 'Salvation']]);
+  assert.deepEqual([one.topics, one.rawTopics, one.topicsEdited],
+    [['Assurance', 'Predestination', 'Salvation'], ['Assurance', 'Predestination', 'Salvation'], false]);
+  assert.deepEqual(one.topicTags.map((t) => [t.name, t.groupId]), [['Assurance', null], ['Predestination', null], ['Salvation', null]]);
   assert.deepEqual([one.series.name, one.series.position, one.series.count, one.series.prev, one.series.next.id],
     ['Romans Road', 1, 3, null, 3]);
   assert.deepEqual(one.series.sermons.map((s) => [s.id, s.seriesOrder, s.current]), [[1, 1, true], [3, 2, false], [9, 3, false]]);
@@ -472,7 +473,7 @@ test('no N+1: statement executions do not grow with the number of rows', { skip 
   assert.equal(runs(() => Q.scripturePassage(db, { bookId: ROMANS })), 2);
   assert.equal(runs(() => Q.searchUnified(db, { q: 'grace' })), runs(() => Q.searchUnified(db, { q: 'whiter' })));
   assert.ok(runs(() => Q.searchUnified(db, { q: 'rom 8 grace' })) <= 9);
-  assert.equal(runs(() => Q.getSermonDetail(db, 1)), 4);
+  assert.equal(runs(() => Q.getSermonDetail(db, 1)), 5);
   assert.equal(runs(() => Q.bookStats(db)), 1);
   assert.equal(runs(() => Q.listSeries(db)), 1);
   assert.equal(runs(() => Q.listLocations(db)), 1);
@@ -482,8 +483,12 @@ test('no N+1: statement executions do not grow with the number of rows', { skip 
 // ------------------------------------------------------------ IPC
 
 const CHANNELS = ['search:query', 'scripture:passage', 'scripture:books', 'scripture:chapters', 'scripture:verses', 'scripture:parse',
-  'sermons:list', 'sermons:detail', 'series:list', 'locations:list', 'stats:overview'];
-const WRITE_CHANNELS = ['sermons:update', 'sermons:revert', 'sermons:setArchived'];
+  'sermons:list', 'sermons:detail', 'series:list', 'locations:list', 'stats:overview',
+  'topics:list', 'topics:browse', 'topics:suggestions'];
+const WRITE_CHANNELS = ['sermons:update', 'sermons:revert', 'sermons:setArchived', 'sermons:setTopics', 'sermons:revertTopics',
+  'topics:create', 'topics:update', 'topics:merge', 'topics:delete', 'topics:addAlias', 'topics:removeAlias',
+  'groups:create', 'groups:update', 'groups:reorder', 'groups:delete',
+  'suggestions:approve', 'suggestions:map', 'suggestions:reject', 'suggestions:unreject'];
 
 test('IPC: every channel has a handler, a preload v2 method, and main.js registers them', { skip }, () => {
   assert.deepEqual(Object.keys(Q.IPC_HANDLERS).sort(), [...CHANNELS].sort());

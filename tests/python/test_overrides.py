@@ -429,7 +429,7 @@ def test_interrupted_reindex_restores_each_row_as_it_is_recreated(tmp_path):
         "SELECT value FROM index_metadata WHERE key = 'reindex_preserved'").fetchone()[0])
     assert saved == {"overrides": [{"filepath": "B.docx", "field": "title", "value": "My B title",
                                     "updated_at": saved["overrides"][0]["updated_at"]}],
-                     "archived": ["B.docx"]}
+                     "archived": ["B.docx"], "topics": []}
 
     # The user edits and unarchives A before the next run
     override(conn, ids["A.docx"], "summary", "Newer A summary")

@@ -41,6 +41,7 @@
     clearRecentSearches,
   } from '../lib/stores/search.svelte';
   import { addNavigationGuard, href, navigate, route } from '../lib/router.svelte';
+  import { topicsHref } from '../lib/topic-links';
   import { onShortcut } from '../lib/shortcuts';
   import { resultKeys, resultButtons } from '../lib/result-keys';
   import { pageForRefs } from '../lib/scripture-links';
@@ -442,7 +443,7 @@
                       <div class="chips">
                         <span class="kind">Topics</span>
                         {#each entities.topics as topic (topic.name)}
-                          <Chip label={topic.name} count={topic.count} hue="topic" href={href('/sermons', { topic: topic.name })} title="Sermons on {topic.name}" />
+                          <Chip label={topic.name} count={topic.count} hue="topic" href={topicsHref([topic.name])} title="Sermons on {topic.name}" />
                         {/each}
                       </div>
                     {/if}

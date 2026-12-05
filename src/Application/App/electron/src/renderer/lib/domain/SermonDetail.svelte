@@ -2,7 +2,8 @@
   The detail pane for one sermon: what it is, where it was preached, its
   scripture and topics, its series; Open / Reveal the document; edit in place
   (title, date, location, summary: stored as overrides that survive
-  re-indexing) and archive with Undo.
+  re-indexing), choose its topics (kept by re-indexing too) and archive with
+  Undo.
 -->
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
@@ -22,7 +23,7 @@
   import Skeleton from '../components/Skeleton.svelte';
   import TextField from '../components/TextField.svelte';
   import Textarea from '../components/Textarea.svelte';
-  import Combobox from '../components/Combobox.svelte';
+  import Combobox, { type ComboOption } from '../components/Combobox.svelte';
   import ScriptureRef from './ScriptureRef.svelte';
   import { bridge, check, db } from '../api';
   import { app, invalidate } from '../stores/app.svelte';
@@ -31,6 +32,7 @@
   import { confirmDiscard } from '../stores/edit-guard.svelte';
   import { onShortcut } from '../shortcuts';
   import { href } from '../router.svelte';
+  import { topicsHref } from '../topic-links';
   import { formatDate, formatDateTime, ROLE_LABELS, revealLabel, shortcutLabel } from '../format';
   import type { Citation, EditableField, SermonChanges, SermonDetail } from '../types';
 
@@ -63,6 +65,15 @@
   // full re-index, so the same id may later be another sermon
   let draftFor: string | null = null;
 
+  // Choosing topics: a separate small form in the Topics section
+  let topicEditing = $state(false);
+  let topicSaving = $state(false);
+  let topicDraft = $state<string[]>([]);
+  let topicOptions = $state<ComboOption[]>([]);
+  let topicDraftFor: string | null = null;
+  let topicButton = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let topicBox = $state<HTMLElement | null>(null);
+
   const platform = $derived(app.info?.platform);
   const busy = $derived(indexer.running);
 
@@ -79,13 +90,16 @@
     db.sermonDetail(id)
       .then((result) => {
         if (mine !== request) return;
-        if (editing && result?.filepath !== draftFor) {
+        if ((editing && result?.filepath !== draftFor) || (topicEditing && result?.filepath !== topicDraftFor)) {
           editing = false;
+          topicEditing = false;
           toast.warning('The library changed under your edit, so it was discarded. This pane now shows what is in the library.');
         }
         detail = result;
         loadedId = id;
         error = result ? null : 'This sermon is no longer in the library.';
+        // Applying a new vocabulary hands topic ids out again: check the choice
+        if (topicEditing) void checkTopicDraft();
       })
       .catch((e: Error) => {
         if (mine !== request) return;
@@ -97,14 +111,20 @@
   $effect(() => {
     void sermonId;
     editing = false;
+    topicEditing = false;
   });
 
   const hasChanges = $derived.by(() => {
     if (!editing || !detail) return false;
     return Object.keys(changes()).length > 0;
   });
+  const topicChanges = $derived.by(() => {
+    if (!topicEditing || !detail) return false;
+    const current = detail.topicTags.map((t) => String(t.id));
+    return current.length !== topicDraft.length || current.some((id, i) => id !== topicDraft[i]);
+  });
   $effect(() => {
-    dirty = hasChanges;
+    dirty = hasChanges || topicChanges;
   });
   // Nothing is left unsaved once the pane closes
   $effect(() => () => {
@@ -180,6 +200,100 @@
       toast.error(`Could not save: ${(e as Error).message}`);
     } finally {
       saving = false;
+    }
+  }
+
+  async function loadTopicOptions(): Promise<ComboOption[]> {
+    const vocabulary = await db.listTopics({ includeArchived: true });
+    return [...vocabulary.groups.flatMap((g) => g.topics), ...vocabulary.ungrouped]
+      .map((t) => ({ value: String(t.id), label: t.name, count: t.count }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }
+
+  /** End the topic form and put focus back on its button */
+  function endTopicEdit() {
+    topicEditing = false;
+    requestAnimationFrame(() => topicButton?.focus());
+  }
+
+  async function startTopicEdit() {
+    if (!detail || busy) return;
+    topicDraft = detail.topicTags.map((t) => String(t.id));
+    topicDraftFor = detail.filepath;
+    // The sermon's own topics have names straight away; the rest load
+    topicOptions = detail.topicTags.map((t) => ({ value: String(t.id), label: t.name }));
+    topicEditing = true;
+    requestAnimationFrame(() => topicBox?.querySelector('input')?.focus());
+    try {
+      topicOptions = await loadTopicOptions();
+    } catch (e) {
+      toast.error(`Could not load the topic list: ${(e as Error).message}`);
+    }
+  }
+
+  /**
+   * Whether every chosen id still names the topic it was chosen as (a new
+   * vocabulary reuses ids). If not, the choice is discarded. Refreshes the
+   * options either way.
+   */
+  async function checkTopicDraft(): Promise<boolean> {
+    let fresh: ComboOption[];
+    try {
+      fresh = await loadTopicOptions();
+    } catch {
+      return true;
+    }
+    if (!topicEditing) return false;
+    const before = new Map(topicOptions.map((o) => [o.value, o.label]));
+    const now = new Map(fresh.map((o) => [o.value, o.label]));
+    const same = topicDraft.every((id) => before.get(id) === undefined || before.get(id) === now.get(id));
+    topicOptions = fresh;
+    if (!same) {
+      topicEditing = false;
+      toast.warning('The topic list changed under your edit, so your topic choice was discarded. Edit the topics again.');
+    }
+    return same;
+  }
+
+  async function cancelTopicEdit() {
+    if (!(await confirmDiscard(topicChanges))) return;
+    endTopicEdit();
+  }
+
+  async function saveTopics() {
+    if (!detail || topicSaving || busy) return;
+    if (!topicChanges) {
+      endTopicEdit();
+      return;
+    }
+    if (topicDraft.length === 0) {
+      toast.error('Choose at least one topic, or use Revert to go back to Claude’s topics.');
+      return;
+    }
+    topicSaving = true;
+    try {
+      if (!(await checkTopicDraft())) return;
+      detail = await db.setSermonTopics(detail.id, topicDraft.map(Number));
+      endTopicEdit();
+      invalidate();
+      toast.success('Topics saved. They are kept when the library is re-indexed.');
+    } catch (e) {
+      toast.error(`Could not save the topics: ${(e as Error).message}`);
+    } finally {
+      topicSaving = false;
+    }
+  }
+
+  async function revertTopics() {
+    if (!detail || busy) return;
+    if (topicEditing && !(await confirmDiscard(topicChanges))) return;
+    try {
+      detail = await db.revertSermonTopics(detail.id);
+      if (topicEditing) endTopicEdit();
+      invalidate();
+      toast.info('Back to the topics from Claude’s analysis.');
+    } catch (e) {
+      toast.error(`Could not revert the topics: ${(e as Error).message}`);
     }
   }
 
@@ -264,8 +378,9 @@
     const offEscape = onShortcut(
       'escape',
       () => {
-        if (!editing) return false;
-        void cancelEdit();
+        if (editing) void cancelEdit();
+        else if (topicEditing) void cancelTopicEdit();
+        else return false;
       },
       { priority: 1 },
     );
@@ -434,16 +549,44 @@
           </section>
         {/if}
 
-        {#if detail.topics.length}
-          <section>
+        <section aria-label="Topics">
+          <div class="section-head">
             <h3>Topics</h3>
+            <div class="topic-tools">
+              {#if detail.topicsEdited}
+                <Badge kind="accent" title="Chosen in Preach It: re-indexing keeps them">Edited</Badge>
+                <button type="button" class="revert" onclick={revertTopics} disabled={busy} title={busy ? EDIT_BLOCKED_REASON : 'Use the topics from Claude’s analysis again'}>Revert</button>
+              {/if}
+              {#if !topicEditing}
+                <Button variant="ghost" size="sm" icon={Pencil} bind:element={topicButton} disabled={busy} title={busy ? EDIT_BLOCKED_REASON : undefined} onclick={startTopicEdit}>Edit topics</Button>
+              {/if}
+            </div>
+          </div>
+          {#if topicEditing}
+            <div class="topic-edit" bind:this={topicBox}>
+              {#if busy}
+                <InlineAlert kind="warning">{EDIT_BLOCKED_REASON}. Your choice is kept here until it finishes.</InlineAlert>
+              {/if}
+              <Combobox label="Topics" hideLabel multiple options={topicOptions} bind:values={topicDraft} placeholder="Add a topic…" />
+              {#if detail.rawTopics.length}
+                <p class="field-note">Claude’s terms for this sermon: {detail.rawTopics.join(', ')}</p>
+              {/if}
+              <p class="field-note">New topics are added in Settings → Topics.</p>
+              <div class="form-actions">
+                <Button variant="secondary" size="sm" onclick={cancelTopicEdit}>Cancel</Button>
+                <Button variant="primary" size="sm" disabled={topicSaving || busy || !topicChanges} onclick={saveTopics}>{topicSaving ? 'Saving…' : 'Save topics'}</Button>
+              </div>
+            </div>
+          {:else if detail.topicTags.length}
             <div class="chips">
-              {#each detail.topics as topic (topic)}
-                <Chip label={topic} hue="topic" href={href('/sermons', { topic })} title="Sermons on {topic}" />
+              {#each detail.topicTags as topic (topic.id)}
+                <Chip label={topic.name} hue="topic" href={topicsHref([topic.name], { sermon: detail.id })} title={topic.groupName ? `${topic.groupName} · sermons on ${topic.name}` : `Sermons on ${topic.name}`} />
               {/each}
             </div>
-          </section>
-        {/if}
+          {:else}
+            <p class="muted small">No topics.</p>
+          {/if}
+        </section>
 
         {#if detail.series}
           {@const series = detail.series}
@@ -495,6 +638,16 @@
 {/snippet}
 
 <style>
+  .topic-tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .topic-edit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
   .pane {
     display: flex;
     flex-direction: column;

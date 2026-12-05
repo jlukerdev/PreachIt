@@ -3,8 +3,9 @@ Analyze this sermon outline and extract comprehensive metadata in JSON format.
 **Required Extractions:**
 
 1. **Title**: Extract the sermon title and the primary scripture reference listed next to it
-2. **Category**: Identify the main theological category (e.g., Salvation, Grace, Faith, Sin, Redemption, Discipleship, Sanctification)
-3. **Key Themes**: Identify 2-3 major theological themes or topics. Keep theme names concise (1-3 words each)
+2. **Topics**: Choose 2-4 topics for the sermon from the topic list below, spelled exactly as listed. Give each topic separately: never combine two into one (such as "Faith and Works")
+3. **New Topic Suggestions**: Only if the sermon has an important topic the list lacks, propose at most one new topic (1-3 words); otherwise leave the list empty
+    {topics}
 4. **Scripture References**: List every Bible reference in the sermon, including ones in parentheses, with the following details:
     **Complete Reference**: Include full citation (e.g., "John 3:16", "Romans 8:28-30")
     **Chapter-Spanning Ranges**: Keep a range that crosses chapters as ONE entry (e.g., "John 3:23-4:3"); do not split it
@@ -30,8 +31,8 @@ Return ONLY a valid JSON object with this exact structure:
 
 {
   "title": "Sermon Title",
-  "category": "Main theological category",
-  "themes": ["theme1", "theme2", "theme3"],
+  "topics": ["Topic", "Topic"],
+  "new_topic_suggestions": [],
   "scriptures": [
     {
       "reference": "Book Chapter[:Verse-Verse]",
