@@ -1,7 +1,7 @@
 # UI Refresh: Progress
 
 Tracks [ui-refresh-plan.md](ui-refresh-plan.md). Phases 0–1 built on `feature/ui-refresh-ph0-1`, merged into `ui-refresh-plan` (fd0dd7f).
-Each task: implement → code review → fixes → commit.
+Each task: implement → code review → fixes → commit. Any task that changes what upgrading requires also updates [upgrade-guide.md](upgrade-guide.md).
 
 ## Phase 0: Quick wins and data safety
 
