@@ -368,7 +368,73 @@ function chapterStats(svc, bookId, { filters } = {}) {
   return { book, chapters: svc.statement(CHAPTER_STATS_SQL).all({ ...params, book: id }) };
 }
 
+// Parsed references touching one chapter, from sermons passing the filters
+const CHAPTER_REFS_SQL = `
+SELECT r.sermon_id AS id, r.role, r.start_idx, r.end_idx
+FROM scripture_refs r
+JOIN v_sermons s ON s.id = r.sermon_id
+WHERE r.book_id = :book AND r.start_idx <= :ce AND r.end_idx >= :cs AND ${FILTER_SQL}
+`;
+
+/**
+ * Sermons per verse of one chapter (scripture:verses), for the coverage
+ * ribbon. A reference counts for every verse it covers; one covering the
+ * whole chapter (or more) counts in sermonCount but not in specificCount.
+ * @param {*} svc DatabaseService
+ * @param {number} bookId
+ * @param {number} chapter
+ * @param {{filters?: Filters}} [options]
+ * @returns {import('./types').VerseStats}
+ */
+function verseStats(svc, bookId, chapter, { filters } = {}) {
+  const parser = requireParser(svc);
+  const book = parser.books.get(Number(bookId));
+  if (!book) throw new Error(`Unknown book id: ${bookId}`);
+  const ch = Number(chapter);
+  if (!Number.isInteger(ch) || ch < 1 || ch > book.chapter_count) {
+    throw new Error(`${book.name} has no chapter ${chapter}`);
+  }
+  const base = book.id * BOOK_FACTOR + ch * CHAPTER_FACTOR;
+  const rows = svc.statement(CHAPTER_REFS_SQL).all({
+    ...filterParams(filters), book: book.id, cs: base, ce: base + CHAPTER_FACTOR - 1,
+  });
+  // Without verse counts, the chapter is as long as its highest cited verse
+  const known = book.verse_counts ? book.verse_counts[ch - 1] : null;
+  const verseCount = known ?? Math.max(1, ...rows
+    .flatMap((r) => [r.start_idx, r.end_idx])
+    .filter((idx) => idx >= base && idx < base + CHAPTER_FACTOR)
+    .map((idx) => Math.min(idx % CHAPTER_FACTOR, CHAPTER_FACTOR - 2)));
+
+  const sets = Array.from({ length: verseCount }, () => ({ all: new Set(), main: new Set(), specific: new Set() }));
+  const whole = new Set();
+  for (const r of rows) {
+    const v1 = r.start_idx < base ? 1 : clamp(r.start_idx % CHAPTER_FACTOR, 1, verseCount);
+    const v2 = r.end_idx >= base + CHAPTER_FACTOR ? verseCount : clamp(r.end_idx % CHAPTER_FACTOR, v1, verseCount);
+    const isWhole = v1 === 1 && v2 === verseCount;
+    if (isWhole) whole.add(r.id);
+    for (let v = v1; v <= v2; v += 1) {
+      const set = sets[v - 1];
+      set.all.add(r.id);
+      if (r.role === 'main') set.main.add(r.id);
+      if (!isWhole) set.specific.add(r.id);
+    }
+  }
+  return {
+    book: { id: book.id, name: book.name },
+    chapter: ch,
+    verseCount,
+    wholeChapter: whole.size,
+    verses: sets.map((set, i) => ({
+      verse: i + 1,
+      sermonCount: set.all.size,
+      mainCount: set.main.size,
+      specificCount: set.specific.size,
+    })),
+  };
+}
+
 module.exports = {
+  verseStats,
   overlapMatches,
   sortMatches,
   passageHits,

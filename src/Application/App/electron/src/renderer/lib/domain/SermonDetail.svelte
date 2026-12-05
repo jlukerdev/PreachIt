@@ -23,6 +23,7 @@
   import TextField from '../components/TextField.svelte';
   import Textarea from '../components/Textarea.svelte';
   import Combobox from '../components/Combobox.svelte';
+  import ScriptureRef from './ScriptureRef.svelte';
   import { bridge, check, db } from '../api';
   import { app, invalidate } from '../stores/app.svelte';
   import { indexer, EDIT_BLOCKED_REASON } from '../stores/indexer.svelte';
@@ -288,6 +289,15 @@
   const citationText = (c: Citation) => c.reference;
 </script>
 
+<!-- A parsed citation opens its passage in Scriptures, keeping this sermon in the pane -->
+{#snippet reference(citation: Citation)}
+  {#if citation.parsed}
+    <ScriptureRef reference={citationText(citation)} sermon={detail?.id ?? null} />
+  {:else}
+    <span class="ref">{citationText(citation)}</span>
+  {/if}
+{/snippet}
+
 <div class="pane">
   {#if error && !detail}
     <div class="toolbar">
@@ -384,7 +394,7 @@
             <ul class="citations">
               {#each detail.mainTexts as citation (citation.ordinal)}
                 <li>
-                  <span class="ref">{citationText(citation)}</span>
+                  {@render reference(citation)}
                   {#if citation.context}<span class="context">{citation.context}</span>{/if}
                 </li>
               {/each}
@@ -413,7 +423,7 @@
                 {#each otherCitations as citation (citation.ordinal)}
                   <li>
                     <span class="ref-row">
-                      <span class="ref">{citationText(citation)}</span>
+                      {@render reference(citation)}
                       <Badge kind={citation.role === 'reading' ? 'info' : 'neutral'}>{ROLE_LABELS[citation.role]}</Badge>
                     </span>
                     {#if citation.context}<span class="context">{citation.context}</span>{/if}

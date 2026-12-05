@@ -79,7 +79,10 @@ describe('SermonDetail', () => {
   it('shows the sermon, main text, points and other scripture', async () => {
     mount();
     expect(await screen.findByRole('heading', { name: 'Hope in Suffering' })).toBeTruthy();
-    expect(screen.getByText('Romans 8:18-30')).toBeTruthy();
+    // A citation opens its passage in Scriptures, keeping this sermon in the pane
+    expect(screen.getByRole('link', { name: 'Romans 8:18-30' }).getAttribute('href')).toBe(
+      '#/scriptures/passage?q=Romans+8%3A18-30&sermon=1',
+    );
     expect(screen.getByText('Wait with patience')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Other scripture/ }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByRole('link', { name: 'Hope' }).getAttribute('href')).toBe('#/sermons?topic=Hope');

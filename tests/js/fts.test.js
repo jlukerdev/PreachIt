@@ -95,10 +95,10 @@ test('punctuation never becomes syntax; unsearchable pieces are dropped', () => 
 test('parseQuery exposes the structure (for the query layer)', () => {
   assert.deepEqual(fts.parseQuery('faith "new birth" OR grace -law'), {
     groups: [
-      [{ text: 'faith', phrase: false, prefix: false }, { text: 'new birth', phrase: true, prefix: false }],
-      [{ text: 'grace', phrase: false, prefix: false }],
+      [{ text: 'faith', phrase: false, prefix: false, start: 0 }, { text: 'new birth', phrase: true, prefix: false, start: 7 }],
+      [{ text: 'grace', phrase: false, prefix: false, start: 21 }],
     ],
-    excludes: [{ text: 'law', phrase: false, prefix: false }],
+    excludes: [{ text: 'law', phrase: false, prefix: false, start: 28 }],
   });
 });
 

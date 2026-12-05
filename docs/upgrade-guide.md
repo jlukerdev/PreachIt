@@ -2,7 +2,7 @@
 
 Do this once, after the UI refresh is finished and built.
 
-**Current state:** up to date through Phase 2, app version 1.2.0, database schema v5 (Phase 2 adds no migration). Phases 3–6 are not built yet. This guide gets updated as each phase lands.
+**Current state:** up to date through Phase 3, app version 2.0.0, database schema v5 (Phases 2 and 3 add no migration). Phases 4–6 are not built yet. This guide gets updated as each phase lands.
 
 ## 1. Before you start
 1. Quit Preach It.
@@ -30,11 +30,12 @@ Your custom prompt (`~/.sermon-index/prompt_template.txt`) still asks for the ol
 1. In Settings → Prompt template, click **Reset to Default**. Copy out any custom wording first if you want to keep it, then merge it back in.
 2. In Indexing, choose **Re-analyze scripture roles** and run it. It makes one Claude call per non-archived sermon (about 250).
 
-## 5. Optional: try the new interface
-The app still opens in the original interface. The new one has Overview, Sermons, Series, Indexing and Settings so far; Search, Scriptures and Topics arrive in Phase 3, and they open the original interface for now.
-1. In Settings → Interface, click **Use the new interface**. The window reloads; the choice is saved.
-2. In the new Settings → Appearance, pick **Dark**, **Light** or **System**.
-3. To go back, click **Use classic interface** in the new Settings → Interface (or **Use the classic interface** on a page that isn’t built yet).
+## 5. The new interface
+From 2.0 the app opens in the new interface, even if you used the original one before.
+1. In Settings → Appearance, pick **Dark**, **Light** or **System**.
+2. Press **⌘K** anywhere to search: a passage (`Rom 8`), words (`forgiveness`), or both (`rom 8 suffering`). **Scriptures** browses by book, chapter and verse. **⌘/** lists the shortcuts.
+3. Topics shows the current themes and categories for now; the tidied topic list comes in Phase 4.
+4. The original interface is still there for this release: Settings → Interface → **Use classic interface** (its Settings has a button to come back). The next release removes it.
 
 Your settings, edits and archived sermons are shared by both interfaces. Edits made in the new one are stored the same way (as overrides), so the original interface shows them too.
 
@@ -42,7 +43,8 @@ Your settings, edits and archived sermons are shared by both interfaces. Edits m
 - [ ] The upgrade banner is gone.
 - [ ] Your sermon count matches what it was before.
 - [ ] Edited titles and summaries, and archived sermons, are still the same.
-- [ ] A scripture search for `Rom 8:30` returns sermons, and so does a full-text search such as `forgivness` (misspelled on purpose).
+- [ ] **⌘K** then `Rom 8:30` lists sermons on that passage, and `forgivness` (misspelled on purpose) finds sermons too.
+- [ ] Scriptures shows the books shaded, and Romans → 8 shows the chapter's sermons.
 - [ ] **Open document** opens the file in Word.
 
 ## 7. If something goes wrong

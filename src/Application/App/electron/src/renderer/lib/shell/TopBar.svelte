@@ -3,7 +3,7 @@
   import type { Snippet } from 'svelte';
   import Search from '@lucide/svelte/icons/search';
   import Kbd from '../components/Kbd.svelte';
-  import { href } from '../router.svelte';
+  import { openPalette } from '../stores/palette.svelte';
   import { app } from '../stores/app.svelte';
   import { shortcutLabel } from '../format';
 
@@ -30,11 +30,11 @@
   <div class="actions">
     {#if actions}{@render actions()}{/if}
     {#if showSearch}
-      <a class="search-trigger" href={href('/search')} aria-label="Search sermons">
+      <button type="button" class="search-trigger" aria-label="Search sermons" aria-haspopup="dialog" onclick={openPalette}>
         <Search size={14} aria-hidden="true" />
         <span>Search sermons…</span>
         <Kbd keys={shortcutLabel('K', app.info?.platform)} />
-      </a>
+      </button>
     {/if}
   </div>
 </header>
@@ -89,8 +89,11 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface);
     color: var(--text-tertiary);
+    font: inherit;
     font-size: var(--text-13);
+    text-align: left;
     text-decoration: none;
+    cursor: pointer;
     min-width: 220px;
   }
   .search-trigger span {

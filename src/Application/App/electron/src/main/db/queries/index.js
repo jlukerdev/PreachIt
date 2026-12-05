@@ -7,7 +7,7 @@
  */
 
 const { searchUnified, findEntities } = require('./search');
-const { scripturePassage, bookStats, chapterStats, parseScripture } = require('./passage');
+const { scripturePassage, bookStats, chapterStats, verseStats, parseScripture } = require('./passage');
 const { listSermons, getSermonDetail, listSeries, listLocations, overviewStats } = require('./library');
 
 const options = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
@@ -22,6 +22,7 @@ const IPC_HANDLERS = {
   'scripture:passage': (svc, params) => scripturePassage(svc, options(params)),
   'scripture:books': (svc, opts) => bookStats(svc, options(opts)),
   'scripture:chapters': (svc, bookId, opts) => chapterStats(svc, bookId, options(opts)),
+  'scripture:verses': (svc, bookId, chapter, opts) => verseStats(svc, bookId, chapter, options(opts)),
   'scripture:parse': (svc, text, opts) => parseScripture(svc, text, options(opts)),
   'sermons:list': (svc, opts) => listSermons(svc, options(opts)),
   'sermons:detail': (svc, sermonId) => getSermonDetail(svc, sermonId),
@@ -106,6 +107,7 @@ module.exports = {
   scripturePassage,
   bookStats,
   chapterStats,
+  verseStats,
   parseScripture,
   listSermons,
   getSermonDetail,

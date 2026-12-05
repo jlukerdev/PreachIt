@@ -234,6 +234,29 @@ test('chapterStats: every chapter, zeros included; a range counts in each chapte
   assert.throws(() => Q.chapterStats(db, 0), /Unknown book/);
 });
 
+test('verseStats: per-verse counts; whole-chapter references count but are not specific', { skip }, () => {
+  const v = Q.verseStats(db, ROMANS, 8);
+  assert.deepEqual([v.book, v.chapter, v.verseCount, v.verses.length], [{ id: ROMANS, name: 'Romans' }, 8, 39, 39]);
+  // Romans 1-11, the whole letter, Romans 5-8 and Romans 8 cover the chapter
+  assert.equal(v.wholeChapter, 4);
+  assert.deepEqual(v.verses[0], { verse: 1, sermonCount: 4, mainCount: 0, specificCount: 0 });
+  // 8:28 adds sermon 1 (main, 8:28-30) and sermon 9 (8:28, also in its Romans 5-8)
+  assert.deepEqual(v.verses[27], { verse: 28, sermonCount: 5, mainCount: 1, specificCount: 2 });
+  assert.deepEqual(v.verses[29], { verse: 30, sermonCount: 5, mainCount: 1, specificCount: 1 });
+  // The archived sermon 4 (main text 8:30) only with includeArchived
+  assert.deepEqual(Q.verseStats(db, ROMANS, 8, { filters: { includeArchived: true } }).verses[29],
+    { verse: 30, sermonCount: 6, mainCount: 2, specificCount: 2 });
+  // A verse count is what its click (the passage page for that verse) returns
+  for (const verse of v.verses) {
+    const click = Q.scripturePassage(db, { q: `Romans 8:${verse.verse}` });
+    assert.deepEqual([verse.sermonCount, verse.mainCount], [click.total, click.byRole.main]);
+  }
+  assert.equal(Q.verseStats(db, 65, 1).verseCount, 25); // Jude
+  assert.ok(Q.verseStats(db, 1, 1).verses.every((x) => x.sermonCount === 0));
+  assert.throws(() => Q.verseStats(db, ROMANS, 17), /no chapter 17/);
+  assert.throws(() => Q.verseStats(db, 67, 1), /Unknown book/);
+});
+
 // ------------------------------------------------------------ search:query
 
 test('searchUnified: passage at the start, narrowed by the rest of the query', { skip }, () => {
@@ -273,12 +296,44 @@ test('searchUnified: bare passage, plain text, empty and no-match queries', { sk
   assert.deepEqual(empty, {
     query: { q: '   ', passage: null, text: '' },
     passage: null,
-    text: { hits: [], total: 0, mode: null },
+    text: { hits: [], total: 0, mode: null, suggestion: null },
     entities: { topics: [], series: [] },
     facets: null,
   });
   const nothing = Q.searchUnified(db, { q: 'xyzzy plugh' });
-  assert.deepEqual([nothing.text.total, nothing.text.mode], [0, 'any']);
+  assert.deepEqual([nothing.text.total, nothing.text.mode, nothing.text.suggestion], [0, 'any', null]);
+});
+
+test('searchUnified: "did you mean" corrects words found nowhere in the library', { skip }, () => {
+  const suggest = (q, filters) => Q.searchUnified(db, { q, filters }).text.suggestion;
+  assert.equal(suggest('salvaton'), 'salvation'); // a topic name
+  assert.equal(suggest('prodigl'), 'prodigal');
+  assert.equal(suggest('graec'), 'grace'); // a transposition
+  // Offered when no sermon has every word (the any-word fallback), keeping the good words
+  const partial = Q.searchUnified(db, { q: 'faith wroks' }).text;
+  assert.deepEqual([partial.mode, partial.suggestion], ['any', 'faith works']);
+  // The passage part of the query is kept as typed
+  assert.equal(suggest('rom 8 grase'), 'rom 8 grace');
+  // Not when every word matched, nor when nothing is close, nor when the
+  // corrected query would still find nothing under the filters
+  assert.equal(suggest('grace'), null);
+  assert.equal(suggest('xyzzy'), null);
+  assert.equal(suggest('wroks', { location: 'WBC' }), null);
+  assert.equal(suggest('wroks', { location: 'OGBC (online)' }), 'works');
+  // Phrases and exclusions stay as typed; only the searched word is corrected, in its case
+  assert.equal(suggest('"amazing grase" Grase'), '"amazing grase" Grace');
+  assert.equal(suggest('-grase prodigl'), '-grase prodigal');
+  assert.equal(suggest('NOT grase prodigl'), 'NOT grase prodigal');
+  assert.equal(suggest('SALVATON'), 'SALVATION');
+  // After an any-word fallback the correction must find a sermon with every word
+  assert.equal(suggest('faith xyzzq'), null);
+});
+
+test('suggest vocabulary keeps contractions whole', { skip }, () => {
+  const { vocabulary } = require(path.join(APP, 'src/main/db/queries/suggest.js'));
+  const words = new Set([...vocabulary(db).values()].flat().map(([w]) => w));
+  assert.ok(words.has("david's"));
+  assert.ok(!words.has('david'));
 });
 
 test('searchUnified text hits: row fields, snippet, sort, paging, filters', { skip }, () => {
@@ -426,7 +481,7 @@ test('no N+1: statement executions do not grow with the number of rows', { skip 
 
 // ------------------------------------------------------------ IPC
 
-const CHANNELS = ['search:query', 'scripture:passage', 'scripture:books', 'scripture:chapters', 'scripture:parse',
+const CHANNELS = ['search:query', 'scripture:passage', 'scripture:books', 'scripture:chapters', 'scripture:verses', 'scripture:parse',
   'sermons:list', 'sermons:detail', 'series:list', 'locations:list', 'stats:overview'];
 const WRITE_CHANNELS = ['sermons:update', 'sermons:revert', 'sermons:setArchived'];
 
@@ -453,6 +508,7 @@ test('IPC handlers take renderer arguments as sent', { skip }, () => {
   assert.equal(h['scripture:passage'](db, { bookId: ROMANS, chapter: 8 }).total, 5);
   assert.equal(h['scripture:books'](db).length, 66);
   assert.equal(h['scripture:chapters'](db, ROMANS, { filters: { includeArchived: true } }).chapters[7].sermonCount, 6);
+  assert.equal(h['scripture:verses'](db, ROMANS, 8, { filters: { includeArchived: true } }).verses[29].sermonCount, 6);
   assert.equal(h['scripture:parse'](db, 'rom 8 hope', { prefix: true }).rest, 'hope');
   assert.equal(h['sermons:list'](db, null).length, 9);
   assert.equal(h['sermons:detail'](db, 1).id, 1);
