@@ -13,12 +13,13 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 const { createParser, normalizeAlias } = require('../main/db/scripture');
+const fts = require('../main/db/fts');
 
 // Schema version this app's queries are written for. Must equal the Python
 // indexer's migrations.CURRENT_VERSION (tests/python/test_schema_version_sync.py
 // checks this). The app never migrates: an older database is upgraded by
 // running the indexer with migrateOnly.
-const REQUIRED_SCHEMA_VERSION = 4;
+const REQUIRED_SCHEMA_VERSION = 5;
 
 // Sermon fields a user can edit. Edits are stored in sermon_overrides (never
 // written by the indexer) and read back through the v_sermons view.
@@ -66,6 +67,8 @@ class DatabaseService {
         // Scripture parser for the open database (undefined = not built yet)
         this.scriptureParser = undefined;
         this.aliasesByLength = null;
+        // Whether the open database has the v5 search index (undefined = not checked yet)
+        this.searchIndexPresent = undefined;
         // Sermon folder that stored document paths are relative to
         this.rootFolder = rootFolder;
     }
@@ -151,6 +154,7 @@ class DatabaseService {
         this.statements.clear();
         this.scriptureParser = undefined;
         this.aliasesByLength = null;
+        this.searchIndexPresent = undefined;
         if (this.db) {
             this.db.close();
             this.db = null;
@@ -763,43 +767,156 @@ class DatabaseService {
         }));
     }
 
+    // ===== Full-text search (sermons_fts over v_search_docs, schema v5) =====
+
     /**
-     * Full-text search across sermon content
+     * Whether the open database has the full-text index over v_search_docs
+     * (schema v5+). Older databases still open; they just can't be searched.
      */
-    fulltextSearch(query) {
-        const sermons = this.queryAll(`
-            SELECT s.id, s.filename, s.title, s.summary
+    hasSearchIndex() {
+        if (this.searchIndexPresent === undefined) {
+            this.searchIndexPresent = !!this.queryOne(
+                "SELECT 1 AS present FROM sqlite_master WHERE type = 'view' AND name = 'v_search_docs'"
+            );
+        }
+        return this.searchIndexPresent;
+    }
+
+    /**
+     * Remove a sermon's index entry using its current v_search_docs values.
+     * sermons_fts is external content: call this before changing anything the
+     * view reads (an override, ...) and searchIndexAdd after, in the same
+     * transaction.
+     */
+    searchIndexRemove(sermonId) {
+        if (!this.hasSearchIndex()) return;
+        const cols = fts.FTS_COLUMNS.join(', ');
+        this.run(`
+            INSERT INTO sermons_fts (sermons_fts, rowid, ${cols})
+            SELECT 'delete', id, ${cols} FROM v_search_docs WHERE id = ?
+        `, [sermonId]);
+    }
+
+    /** Index a sermon's current v_search_docs values (see searchIndexRemove). */
+    searchIndexAdd(sermonId) {
+        if (!this.hasSearchIndex()) return;
+        const cols = fts.FTS_COLUMNS.join(', ');
+        this.run(`
+            INSERT INTO sermons_fts (rowid, ${cols})
+            SELECT id, ${cols} FROM v_search_docs WHERE id = ?
+        `, [sermonId]);
+    }
+
+    /**
+     * Full-text search. The input is sanitised (src/main/db/fts.js): words
+     * ANDed, the last one as a prefix, "phrases", -exclusions and OR; when
+     * that finds nothing, every word is ORed instead (mode 'any').
+     * Ranked by bm25 with per-column weights (fts.BM25_WEIGHTS).
+     *
+     * Each hit has the sermon's legacy card fields plus:
+     * - snippet: HTML (all text escaped; <mark>…</mark> are the only tags),
+     *   from the body when it matched, else from the best-matching column;
+     * - matched_in: the index columns the query's terms were found in;
+     * - score: bm25 (lower is better).
+     * @param {string} query - What the user typed
+     * @param {{limit?: number, offset?: number, includeArchived?: boolean}} [options]
+     * @returns {{hits: object[], total: number, mode: 'all'|'any'|null}}
+     */
+    searchText(query, { limit = 50, offset = 0, includeArchived = false } = {}) {
+        const { all, any } = fts.buildMatchQueries(query);
+        // A database older than v5 has no usable index (the app offers the upgrade)
+        if (!all || !this.hasSearchIndex()) {
+            return { hits: [], total: 0, mode: null };
+        }
+
+        const archived = includeArchived ? '' : 'AND s.archived = 0';
+        const count = (match) => this.queryOne(`
+            SELECT COUNT(*) AS n
+            FROM sermons_fts JOIN sermons s ON s.id = sermons_fts.rowid
+            WHERE sermons_fts MATCH ? ${archived}
+        `, [match]).n;
+
+        let mode = 'all';
+        let match = all;
+        let total = count(all);
+        if (total === 0 && any) {
+            mode = 'any';
+            match = any;
+            total = count(any);
+        }
+        if (total === 0) {
+            return { hits: [], total: 0, mode };
+        }
+
+        // Rank first (index only), then build snippets for this page only
+        const ranked = this.queryAll(`
+            SELECT sermons_fts.rowid AS id, ${fts.BM25_SQL} AS score
+            FROM sermons_fts JOIN sermons s ON s.id = sermons_fts.rowid
+            WHERE sermons_fts MATCH ? ${archived}
+            ORDER BY score, s.id
+            LIMIT ? OFFSET ?
+        `, [match, limit, offset]);
+        if (ranked.length === 0) {
+            return { hits: [], total, mode };
+        }
+
+        const ids = ranked.map(r => r.id);
+        const marks = `'${fts.MARK_OPEN}', '${fts.MARK_CLOSE}'`;
+        const highlights = fts.FTS_COLUMNS
+            .map((column, i) => column === 'body' ? null
+                : `highlight(sermons_fts, ${i}, ${marks}) AS h_${column}`)
+            .filter(Boolean);
+        const bodyIndex = fts.FTS_COLUMNS.indexOf('body');
+        const marked = new Map(this.queryAll(`
+            SELECT rowid AS id, ${highlights.join(', ')},
+                   snippet(sermons_fts, ${bodyIndex}, ${marks}, '…', 24) AS s_body,
+                   snippet(sermons_fts, -1, ${marks}, '…', 24) AS s_best
+            FROM sermons_fts
+            WHERE sermons_fts MATCH ? AND rowid IN (${ids.map(() => '?').join(', ')})
+        `, [match, ...ids]).map(r => [r.id, r]));
+
+        const sermons = new Map(this.queryAll(`
+            SELECT s.id, s.filename, s.title, s.summary, s.series_order, s.preached_date,
+                   s.preached_location, s.archived, s.edited_fields, ser.name AS series_name
             FROM v_sermons s
-            JOIN sermons_fts fts ON s.id = fts.rowid
-            WHERE sermons_fts MATCH ?
-              AND s.archived = 0
-            ORDER BY rank
-            LIMIT 50
-        `, [query]);
+            LEFT JOIN series ser ON ser.id = s.series_id
+            WHERE s.id IN (${ids.map(() => '?').join(', ')})
+        `, ids).map(r => [r.id, r]));
 
-        const results = sermons.map(sermon => {
-            // Get themes
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            // Get scriptures with primary flag
-            const scriptures = this.sermonCitations(sermon.id);
-
+        const hits = ranked.map(({ id, score }) => {
+            const sermon = sermons.get(id);
+            const m = marked.get(id) || {};
+            const matchedIn = fts.FTS_COLUMNS.filter(column =>
+                fts.hasMark(column === 'body' ? m.s_body : m[`h_${column}`]));
+            const themes = this.sermonThemes(id);
             return {
-                id: sermon.id,
+                id,
                 filename: sermon.filename,
                 title: sermon.title,
                 summary: sermon.summary,
+                series: sermon.series_name,
+                series_order: sermon.series_order,
+                preached_date: sermon.preached_date,
+                preached_location: sermon.preached_location,
+                archived: sermon.archived || 0,
+                themes,
                 all_themes: themes,
-                scriptures: scriptures
+                categories: this.sermonCategories(id),
+                scriptures: this.sermonCitations(id),
+                snippet: fts.markedToHtml(fts.hasMark(m.s_body) ? m.s_body : m.s_best),
+                matched_in: matchedIn,
+                score
             };
         });
+        return { hits, total, mode };
+    }
 
-        return results;
+    /**
+     * Full-text search across sermon content (legacy IPC shape: an array of
+     * hits; see searchText)
+     */
+    fulltextSearch(query) {
+        return this.searchText(query).hits;
     }
 
     /**
@@ -1196,6 +1313,12 @@ class DatabaseService {
                 throw new Error('Sermon not found');
             }
 
+            // Title and summary are indexed for search (v_search_docs): take
+            // the old entry out before the edit, put the new one in after
+            if (overrides.length > 0) {
+                this.searchIndexRemove(sermonId);
+            }
+
             const now = new Date().toISOString();
             for (const { field, value } of overrides) {
                 if (sameText(value, indexed[field])) {
@@ -1209,6 +1332,10 @@ class DatabaseService {
                             updated_at = excluded.updated_at
                     `, [sermonId, field, value, now]);
                 }
+            }
+
+            if (overrides.length > 0) {
+                this.searchIndexAdd(sermonId);
             }
 
             if (archived !== undefined) {
@@ -1231,10 +1358,13 @@ class DatabaseService {
             throw new Error(`Not an editable field: ${field}`);
         }
         return this.transaction(() => {
-            return this.run(
+            this.searchIndexRemove(sermonId);
+            const reverted = this.run(
                 'DELETE FROM sermon_overrides WHERE sermon_id = ? AND field = ?',
                 [sermonId, field]
             ).changes > 0;
+            this.searchIndexAdd(sermonId);
+            return reverted;
         });
     }
 

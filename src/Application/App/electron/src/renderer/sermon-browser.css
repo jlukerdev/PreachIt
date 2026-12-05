@@ -284,6 +284,28 @@
     line-height: 1.5;
 }
 
+.result-snippet {
+    font-size: 13px;
+    color: #444;
+    margin: -4px 0 8px;
+    line-height: 1.5;
+    font-style: italic;
+}
+
+.result-snippet mark {
+    background-color: #f6e3bf;
+    color: inherit;
+    font-style: normal;
+    padding: 0 1px;
+    border-radius: 2px;
+}
+
+.result-matched-in {
+    font-size: 11px;
+    color: #999;
+    margin-bottom: 8px;
+}
+
 .result-themes,
 .result-scriptures {
     margin-bottom: 8px;

@@ -29,6 +29,7 @@ if _SCRIPT_DIR not in sys.path:
 from migrations import MigrationError, run_migrations  # noqa: E402
 from scripture_parser import normalize_alias  # noqa: E402
 from scripture_refs import citations_from_analysis, parser_from_db, reparse_all, write_citations  # noqa: E402
+import search_index  # noqa: E402
 
 
 @dataclass
@@ -42,6 +43,9 @@ class IndexerSettings:
     migrate_only: bool = False
     # Rebuild scripture_refs from the stored raw references, then exit
     reparse_scripture: bool = False
+    # Re-extract every sermon's body text from its document and rebuild the
+    # full-text index (no Claude), then exit
+    rebuild_search: bool = False
     prompt_template: str = ""
     claude_model: str = "claude-haiku-4-5"
 
@@ -102,7 +106,7 @@ class EnhancedSermonIndexer:
         self.prompt_template = ""
         self._scripture_parser = None
         if not settings.migrate_only:
-            if not settings.reparse_scripture:
+            if not settings.reparse_scripture and not settings.rebuild_search:
                 self.client = self._create_claude_client() if settings.enable_claude_integration else None
                 self.prompt_template = settings.prompt_template or (
                     self._get_default_prompt_template() if settings.enable_claude_integration else ""
@@ -124,7 +128,7 @@ class EnhancedSermonIndexer:
         self._migrate_paths_to_relative()
 
         # Clear all data if force reindex is enabled
-        if settings.force_reindex:
+        if settings.force_reindex and not settings.rebuild_search:
             self._clear_database()
         
     def _get_default_prompt_template(self) -> str:
@@ -196,7 +200,13 @@ class EnhancedSermonIndexer:
 
         preserved = self._snapshot_user_data()
         
+        # Empty the full-text index first. It is external content (over
+        # v_search_docs), so a plain DELETE would try to un-index rows from
+        # values that are about to vanish.
+        search_index.delete_all(self.conn)
+
         # Delete all data from tables (in correct order to respect foreign keys)
+        cursor.execute("DELETE FROM sermon_text")
         cursor.execute("DELETE FROM sermon_scriptures")
         cursor.execute("DELETE FROM scripture_refs")  # re-derived from the new analysis
         cursor.execute("DELETE FROM sermon_categories")
@@ -208,9 +218,6 @@ class EnhancedSermonIndexer:
         cursor.execute("DELETE FROM categories")
         cursor.execute("DELETE FROM themes")
         cursor.execute("DELETE FROM index_metadata")
-        
-        # Clear FTS table
-        cursor.execute("DELETE FROM sermons_fts")
         
         # Reset autoincrement counters
         cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('series', 'sermons', 'themes', 'categories', 'scriptures')")
@@ -299,12 +306,14 @@ class EnhancedSermonIndexer:
         for item in preserved["overrides"]:
             row_id = sermon_id(item["filepath"])
             if row_id is not None:
+                search_index.fts_remove(self.conn, row_id)
                 cursor.execute("""
                     INSERT INTO sermon_overrides (sermon_id, field, value, updated_at)
                     VALUES (?, ?, ?, ?)
                     ON CONFLICT(sermon_id, field) DO UPDATE SET
                         value = excluded.value, updated_at = excluded.updated_at
                 """, (row_id, item["field"], item["value"], item["updated_at"]))
+                search_index.fts_add(self.conn, row_id)
                 restored_edits += 1
             elif (root / item["filepath"]).is_file():
                 kept["overrides"].append(item)
@@ -411,36 +420,63 @@ class EnhancedSermonIndexer:
         return cursor.lastrowid
     
 
-    def _extract_text_from_docx(self, filepath: Path) -> str:
-        """Extract text from Word document body and footer using python-docx."""
+    def _read_document(self, filepath: Path, level: str = "error") -> Optional[search_index.DocumentText]:
+        """
+        Read a Word document's text (search_index.read_docx): the body
+        (paragraphs and tables, footer stripped), stored for search, and the
+        footer, which goes to Claude after it. None if it can't be read.
+        """
         try:
-            from docx import Document
-            
-            doc = Document(str(filepath))
-            
-            # Extract body text
-            body_text = []
-            for paragraph in doc.paragraphs:
-                if paragraph.text.strip():
-                    body_text.append(paragraph.text)
-            
-            # Extract footer text from all sections
-            footer_text = []
-            for section in doc.sections:
-                footer = section.footer
-                for paragraph in footer.paragraphs:
-                    if paragraph.text.strip():
-                        footer_text.append(paragraph.text)
-            
-            # Combine body and footer with separator
-            combined_text = '\n'.join(body_text)
-            if footer_text:
-                combined_text += '\n\n--- FOOTER ---\n' + '\n'.join(footer_text)
-            
-            return combined_text
+            return search_index.read_docx(filepath)
         except Exception as e:
-            self.SendOutput(f"Error extracting text from {filepath}: {e}", level="error")
-            return ""
+            self.SendOutput(f"Error extracting text from {filepath}: {e}", level=level)
+            return None
+
+    def _sermon_id(self, relative_path: str) -> Optional[int]:
+        row = self.conn.execute("SELECT id FROM sermons WHERE filepath = ?", (relative_path,)).fetchone()
+        return row[0] if row else None
+
+    def _write_body(self, sermon_id: int, body: str) -> None:
+        """Store a sermon's body text, keeping its full-text index entry in step (no commit)."""
+        search_index.fts_remove(self.conn, sermon_id)
+        search_index.store_body(self.conn, sermon_id, body)
+        search_index.fts_add(self.conn, sermon_id)
+
+    def _fill_missing_body(self, sermon_id: int, filepath: Path) -> Optional[bool]:
+        """
+        Store the body text of a sermon the run otherwise skips (unchanged or
+        archived) when it has none yet, e.g. the first run after upgrading.
+        An archived sermon's document isn't re-analysed when it changes, so
+        its body is also refreshed when the file is newer than the body.
+        Returns whether a body was stored, or None if the document couldn't
+        be read.
+        """
+        extracted_at = search_index.body_extracted_at(self.conn, sermon_id)
+        if extracted_at is not None:
+            archived = self.conn.execute("SELECT archived FROM sermons WHERE id = ?", (sermon_id,)).fetchone()[0]
+            if not archived or datetime.fromtimestamp(filepath.stat().st_mtime) <= extracted_at:
+                return False
+        document = self._read_document(filepath, level="warning")
+        if document is None:
+            return None
+        try:
+            self._write_body(sermon_id, document.body)
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+        self.SendOutput("Stored body text for search", level="trace")
+        return True
+
+    def _rebuild_search_index(self) -> None:
+        """Rebuild sermons_fts from v_search_docs and commit (every run ends with this)."""
+        try:
+            seconds = search_index.rebuild(self.conn)
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+        self.SendOutput(f"Rebuilt the search index in {seconds * 1000:.0f} ms", level="trace")
     
     def _get_file_hash(self, filepath: Path) -> str:
         """Calculate MD5 hash of file."""
@@ -711,6 +747,8 @@ class EnhancedSermonIndexer:
         total_processed = 0
         total_skipped = 0
         total_errors = 0
+        total_bodies_filled = 0
+        total_body_errors = 0
         
         cursor = self.conn.cursor()
         
@@ -740,13 +778,22 @@ class EnhancedSermonIndexer:
                 self.SendOutput(f"Processing {filepath.name} ({i} of {fileCount})...")
 
                 try:
-                    # Check if already indexed and unchanged, or if archived
-                    if self._sermon_exists(filepath):
+                    # Check if already indexed and unchanged, or if archived.
+                    # Those still get body text if they have none (archived
+                    # sermons too: search can include them on request).
+                    existing_id = self._sermon_exists(filepath)
+                    if existing_id:
+                        filled = self._fill_missing_body(existing_id, filepath)
+                        if filled:
+                            total_bodies_filled += 1
+                        elif filled is None:
+                            total_body_errors += 1
                         total_skipped += 1
                         continue
                 
                     # Extract text
-                    text = self._extract_text_from_docx(filepath)
+                    document = self._read_document(filepath)
+                    text = document.prompt_text() if document else ""
                     if not text:
                         self.SendOutput(f"Warning: No text extracted", level="warning")
                         continue
@@ -763,7 +810,12 @@ class EnhancedSermonIndexer:
                         self.SendOutput(f"Analyzing with Claude...", level="trace")
                         analysis = self._analyze_sermon_with_claude(text, filepath.name)
                         if analysis is None:
-                            # Leave the row (and its hash) untouched so the file is retried next run
+                            # Leave the row (and its hash) untouched so the file is
+                            # retried next run; only its body text follows the document
+                            row_id = self._sermon_id(self._to_relative_path(filepath))
+                            if row_id is not None:
+                                self._write_body(row_id, document.body)
+                                self.conn.commit()
                             total_errors += 1
                             continue
                     
@@ -778,6 +830,11 @@ class EnhancedSermonIndexer:
                         self.SendOutput("Claude integration is off: recorded without analysis; it will be analysed once Claude is on", level="trace")
 
                     relative_path = self._to_relative_path(filepath)
+                    # The sermon's search-index entry is removed (with its
+                    # current values) before they change, and re-added after
+                    existing_id = self._sermon_id(relative_path)
+                    if existing_id is not None:
+                        search_index.fts_remove(self.conn, existing_id)
                     file_values = (
                         filepath.name,
                         relative_path,
@@ -805,6 +862,9 @@ class EnhancedSermonIndexer:
                                 series_id = excluded.series_id,
                                 series_order = excluded.series_order
                         """, file_values)
+                        sermon_id = self._sermon_id(relative_path)
+                        search_index.store_body(self.conn, sermon_id, document.body)
+                        search_index.fts_add(self.conn, sermon_id)
                         self.conn.commit()
                         total_processed += 1
                         continue
@@ -889,6 +949,9 @@ class EnhancedSermonIndexer:
                         self.SendOutput(
                             f'Could not parse scripture reference "{failure.raw}" in {filepath.name}: '
                             f'{failure.error}; kept unparsed', level="warning")
+
+                    search_index.store_body(self.conn, sermon_id, document.body)
+                    search_index.fts_add(self.conn, sermon_id)
                 
                     self.conn.commit()
                 
@@ -912,11 +975,21 @@ class EnhancedSermonIndexer:
         """, (datetime.now().isoformat(),))
         
         self.conn.commit()
+
+        # Rows were kept in step as they were written; the rebuild repairs
+        # anything that drifted (it takes well under a second)
+        self._rebuild_search_index()
         
         # Print final statistics
         # self.SendOutput(f"")
         self.SendOutput(f"{'='*15} INDEXING COMPLETE {'='*15}")
         self.SendOutput(f"Processed: {total_processed}  Skipped: {total_skipped}  Errors: {total_errors}")
+        if total_bodies_filled:
+            self.SendOutput(f"Stored body text for {total_bodies_filled} already-indexed sermon(s)")
+        if total_body_errors:
+            self.SendOutput(
+                f"Could not read {total_body_errors} already-indexed document(s) for their body text",
+                level="warning")
         
         cursor.execute("SELECT COUNT(*) FROM sermons")
         self.SendOutput(f"Total sermons: {cursor.fetchone()[0]}")
@@ -937,6 +1010,9 @@ class EnhancedSermonIndexer:
         refs, unparsed = cursor.fetchone()
         self.SendOutput(f"Scripture references: {refs} ({unparsed} unparsed)")
 
+        cursor.execute("SELECT COUNT(*) FROM sermon_text")
+        self.SendOutput(f"Sermons with body text: {cursor.fetchone()[0]}")
+
     @property
     def scripture_parser(self):
         """Parser built from this database's bible_books / book_aliases (once)."""
@@ -952,6 +1028,8 @@ class EnhancedSermonIndexer:
         self.SendOutput("Re-parsing stored scripture references...")
         try:
             result = reparse_all(self.conn, self.scripture_parser)
+            # The index's scriptures column reads scripture_refs
+            search_index.rebuild(self.conn)
             self.conn.commit()
         except Exception:
             self.conn.rollback()
@@ -973,6 +1051,60 @@ class EnhancedSermonIndexer:
         )
         return summary
     
+    def rebuild_search(self) -> Dict:
+        """
+        Re-extract the body text of every sermon (archived ones too) from its
+        document, then rebuild the full-text index. No Claude. A sermon whose
+        document is missing or unreadable keeps the body text it has.
+        Returns the counts.
+        """
+        root = Path(self.settings.documents_dir)
+        rows = self.conn.execute("SELECT id, filepath, filename FROM sermons ORDER BY id").fetchall()
+        self.SendOutput(f"Re-extracting body text for {len(rows)} sermon(s)...")
+
+        extracted = missing = failed = 0
+        for i, (sermon_id, stored_path, filename) in enumerate(rows, 1):
+            path = Path(stored_path)
+            if not path.is_absolute():
+                path = root.joinpath(*stored_path.split("/"))
+            if not path.is_file():
+                missing += 1
+                self.SendOutput(f"Document not found for {filename}: {path}", level="warning")
+                continue
+            self.SendOutput(f"Reading {filename} ({i} of {len(rows)})...", level="trace")
+            document = self._read_document(path)
+            if document is None:
+                failed += 1
+                continue
+            try:
+                self._write_body(sermon_id, document.body)
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
+            extracted += 1
+
+        try:
+            seconds = search_index.rebuild(self.conn)
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+
+        summary = {
+            "sermons": len(rows),
+            "extracted": extracted,
+            "missing": missing,
+            "failed": failed,
+            "rebuildMs": round(seconds * 1000),
+        }
+        self.output_handler.send(
+            f"Rebuilt the search index: body text from {extracted} of {len(rows)} document(s) "
+            f"({missing} not found, {failed} unreadable); index rebuilt in {summary['rebuildMs']} ms",
+            output_type="rebuild-search", level="warning" if missing or failed else "info", data=summary,
+        )
+        return summary
+
     def close(self):
         """Close database connection."""
         if self.conn:
@@ -1001,9 +1133,11 @@ def main():
         force_reindex = options.get('reindex', False)
         migrate_only = bool(options.get('migrateOnly', False))
         reparse_scripture = bool(options.get('reparseScripture', False)) and not migrate_only
+        rebuild_search = (bool(options.get('rebuildSearch', False))
+                          and not migrate_only and not reparse_scripture)
         api_key = options.get('anthropicApiKey', '')
         enable_claude = (options.get('enableClaudeIntegration', False)
-                         and not migrate_only and not reparse_scripture)
+                         and not migrate_only and not reparse_scripture and not rebuild_search)
         prompt_template = options.get('promptTemplate', '')
         claude_model = options.get('claudeModel') or IndexerSettings.claude_model
 
@@ -1020,9 +1154,10 @@ def main():
             db_path=database,
             is_running_as_app=True,
             enable_claude_integration=enable_claude,
-            force_reindex=force_reindex,
+            force_reindex=force_reindex and not rebuild_search,
             migrate_only=migrate_only,
             reparse_scripture=reparse_scripture,
+            rebuild_search=rebuild_search,
             prompt_template=prompt_template,
             claude_model=claude_model
         )
@@ -1041,14 +1176,22 @@ def main():
         parser.add_argument("--reparse-scripture", action="store_true",
                            help="Rebuild parsed scripture references from the stored raw references "
                                 "(no Claude, no documents), then exit")
+        parser.add_argument("--rebuild-search", action="store_true",
+                           help="Re-extract every sermon's body text from its document and rebuild "
+                                "the full-text search index (no Claude), then exit")
         parser.add_argument("--claude", action="store_true",
                            help="Enable Claude integration")
         parser.add_argument("--model", default=IndexerSettings.claude_model,
                            help=f"Claude model for sermon analysis (default: {IndexerSettings.claude_model})")
 
         args = parser.parse_args()
-        if args.migrate_only and args.reparse_scripture:
-            parser.error("--migrate-only and --reparse-scripture can't be combined")
+        modes = [flag for flag, on in (("--migrate-only", args.migrate_only),
+                                       ("--reparse-scripture", args.reparse_scripture),
+                                       ("--rebuild-search", args.rebuild_search)) if on]
+        if len(modes) > 1:
+            parser.error(f"{' and '.join(modes)} can't be combined")
+        if args.rebuild_search and args.reindex:
+            parser.error("--rebuild-search and --reindex can't be combined")
         if not args.documents_dir and not args.migrate_only and not args.reparse_scripture:
             parser.error("documents_dir is required unless --migrate-only or --reparse-scripture is given")
         
@@ -1056,10 +1199,12 @@ def main():
             documents_dir=args.documents_dir,
             db_path=args.database,
             is_running_as_app=False,
-            enable_claude_integration=args.claude and not args.migrate_only and not args.reparse_scripture,
+            enable_claude_integration=(args.claude and not args.migrate_only and not args.reparse_scripture
+                                       and not args.rebuild_search),
             force_reindex=args.reindex,
             migrate_only=args.migrate_only,
             reparse_scripture=args.reparse_scripture,
+            rebuild_search=args.rebuild_search,
             claude_model=args.model
         )
     
@@ -1091,6 +1236,8 @@ def main():
                         data={"from": from_version, "to": to_version})
         elif settings.reparse_scripture:
             indexer.reparse_scripture()
+        elif settings.rebuild_search:
+            indexer.rebuild_search()
         else:
             indexer.index_documents()
     finally:

@@ -444,6 +444,7 @@ class SermonBrowser {
                             ${sermon.series ? `<span class="meta-tag">📚 ${this.escapeText(sermon.series)}${sermon.series_order ? ` - Part ${this.escapeText(sermon.series_order)}` : ''}</span>` : ''}
                         </div>
                         <div class="result-summary">${this.escapeText(sermon.summary)}</div>
+                        ${this.renderSnippet(sermon)}
                     </div>
                     <button class="sermon-browser-button" style="padding: 4px 12px; font-size: 12px; background-color: #f5f5f5; color: #666; border: 1px solid #e0e0e0; flex-shrink: 0;" onclick="event.stopPropagation(); window.sermonBrowser.openSermonDetails(${sermon.id})">
                         📖 Open
@@ -476,6 +477,27 @@ class SermonBrowser {
                     ` : ''}
                 </div>
             </div>
+        `;
+    }
+
+    /**
+     * Full-text match context for a search hit ('' for other results).
+     * sermon.snippet is HTML built in the main process (fts.markedToHtml):
+     * its text is already escaped and <mark> is its only tag, so it is
+     * inserted as-is. Everything else here is escaped.
+     * @param {Object} sermon - Search hit with snippet and matched_in
+     * @returns {string} HTML
+     */
+    renderSnippet(sermon) {
+        if (!sermon.snippet && !(sermon.matched_in && sermon.matched_in.length)) return '';
+        const labels = {
+            title: 'title', summary: 'summary', topics: 'topics', scriptures: 'scriptures',
+            application_points: 'application points', series: 'series', body: 'sermon text'
+        };
+        const matched = (sermon.matched_in || []).map(c => this.escapeText(labels[c] || c)).join(', ');
+        return `
+            ${sermon.snippet ? `<div class="result-snippet">${sermon.snippet}</div>` : ''}
+            ${matched ? `<div class="result-matched-in">Matched in: ${matched}</div>` : ''}
         `;
     }
 
