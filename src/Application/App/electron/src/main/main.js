@@ -44,6 +44,24 @@ function createWindow() {
     icon: path.join(__dirname, '../../build/app-icon.png')
   });
 
+  // Links never open new Electron windows or navigate the app away:
+  // web links go to the default browser, anything else is ignored
+  const openExternally = (url) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
+  };
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openExternally(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url !== mainWindow.webContents.getURL()) {
+      event.preventDefault();
+      openExternally(url);
+    }
+  });
+
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 
   // Show window when ready to prevent flashing
