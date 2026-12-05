@@ -326,6 +326,42 @@
             color: white;
         }
 
+        /* Database schema notice above the browse views */
+        .schema-banner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 16px;
+            padding: 12px 16px;
+            border-radius: 8px;
+            border: 1px solid var(--accent-gold);
+            background: #fdf6ec;
+            color: var(--text-dark);
+            font-size: 14px;
+        }
+
+        .schema-banner[hidden],
+        .schema-banner .button[hidden] {
+            display: none;
+        }
+
+        .schema-banner.warning,
+        .schema-banner.error {
+            border-color: var(--accent-orange);
+            background: #fdeee8;
+        }
+
+        .schema-banner .button {
+            flex-shrink: 0;
+        }
+
+        .schema-banner .button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
         .button-danger:hover {
             background-color: #d4613f;
         }
@@ -337,6 +373,13 @@
 
         .button-success:hover {
             background-color: #6a8765;
+        }
+
+        .button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
         }
 
         .button-large {
@@ -453,6 +496,11 @@
 
         .status-dot.stopped {
             background-color: #a9a9a9;
+        }
+
+        .status-dot.failed {
+            background-color: #e03131;
+            animation: none;
         }
 
         @keyframes pulse {
@@ -704,10 +752,19 @@
                     <div class="card-header">Options</div>
                     <div style="display: flex; flex-direction: column; gap: 12px;">
                         <label style="display: flex; align-items: center; gap: 8px;">
-                            <input type="radio" name="index-mode" value="false" checked> Scan for new sermons only
+                            <input type="radio" name="index-mode" value="normal" checked> Normal: new and changed documents
                         </label>
                         <label style="display: flex; align-items: center; gap: 8px;">
-                            <input id="forceReindex" type="radio" name="index-mode" value="true"> Force re-index all documents
+                            <input type="radio" name="index-mode" value="rebuild-search"> Rebuild search (re-read document text; no Claude)
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px;">
+                            <input type="radio" name="index-mode" value="reparse-scripture"> Re-parse scripture references (no Claude, no documents)
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px;">
+                            <input type="radio" name="index-mode" value="reindex"> Full re-index (clears the index; re-analyses every document with Claude when on)
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px;">
+                            <input type="radio" name="index-mode" value="reanalyze-roles"> Re-analyze scripture roles (one Claude call per sermon)
                         </label>
                         <label style="display: flex; align-items: center; gap: 8px; border-top: 1px solid #eee; padding-top: 12px; margin-top: 12px;">
                             <input type="checkbox" id="claude-status" disabled>
@@ -719,9 +776,14 @@
                     </div>
                 </div>
 
-                <button class="button button-primary button-large" onclick="startIndexing()">
-                    ▶️ START INDEXING
-                </button>
+                <div style="display: flex; gap: 12px;">
+                    <button class="button button-primary button-large" id="start-indexing-btn" onclick="startIndexing()">
+                        ▶️ START INDEXING
+                    </button>
+                    <button class="button button-danger button-large" id="stop-indexing-btn" onclick="stopIndexing()" disabled>
+                        ⏹ STOP
+                    </button>
+                </div>
 
                 <div class="card" id="console-card" style="display: none; margin-top: 12px">
                     <div class="card-header">Console Output</div>
@@ -731,6 +793,13 @@
 
             <!-- BROWSE SCREEN -->
             <div id="browse" class="content-area active">
+                <!-- Schema status of the open database (app.renderSchemaBanner) -->
+                <div id="schema-banner" class="schema-banner" role="status" hidden>
+                    <span id="schema-banner-text"></span>
+                    <button class="button button-primary" id="schema-upgrade-btn" onclick="upgradeDatabase()" hidden>
+                        Upgrade database
+                    </button>
+                </div>
                 <div id="sermon-browser-container"></div>
             </div>
 

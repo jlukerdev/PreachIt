@@ -15,7 +15,7 @@ All commands below run from `src/Application/App/electron` unless noted.
 ./setup.sh        # macOS/Linux
 ./setup.ps1        # Windows (PowerShell)
 
-# Run the app in development (uses system Python, not bundled)
+# Run the app in development (uses the repo's .venv Python if present, else system Python)
 npm run dev         # with DevTools
 npm start           # without DevTools
 
@@ -33,7 +33,29 @@ source .venv/bin/activate          # or .\.venv\Scripts\Activate.ps1 on Windows
 pip install -r src/Application/requirements.txt
 ```
 
-There is no automated test suite or linter configured in this repo.
+Tests (install `src/Application/requirements-dev.txt` into `.venv` first):
+
+```bash
+npm test                                   # from src/Application/App/electron: JS + Python suites (tests/run.js)
+.venv/bin/python -m pytest tests -q        # from the repo root: Python only
+node --test tests/js/*.test.js             # from the repo root: JS only (pass files; a directory fails on Node 24)
+node tests/acceptance/phase1.js <db copy>  # Phase 1 acceptance against a copy of a real v5+ database
+```
+
+`tests/js` builds fixture databases by running the Python migrations (`tests/fixtures/make_*_db.py`); set `PREACHIT_PYTHON` to pick the interpreter. Never point tests at the real library database: copy it first.
+
+Indexer run modes (CLI flags; the app passes the JSON equivalents):
+
+```bash
+python src/Application/Indexer/sermon_indexer.py <sermon_folder> -d <db> [--claude]   # normal run
+  --migrate-only          # apply schema migrations only (JSON migrateOnly)
+  --reindex               # clear and rebuild everything (user edits/archived flags are kept)
+  --rebuild-search        # re-extract body text and rebuild FTS, no Claude (rebuildSearch)
+  --reparse-scripture     # rebuild scripture_refs from stored raw references, no Claude (reparseScripture)
+  --reanalyze [--only scripture-roles]   # one Claude call per non-archived sermon (reanalyze, reanalyzeOnly)
+```
+
+There is no linter configured.
 
 ## Architecture
 
@@ -43,18 +65,19 @@ There is no automated test suite or linter configured in this repo.
 
 2. **Electron app** (`src/Application/App/electron/`):
    - `src/main/main.js` — main process. Owns the `BrowserWindow`, all filesystem dialogs, config persistence, spawning the Python indexer subprocess, and every `db-*` IPC handler that proxies to `DatabaseService`.
-   - `src/utils/databaseService.js` — reads/writes the SQLite database directly from Node using `sql.js` (no server, no ORM). Loads the whole DB file into memory on `open()`, and re-serializes/writes the whole file back to disk on any mutation (`updateSermon`, `toggleArchive`). All search/browse queries (by category, theme, scripture, book, full-text via an FTS table, paginated "all sermons", series) live here as hand-written SQL.
+   - `src/utils/databaseService.js` — reads/writes the SQLite database directly from the main process using `better-sqlite3` (native module; no server, no ORM). One live connection (`journal_mode=DELETE` because the DB lives in OneDrive, `busy_timeout=5000`), opened at startup, on config save and after indexing; writes are row-level transactions. Sermon reads go through the `v_sermons` view, which applies user edits from `sermon_overrides`. All search/browse queries (by category, theme, scripture, book, full-text via an FTS table, paginated "all sermons", series) live here as hand-written SQL; these back the legacy renderer's `db-*` IPC.
+   - `src/main/db/queries/` — the query layer for the new UI (search, scripture passage/book/chapter stats, sermon list/detail, series, locations, overview). Plain JS with the payload contract in `types.js`; channels (`search:query`, `scripture:*`, `sermons:*`, …) are registered from `IPC_HANDLERS` and exposed as `window.electronAPI.v2`. One shared filter clause keeps archived handling and every count consistent with what clicking it returns.
    - `src/utils/config.js` — persists app config (API key, sermon folder, DB location, custom prompt template) to `~/.sermon-index/config.json`, separate from the project repo.
    - `src/utils/processManager.js` — generic reusable spawn/track/kill wrapper for Python subprocesses (currently only the indexer uses it via the inline logic in `main.js`).
    - `src/renderer/` — the UI (plain HTML/CSS/JS, no framework). `preload.js` exposes a narrow `window.electronAPI` surface (contextIsolation is on, `nodeIntegration` is off) that the renderer scripts (`app.js`, `sermon-browser.js`) call into for everything: file dialogs, config, indexer control, and all `db-*` operations.
 
 **Packaged vs. dev Python resolution:** in development the app shells out to the system `python3`/`python` and the indexer script at `src/Application/Indexer/sermon_indexer.py`. In a packaged build it instead uses a bundled Python runtime and a copy of the indexer script under `process.resourcesPath` (see `npm run setup-python(-mac)` and `BUILD_INSTRUCTIONS.md`); this bundled runtime is rebuilt on every build and is git-ignored.
 
-**Database schema** (created by the indexer, consumed read/write by `databaseService.js`): `sermons`, `series`, `themes`, `categories`, `scriptures`, plus join tables `sermon_themes`, `sermon_categories`, `sermon_scriptures`, an `sermons_fts` full-text index, `index_metadata` (e.g. last-indexed timestamp), and a `bible_books` lookup used to sort scripture references in canonical (testament/book) order.
+**Database schema** (created and upgraded by numbered migrations in `src/Application/Indexer/migrations/`, which the indexer runs on startup and alone with `--migrate-only`; the version is recorded in `schema_version`; consumed read/write by `databaseService.js`): `sermons`, `series`, `themes`, `categories`, plus join tables `sermon_themes`, `sermon_categories`; `scripture_refs` (one row per parsed scripture reference a sermon cites: book/chapter/verse range with `start_idx`/`end_idx` = book·10⁶ + chapter·10³ + verse for overlap queries, `role` main|reading|supporting|mention, `display`, `raw`, `context`, `ordinal`; the source of truth for scripture search and listing, written by the indexer via `scripture_refs.py`, re-derivable from its own `raw` column with `sermon_indexer.py -d <db> --reparse-scripture`; real roles come from Claude, and existing sermons can be re-classified with `--reanalyze --only scripture-roles`, one API call per non-archived sermon, while plain `--reanalyze` re-runs the full analysis ignoring file hashes); the older `scriptures` + `sermon_scriptures` tables, still written for one release and then dropped; `sermon_text` (each document's body text: paragraphs and tables, footer stripped); `sermons_fts`, an FTS5 index that is external content over the `v_search_docs` view (title/summary as edited, topics, scriptures, application points, series, body), so a row must be 'delete'd with its old values and re-inserted around any change the view sees (`search_index.py`; `searchIndexRemove/Add` in the app), every indexer run ends with a `rebuild`, and `--rebuild-search` re-extracts body text without Claude; search input reaches MATCH only through `src/main/db/fts.js`; `index_metadata` (e.g. last-indexed timestamp), `bible_books` (the 66 books, ids 1..66 in canonical order, with chapter and verse counts) and `book_aliases` (normalised alias → book id), both seeded from `src/Application/Indexer/data/bible_books.json`; they sort scripture references canonically and feed the scripture parsers (`scripture_parser.py`, `src/main/db/scripture.js`).
 
 **Document paths are stored relative to the sermon folder.** `sermons.filepath` and `series.folder_path` hold paths relative to the configured sermon folder (`sermonFolder` in the config), always with forward slashes, so an index built on one machine or OS stays valid on another. The indexer converts with `_to_relative_path()` and keeps absolute `Path` objects for all filesystem work; only what goes into the database is relative. On the Electron side `databaseService.resolveDocumentPath()` joins the stored path back onto the sermon folder (and passes still-absolute values through unchanged, for databases predating this change), exposed as `absolute_path` alongside the raw `filepath`/`folder_path`. `main.js` supplies the root via `setRootFolder()` on `db-open` and `save-config`.
 
-`src/Application/Indexer/path_migration.py` converts a database that still holds absolute paths. The indexer runs it automatically on startup (unless `--reindex` is clearing everything), and it can be run standalone:
+`src/Application/Indexer/path_migration.py` converts a database that still holds absolute paths. The indexer runs it automatically on startup (also before `--reindex` clears the data, so the edits and archived flags it saves are keyed by relative path; skipped with `--migrate-only`, which only upgrades the schema), and it can be run standalone:
 
 ```bash
 python src/Application/Indexer/path_migration.py <sermon_folder> -d <sermon_index.db> [--dry-run]

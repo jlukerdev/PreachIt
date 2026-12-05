@@ -1,7 +1,8 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
+const { IPC_HANDLERS } = require('./db/queries');
 const isDev = process.argv.includes('--dev');
 
 // Disable hardware acceleration to prevent GPU crashes
@@ -12,6 +13,19 @@ let pythonProcesses = {
   indexer: null
 };
 let databaseService = new DatabaseService();
+
+const isIndexerRunning = () => pythonProcesses.indexer !== null;
+// Whether the current run is a database upgrade (migrateOnly), not indexing
+let indexerRunIsUpgrade = false;
+// Set when the config is saved mid-run; the database is then reloaded from
+// the saved config, rather than the one indexed, once the indexer exits
+let configSavedDuringIndexing = false;
+const sendToWindow = (channel, data) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, data);
+  }
+};
+const INDEXER_BUSY_ERROR = 'Editing is disabled while the indexer is running';
 
 // Create main window
 function createWindow() {
@@ -39,6 +53,24 @@ function createWindow() {
       contextIsolation: true
     },
     icon: path.join(__dirname, '../../build/app-icon.png')
+  });
+
+  // Links never open new Electron windows or navigate the app away:
+  // web links go to the default browser, anything else is ignored
+  const openExternally = (url) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
+  };
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openExternally(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url !== mainWindow.webContents.getURL()) {
+      event.preventDefault();
+      openExternally(url);
+    }
   });
 
   mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
@@ -74,8 +106,33 @@ function createWindow() {
   });
 }
 
+// Open a connection to the configured database. This (plus the reopen after
+// indexing) is the only time a connection is opened; views query through it.
+async function openConfiguredDatabase() {
+  const fs = require('fs');
+  const config = configManager.load();
+  // Stored document paths are relative to the configured sermon folder
+  databaseService.setRootFolder(config.sermonFolder);
+  if (!config.databaseLocation || !fs.existsSync(config.databaseLocation)) {
+    // Remember the path even though the file doesn't exist yet, so the
+    // database the first index run creates is loaded when it finishes
+    databaseService.close();
+    databaseService.dbPath = config.databaseLocation || null;
+    return false;
+  }
+  try {
+    // open() keeps the current connection if the new file can't be opened
+    await databaseService.open(config.databaseLocation);
+    return true;
+  } catch (error) {
+    console.error('Error opening database:', error);
+    return false;
+  }
+}
+
 // App ready
-app.on('ready', () => {
+app.on('ready', async () => {
+  await openConfiguredDatabase();
   createWindow();
   if (isDev) {
     createMenu();
@@ -219,8 +276,15 @@ ipcMain.handle('get-config', async (event) => {
 // Save configuration
 ipcMain.handle('save-config', async (event, config) => {
   const saved = configManager.save(config);
-  // Keep path resolution in step with a changed sermon folder
-  databaseService.setRootFolder(configManager.get('sermonFolder'));
+  // Pick up a changed database location or sermon folder. Not while the
+  // indexer runs: the close handler reloads the database when it exits.
+  if (isIndexerRunning()) {
+    configSavedDuringIndexing = true;
+  } else if (config.databaseLocation !== databaseService.dbPath
+      || config.sermonFolder !== databaseService.rootFolder
+      || !databaseService.isConnected()) {
+    await openConfiguredDatabase();
+  }
   return saved;
 });
 
@@ -263,17 +327,24 @@ ipcMain.handle('list-claude-models', async (event, apiKey) => {
   }
 });
 
-// Start Python processes
-ipcMain.handle('start-indexer', async (event, options) => {
+// Run the Python indexer. Indexing and "Upgrade database" (migrateOnly) share
+// this path, so both block edits while running and reopen the database after.
+function launchIndexer(options) {
   const { spawn } = require('child_process');
 
+  if (isIndexerRunning()) {
+    return { success: false, error: 'The indexer is already running' };
+  }
+
   try {
-    // Get the prompt template and add it to options
-    const promptTemplate = configManager.getPromptTemplate();
-    if (promptTemplate) {
-      options.promptTemplate = promptTemplate;
+    if (!options.migrateOnly) {
+      // Get the prompt template and add it to options
+      const promptTemplate = configManager.getPromptTemplate();
+      if (promptTemplate) {
+        options.promptTemplate = promptTemplate;
+      }
+      options.claudeModel = configManager.get('claudeModel');
     }
-    options.claudeModel = configManager.get('claudeModel');
     
     // Get the correct paths for Python and script based on whether app is packaged
     let pythonExe, pythonScript;
@@ -302,30 +373,96 @@ ipcMain.handle('start-indexer', async (event, options) => {
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
     });
 
+    configSavedDuringIndexing = false;
+    indexerRunIsUpgrade = !!options.migrateOnly;
+
+    // Decode as UTF-8 streams so a character split across chunks survives
+    pythonProcesses.indexer.stdout.setEncoding('utf8');
+    pythonProcesses.indexer.stderr.setEncoding('utf8');
+
     pythonProcesses.indexer.stdout.on('data', (data) => {
-      mainWindow.webContents.send('indexer-output', data.toString());
+      sendToWindow('indexer-output', data.toString());
     });
 
     pythonProcesses.indexer.stderr.on('data', (data) => {
-      mainWindow.webContents.send('indexer-error', data.toString());
+      sendToWindow('indexer-error', data.toString());
     });
 
-    pythonProcesses.indexer.on('close', (code) => {
-      mainWindow.webContents.send('indexer-complete', { code });
-      pythonProcesses.indexer = null;
+    const indexer = pythonProcesses.indexer;
+    let finished = false;
+    const finish = async (code, signal) => {
+      if (finished) return;
+      finished = true;
+      // Reopen the database that was indexed (it may have been created by this
+      // run) before views re-query. The indexer only counts as stopped once
+      // this is done, so edits stay blocked until then.
+      try {
+        if (!configSavedDuringIndexing && options.databaseLocation
+            && require('fs').existsSync(options.databaseLocation)) {
+          // Show what was just indexed (the renderer may hold unsaved paths).
+          // The root only changes once the open has succeeded.
+          await databaseService.open(options.databaseLocation);
+          // An upgrade doesn't index any folder: keep the current root
+          if (!options.migrateOnly) {
+            databaseService.setRootFolder(options.sermonFolder);
+          }
+        }
+        // A save during the run (or during the reopen above) wins
+        if (configSavedDuringIndexing) {
+          configSavedDuringIndexing = false;
+          await openConfiguredDatabase();
+        }
+      } catch (error) {
+        console.error('Error reloading database after indexing:', error);
+      } finally {
+        pythonProcesses.indexer = null;
+      }
+      sendToWindow('indexer-complete', { code, signal, migrateOnly: !!options.migrateOnly });
+    };
+
+    indexer.on('close', (code, signal) => finish(code, signal));
+    // e.g. the Python executable couldn't be started; 'close' may not follow
+    indexer.on('error', (error) => {
+      sendToWindow('indexer-error', `Indexer process error: ${error.message}\n`);
+      if (indexer.pid === undefined) {
+        finish(null, null);
+      }
     });
 
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
   }
+}
+
+ipcMain.handle('start-indexer', async (event, options) => {
+  return launchIndexer({ ...options, migrateOnly: false });
 });
+
+// Upgrade the open database's schema (the indexer with migrateOnly). Always
+// targets the database the app has open, whose schema status was reported;
+// no sermon folder is needed.
+ipcMain.handle('upgrade-database', async () => {
+  if (!databaseService.isConnected()) {
+    return { success: false, error: 'No database is open' };
+  }
+  return launchIndexer({ databaseLocation: databaseService.dbPath, migrateOnly: true });
+});
+
+// Lets a (re)loaded renderer pick up a run that is already in progress
+ipcMain.handle('is-indexer-running', async () => isIndexerRunning());
+// Same, plus whether the run is a database upgrade, so the state is restored right
+ipcMain.handle('get-indexer-status', async () => ({
+  running: isIndexerRunning(),
+  migrateOnly: isIndexerRunning() && indexerRunIsUpgrade
+}));
 
 // Stop indexer
 ipcMain.handle('stop-indexer', async (event) => {
   if (pythonProcesses.indexer) {
+    // The 'close' handler clears pythonProcesses.indexer once the database
+    // has been reloaded; clearing it here would re-enable edits too early
     pythonProcesses.indexer.kill();
-    pythonProcesses.indexer = null;
     return { success: true };
   }
   return { success: false, error: 'No indexer running' };
@@ -364,6 +501,18 @@ ipcMain.handle('db-is-connected', async (event) => {
 ipcMain.handle('db-health', async (event) => {
   try {
     return { success: true, data: databaseService.healthCheck() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Schema version of the open database vs. the version this app requires
+ipcMain.handle('db-schema-status', async (event) => {
+  try {
+    if (!databaseService.isConnected()) {
+      return { success: true, data: null };
+    }
+    return { success: true, data: databaseService.getSchemaStatus() };
   } catch (error) {
     return { success: false, error: error.message };
   }
@@ -513,6 +662,12 @@ ipcMain.handle('db-sermon-details', async (event, sermonId) => {
 });
 
 ipcMain.handle('db-update-sermon', async (event, sermonId, updates) => {
+  // Edits go to sermon_overrides, which the indexer never writes, but stay
+  // blocked while it runs: a --reindex run deletes sermons (and so their
+  // overrides), and the connection is reopened when the run ends
+  if (isIndexerRunning()) {
+    return { success: false, error: INDEXER_BUSY_ERROR };
+  }
   try {
     databaseService.updateSermon(sermonId, updates);
     return { success: true };
@@ -521,10 +676,75 @@ ipcMain.handle('db-update-sermon', async (event, sermonId, updates) => {
   }
 });
 
+// Drop a user's edit of one field (back to the indexed value)
+ipcMain.handle('db-revert-sermon-field', async (event, sermonId, field) => {
+  if (isIndexerRunning()) {
+    return { success: false, error: INDEXER_BUSY_ERROR };
+  }
+  try {
+    return { success: true, data: databaseService.revertSermonField(sermonId, field) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 ipcMain.handle('db-toggle-archive', async (event, sermonId) => {
+  if (isIndexerRunning()) {
+    return { success: false, error: INDEXER_BUSY_ERROR };
+  }
   try {
     const newStatus = databaseService.toggleArchive(sermonId);
     return { success: true, data: newStatus };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// ===== Query layer (new UI; shapes in src/main/db/queries/types.js) =====
+// search:query, scripture:*, sermons:*, series:list, locations:list,
+// stats:overview: read-only, same {success, data|error} envelope as above
+for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    try {
+      return { success: true, data: handler(databaseService, ...args) };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  });
+}
+
+// ===== Sermon documents =====
+// Keyed by sermon id: the path is resolved here from the database, so the
+// renderer can only open documents that are in the library.
+function resolveSermonDocument(sermonId) {
+  const fs = require('fs');
+  const sermon = databaseService.getSermonDetails(sermonId);
+  if (!sermon) {
+    throw new Error('Sermon not found');
+  }
+  if (!sermon.absolute_path || !fs.existsSync(sermon.absolute_path)) {
+    throw new Error(`Document not found: ${sermon.absolute_path || sermon.filepath}`);
+  }
+  // Only ever hand Word documents to the OS, whatever the database says
+  if (!/\.(docx?|docm)$/i.test(sermon.absolute_path)) {
+    throw new Error('Not a Word document');
+  }
+  return sermon.absolute_path;
+}
+
+ipcMain.handle('open-document', async (event, sermonId) => {
+  try {
+    const error = await shell.openPath(resolveSermonDocument(sermonId));
+    return error ? { success: false, error } : { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('reveal-document', async (event, sermonId) => {
+  try {
+    shell.showItemInFolder(resolveSermonDocument(sermonId));
+    return { success: true };
   } catch (error) {
     return { success: false, error: error.message };
   }

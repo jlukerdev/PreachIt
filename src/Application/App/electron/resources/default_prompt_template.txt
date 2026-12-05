@@ -5,16 +5,16 @@ Analyze this sermon outline and extract comprehensive metadata in JSON format.
 1. **Title**: Extract the sermon title and the primary scripture reference listed next to it
 2. **Category**: Identify the main theological category (e.g., Salvation, Grace, Faith, Sin, Redemption, Discipleship, Sanctification)
 3. **Key Themes**: Identify 2-3 major theological themes or topics. Keep theme names concise (1-3 words each)
-4. **Scripture References**: List Bible verses referenced with the following details:
-    **Only list scriptures that are used directly in context. Ignore any that are just indirect references (such as enclosed in parenthesis)**
+4. **Scripture References**: List every Bible reference in the sermon, including ones in parentheses, with the following details:
     **Complete Reference**: Include full citation (e.g., "John 3:16", "Romans 8:28-30")
-    **Chapter-Spanning Logic**: 
-      - IF a reference spans 2 chapters (e.g., "John 3:23-4:3") break into separate entries per chapter
+    **Chapter-Spanning Ranges**: Keep a range that crosses chapters as ONE entry (e.g., "John 3:23-4:3"); do not split it
     **Book Name**: Always extract the book name
     **Context**: One sentence describing how this reference is used in the sermon
-    **Primary Flag**: 
-      - true ONLY for the main scripture that appears in the sermon title
-      - false for all other references
+    **Role**: Exactly one of:
+      - "main": the sermon's main text, the passage it is preached from (usually written beside the title or a main heading). Usually one; at most a few
+      - "reading": a passage read aloud in full during the sermon (e.g., "Read Ephesians 3:1-21")
+      - "supporting": a verse quoted, explained or used to support a point
+      - "mention": a passing reference, including any reference enclosed in parentheses (e.g., "(see Romans 5:8)")
     **Translation**: Use NKJV
     **Chapter-Only References**: If only a chapter is mentioned (e.g., "Psalm 23"), treat as the entire chapter
 5. **Summary**: Provide a 2-3 sentence summary of the sermon's main message
@@ -37,7 +37,7 @@ Return ONLY a valid JSON object with this exact structure:
       "reference": "Book Chapter[:Verse-Verse]",
       "book": "The Book Name",
       "context": "How it's used in the sermon",
-      "primary": true or false
+      "role": "main" or "reading" or "supporting" or "mention"
     }
   ],
   "summary": "2-3 sentence summary of main message",
@@ -59,8 +59,8 @@ Return ONLY a valid JSON object with this exact structure:
 **Important Notes:**
 - Return ONLY the JSON object, no additional text or explanation
 - Ensure all JSON is properly formatted and valid
-- Mark only the scripture reference from the title as "primary": true
-- All other scripture references should have "primary": false
+- Give every scripture reference a "role"; the reference beside the title is normally "main"
+- Keep references in parentheses, with the role "mention"
 - Extract application points from the sermon's main teaching sections
 - Tone keywords should reflect the overall feeling and approach of the sermon
 

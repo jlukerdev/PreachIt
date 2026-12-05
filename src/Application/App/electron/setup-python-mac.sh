@@ -49,10 +49,20 @@ find "$PYTHON_DIR/bin" -type f ! -name 'python3*' -exec grep -lq '^#!/' {} \; -d
 find "$PYTHON_DIR/bin" -type l ! -exec test -e {} \; -delete
 
 echo "Copying Python scripts..."
+INDEXER_DIR="$SCRIPT_DIR/../../Indexer"
 SCRIPTS_DIR="$PYTHON_DIR/scripts"
+# Start clean so no stale module or migration from an earlier build survives
+rm -rf "$SCRIPTS_DIR"
 mkdir -p "$SCRIPTS_DIR"
-rm -f "$SCRIPTS_DIR"/*.py
-cp "$SCRIPT_DIR"/../../Indexer/*.py "$SCRIPTS_DIR"/
+cp "$INDEXER_DIR"/*.py "$SCRIPTS_DIR"/
+# The indexer imports the migrations package and reads shared data files
+for folder in migrations data; do
+    cp -R "$INDEXER_DIR/$folder" "$SCRIPTS_DIR/$folder"
+done
+# Bytecode from local runs is machine-specific; the app runs with
+# PYTHONDONTWRITEBYTECODE, so ship sources only
+find "$SCRIPTS_DIR" -name '__pycache__' -type d -prune -exec rm -rf {} +
+find "$SCRIPTS_DIR" -name '*.pyc' -type f -delete
 
 echo ""
 echo "✓ Embedded Python setup complete!"

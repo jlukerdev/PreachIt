@@ -20,9 +20,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSubfolders: (basePath) => ipcRenderer.invoke('get-subfolders', basePath),
   updateLibraryMarkers: (options) => ipcRenderer.invoke('update-library-markers', options),
 
+  // Sermon documents (by sermon id)
+  openDocument: (sermonId) => ipcRenderer.invoke('open-document', sermonId),
+  revealDocument: (sermonId) => ipcRenderer.invoke('reveal-document', sermonId),
+
   // Indexer control
   startIndexer: (options) => ipcRenderer.invoke('start-indexer', options),
   stopIndexer: () => ipcRenderer.invoke('stop-indexer'),
+  isIndexerRunning: () => ipcRenderer.invoke('is-indexer-running'),
+  getIndexerStatus: () => ipcRenderer.invoke('get-indexer-status'),
+  // Upgrade the open database's schema (runs the indexer with migrateOnly)
+  upgradeDatabase: () => ipcRenderer.invoke('upgrade-database'),
 
   // Event listeners
   onIndexerOutput: (callback) => ipcRenderer.on('indexer-output', (event, data) => callback(data)),
@@ -45,6 +53,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     close: () => ipcRenderer.invoke('db-close'),
     isConnected: () => ipcRenderer.invoke('db-is-connected'),
     health: () => ipcRenderer.invoke('db-health'),
+    schemaStatus: () => ipcRenderer.invoke('db-schema-status'),
     statistics: () => ipcRenderer.invoke('db-statistics'),
     searchCategory: (category) => ipcRenderer.invoke('db-search-category', category),
     searchTheme: (theme) => ipcRenderer.invoke('db-search-theme', theme),
@@ -62,6 +71,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
     lastIndexed: () => ipcRenderer.invoke('db-last-indexed'),
     sermonDetails: (sermonId) => ipcRenderer.invoke('db-sermon-details', sermonId),
     updateSermon: (sermonId, updates) => ipcRenderer.invoke('db-update-sermon', sermonId, updates),
+    revertSermonField: (sermonId, field) => ipcRenderer.invoke('db-revert-sermon-field', sermonId, field),
     toggleArchive: (sermonId) => ipcRenderer.invoke('db-toggle-archive', sermonId)
+  },
+
+  // Query layer for the new UI. Each returns {success, data|error}; argument
+  // and data shapes: src/main/db/queries/types.js
+  v2: {
+    search: (params) => ipcRenderer.invoke('search:query', params),
+    scripturePassage: (params) => ipcRenderer.invoke('scripture:passage', params),
+    scriptureBooks: (options) => ipcRenderer.invoke('scripture:books', options),
+    scriptureChapters: (bookId, options) => ipcRenderer.invoke('scripture:chapters', bookId, options),
+    scriptureParse: (text, options) => ipcRenderer.invoke('scripture:parse', text, options),
+    listSermons: (options) => ipcRenderer.invoke('sermons:list', options),
+    sermonDetail: (sermonId) => ipcRenderer.invoke('sermons:detail', sermonId),
+    listSeries: (options) => ipcRenderer.invoke('series:list', options),
+    listLocations: (options) => ipcRenderer.invoke('locations:list', options),
+    overviewStats: (options) => ipcRenderer.invoke('stats:overview', options)
   }
 });

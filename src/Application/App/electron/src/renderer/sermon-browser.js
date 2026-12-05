@@ -43,7 +43,7 @@ class SermonBrowser {
         this.container.innerHTML = `
             <div class="sermon-browser">
                 <div class="sermon-browser-content" style="width: 100%;">
-                    <main class="sermon-browser-main" style="width: 100%;"
+                    <main class="sermon-browser-main" style="width: 100%;">
                         <!-- Overview View -->
                         <div class="sermon-browser-view active" id="overview">
                             <h1 class="content-title">📊 Overview</h1>
@@ -113,6 +113,16 @@ class SermonBrowser {
     }
 
     attachEventListeners() {
+        // Theme, category and scripture links carry their search in data-
+        // attributes (escaped as attribute text), never inside inline JS:
+        // stored text such as an unparsed reference can contain anything
+        this.handleSearchLinkClick = (event) => {
+            const link = event.target.closest('[data-search-type]');
+            if (link && this.container && this.container.contains(link)) {
+                this.searchAndNavigate(link.dataset.searchType, link.dataset.searchQuery);
+            }
+        };
+        this.container.addEventListener('click', this.handleSearchLinkClick);
         // Search input enter key
         const searchQuery = this.container.querySelector('#searchQuery');
         if (searchQuery) {
@@ -167,16 +177,14 @@ class SermonBrowser {
 
     async checkConnection() {
         try {
-            if (this.dbPath) {
-                const result = await window.electronAPI.database.open(this.dbPath);
-                if (result.success) {
-                    const healthResult = await window.electronAPI.database.health();
-                    if (healthResult.success && healthResult.data.status === 'ok') {
-                        this.serverConnected = true;
-                        return;
-                    }
-                }
+            // The main process loads the database at startup, on config
+            // save and after indexing; here we only check it is available
+            const healthResult = await window.electronAPI.database.health();
+            if (healthResult.success && healthResult.data.status === 'ok') {
+                this.serverConnected = true;
+                return;
             }
+            this.serverConnected = false;
         } catch (error) {
             console.error('Database connection error:', error);
         }
@@ -222,7 +230,7 @@ class SermonBrowser {
                         <div class="sermon-browser-card-header">Top Categories</div>
                         ${stats.top_categories.map(c => `
                             <div class="theme-item">
-                                <span class="item-name">${c.category}</span>
+                                <span class="item-name">${this.escapeText(c.category)}</span>
                                 <span class="item-count">${c.count}</span>
                             </div>
                         `).join('')}
@@ -234,7 +242,7 @@ class SermonBrowser {
                         <div class="sermon-browser-card-header">Top Themes</div>
                         ${stats.top_themes.map(t => `
                             <div class="theme-item">
-                                <span class="item-name">${t.theme}</span>
+                                <span class="item-name">${this.escapeText(t.theme)}</span>
                                 <span class="item-count">${t.count}</span>
                             </div>
                         `).join('')}
@@ -246,7 +254,7 @@ class SermonBrowser {
                         <div class="sermon-browser-card-header">Most Cited Scriptures</div>
                         ${stats.most_cited_scriptures.map(s => `
                             <div class="scripture-item">
-                                <span class="item-name">${s.scripture}</span>
+                                <span class="item-name">${this.escapeText(s.scripture)}</span>
                                 <span class="item-count">${s.count}</span>
                             </div>
                         `).join('')}
@@ -259,7 +267,7 @@ class SermonBrowser {
                 overviewContent.innerHTML = `
                     <div class="message message-error">
                         <span class="message-icon">⚠️</span>
-                        <span>Unable to load statistics: ${error.message}</span>
+                        <span>Unable to load statistics: ${this.escapeText(error.message)}</span>
                     </div>
                 `;
             }
@@ -312,7 +320,7 @@ class SermonBrowser {
             resultsContainer.innerHTML = `
                 <div class="message message-error">
                     <span class="message-icon">⚠️</span>
-                    <span>Search failed: ${error.message}</span>
+                    <span>Search failed: ${this.escapeText(error.message)}</span>
                 </div>
             `;
         }
@@ -345,16 +353,31 @@ class SermonBrowser {
     }
 
     /**
-     * Escape special characters for use in HTML attributes
-     * @param {string} str - String to escape
-     * @returns {string} Escaped string safe for HTML attributes
+     * Escape text for HTML content or a double-quoted attribute value
+     * @param {*} value - Text to escape (null/undefined become '')
+     * @returns {string} Escaped text
      */
-    escapeHtml(str) {
-        if (!str) return '';
-        return str.replace(/'/g, "\\'")
-                  .replace(/"/g, '&quot;')
-                  .replace(/</g, '&lt;')
-                  .replace(/>/g, '&gt;');
+    escapeText(value) {
+        if (value === null || value === undefined) return '';
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    /**
+     * Meta tag for when and where a sermon was preached ('' if neither is known)
+     * @param {Object} sermon - Has preached_date and preached_location
+     * @returns {string} HTML
+     */
+    dateLocationTag(sermon) {
+        const location = sermon.preached_location ? this.escapeText(sermon.preached_location) : '';
+        if (sermon.preached_date) {
+            return `<span class="meta-tag">📅 ${this.escapeText(this.formatDate(sermon.preached_date))}${location ? ' @ ' + location : ''}</span>`;
+        }
+        return location ? `<span class="meta-tag">📍 ${location}</span>` : '';
     }
 
     /**
@@ -413,11 +436,12 @@ class SermonBrowser {
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px;">
                     <div onclick="window.sermonBrowser.toggleSermonCard('${cardId}')" style="cursor: pointer; flex: 1;">
                         <div class="result-title">
-                            ${sermon.title || sermon.filename}
-                            ${primaryScriptures.length > 0 ? `<span class="meta-tag">${primaryScriptures.join(', ')}</span>` : ''}
-                            ${sermon.series ? `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>` : ''}
+                            ${this.escapeText(sermon.title || sermon.filename)}
+                            ${primaryScriptures.length > 0 ? `<span class="meta-tag">${primaryScriptures.map(r => this.escapeText(r)).join(', ')}</span>` : ''}
+                            ${sermon.series ? `<span class="meta-tag">📚 ${this.escapeText(sermon.series)}${sermon.series_order ? ` - Part ${this.escapeText(sermon.series_order)}` : ''}</span>` : ''}
                         </div>
-                        <div class="result-summary">${sermon.summary || ''}</div>
+                        <div class="result-summary">${this.escapeText(sermon.summary)}</div>
+                        ${this.renderSnippet(sermon)}
                     </div>
                     <button class="sermon-browser-button" style="padding: 4px 12px; font-size: 12px; background-color: #f5f5f5; color: #666; border: 1px solid #e0e0e0; flex-shrink: 0;" onclick="event.stopPropagation(); window.sermonBrowser.openSermonDetails(${sermon.id})">
                         📖 Open
@@ -428,28 +452,49 @@ class SermonBrowser {
                 </div>
                 <div id="${cardId}-content" style="display: none;">
                     <div class="result-meta">
-                        ${sermon.preached_date ? `<span class="meta-tag">📅 ${this.formatDate(sermon.preached_date)} @ ${sermon.preached_location}</span>` : ''}
+                        ${this.dateLocationTag(sermon)}
                     </div>
                     ${sermon.categories && sermon.categories.length > 0 ? `
                         <div class="result-themes">
                             <span class="tag-label">Categories:</span>
-                            ${sermon.categories.map(c => `<span class="tag">${c}</span>`).join('')}
+                            ${sermon.categories.map(c => `<span class="tag">${this.escapeText(c)}</span>`).join('')}
                         </div>
                     ` : ''}
                     ${sermon.themes && sermon.themes.length > 0 ? `
                         <div class="result-themes">
                             <span class="tag-label">Themes:</span>
-                            ${sermon.themes.map(t => `<span class="tag">${t}</span>`).join('')}
+                            ${sermon.themes.map(t => `<span class="tag">${this.escapeText(t)}</span>`).join('')}
                         </div>
                     ` : ''}
                     ${supportingScriptures.length > 0 ? `
                         <div class="result-scriptures">
                             <span class="tag-label">Supporting Verses:</span>
-                            ${supportingScriptures.map(s => `<span class="tag">${s}</span>`).join('')}
+                            ${supportingScriptures.map(s => `<span class="tag">${this.escapeText(s)}</span>`).join('')}
                         </div>
                     ` : ''}
                 </div>
             </div>
+        `;
+    }
+
+    /**
+     * Full-text match context for a search hit ('' for other results).
+     * sermon.snippet is HTML built in the main process (fts.markedToHtml):
+     * its text is already escaped and <mark> is its only tag, so it is
+     * inserted as-is. Everything else here is escaped.
+     * @param {Object} sermon - Search hit with snippet and matched_in
+     * @returns {string} HTML
+     */
+    renderSnippet(sermon) {
+        if (!sermon.snippet && !(sermon.matched_in && sermon.matched_in.length)) return '';
+        const labels = {
+            title: 'title', summary: 'summary', topics: 'topics', scriptures: 'scriptures',
+            application_points: 'application points', series: 'series', body: 'sermon text'
+        };
+        const matched = (sermon.matched_in || []).map(c => this.escapeText(labels[c] || c)).join(', ');
+        return `
+            ${sermon.snippet ? `<div class="result-snippet">${sermon.snippet}</div>` : ''}
+            ${matched ? `<div class="result-matched-in">Matched in: ${matched}</div>` : ''}
         `;
     }
 
@@ -486,11 +531,11 @@ class SermonBrowser {
             themesList.innerHTML = `
                 <div class="sermon-browser-card" style="display: flex; flex-wrap: wrap; gap: 12px; padding: 20px;">
                     ${themes.map(t => `
-                        <div onclick="window.sermonBrowser.searchAndNavigate('theme', '${this.escapeHtml(t.theme)}');" 
+                        <div data-search-type="theme" data-search-query="${this.escapeText(t.theme)}" 
                              style="cursor: pointer; background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px; padding: 8px 14px; display: flex; align-items: center; gap: 8px; transition: all 0.2s; flex-shrink: 0;"
                              onmouseover="this.style.backgroundColor='#d4a574'; this.style.borderColor='#d4a574'; this.style.color='white';"
                              onmouseout="this.style.backgroundColor='#f8f8f8'; this.style.borderColor='#e0e0e0'; this.style.color='inherit';">
-                            <span style="font-size: 14px; color: inherit;">${t.theme}</span>
+                            <span style="font-size: 14px; color: inherit;">${this.escapeText(t.theme)}</span>
                             <span style="background: #d4a574; color: white; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; min-width: 24px; text-align: center;">${t.count}</span>
                         </div>
                     `).join('')}
@@ -502,7 +547,7 @@ class SermonBrowser {
                 themesList.innerHTML = `
                     <div class="message message-error">
                         <span class="message-icon">⚠️</span>
-                        <span>Unable to load themes: ${error.message}</span>
+                        <span>Unable to load themes: ${this.escapeText(error.message)}</span>
                     </div>
                 `;
             }
@@ -526,11 +571,11 @@ class SermonBrowser {
             categoriesList.innerHTML = `
                 <div class="sermon-browser-card" style="display: flex; flex-wrap: wrap; gap: 12px; padding: 20px;">
                     ${categories.map(c => `
-                        <div onclick="window.sermonBrowser.searchAndNavigate('category', '${this.escapeHtml(c.category)}');" 
+                        <div data-search-type="category" data-search-query="${this.escapeText(c.category)}" 
                              style="cursor: pointer; background: #f8f8f8; border: 1px solid #e0e0e0; border-radius: 6px; padding: 8px 14px; display: flex; align-items: center; gap: 8px; transition: all 0.2s; flex-shrink: 0;"
                              onmouseover="this.style.backgroundColor='#d4a574'; this.style.borderColor='#d4a574'; this.style.color='white';"
                              onmouseout="this.style.backgroundColor='#f8f8f8'; this.style.borderColor='#e0e0e0'; this.style.color='inherit';">
-                            <span style="font-size: 14px; color: inherit;">${c.category}</span>
+                            <span style="font-size: 14px; color: inherit;">${this.escapeText(c.category)}</span>
                             <span style="background: #d4a574; color: white; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; min-width: 24px; text-align: center;">${c.count}</span>
                         </div>
                     `).join('')}
@@ -542,7 +587,7 @@ class SermonBrowser {
                 categoriesList.innerHTML = `
                     <div class="message message-error">
                         <span class="message-icon">⚠️</span>
-                        <span>Unable to load categories: ${error.message}</span>
+                        <span>Unable to load categories: ${this.escapeText(error.message)}</span>
                     </div>
                 `;
             }
@@ -566,17 +611,17 @@ class SermonBrowser {
             let html = '';
             for (const [testament, books] of Object.entries(scriptures)) {
                 html += `<div class="sermon-browser-card" style="margin-bottom: 20px;">
-                    <div class="sermon-browser-card-header">${testament}</div>`;
+                    <div class="sermon-browser-card-header">${this.escapeText(testament)}</div>`;
                 
                 for (const [book, refs] of Object.entries(books)) {
                     html += `<div style="padding: 12px; border-bottom: 1px solid #f0f0f0;">
-                        <div style="font-weight: 600; color: #2a2a2a; margin-bottom: 8px;">${book}</div>`;
+                        <div style="font-weight: 600; color: #2a2a2a; margin-bottom: 8px;">${this.escapeText(book)}</div>`;
                     
                     refs.forEach(ref => {
                         html += `
                             <div class="scripture-item" style="padding: 6px 0;">
-                                <span class="item-name" onclick="window.sermonBrowser.searchAndNavigate('scripture', '${this.escapeHtml(ref.reference)}');" style="cursor: pointer; color: #d4a574;">
-                                    ${ref.reference}
+                                <span class="item-name" data-search-type="scripture" data-search-query="${this.escapeText(ref.reference)}" style="cursor: pointer; color: #d4a574;">
+                                    ${this.escapeText(ref.reference)}
                                 </span>
                                 <span class="item-count">${ref.count}</span>
                             </div>
@@ -596,7 +641,7 @@ class SermonBrowser {
                 scripturesList.innerHTML = `
                     <div class="message message-error">
                         <span class="message-icon">⚠️</span>
-                        <span>Unable to load scriptures: ${error.message}</span>
+                        <span>Unable to load scriptures: ${this.escapeText(error.message)}</span>
                     </div>
                 `;
             }
@@ -711,7 +756,7 @@ class SermonBrowser {
                                     <div style="display: flex; justify-content: space-between; align-items: center;">
                                         <div>
                                             <span id="${groupId}-icon" style="display: inline-block; transition: transform 0.3s ease; margin-right: 8px; font-size: 12px;">▶</span>
-                                            <strong style="font-size: 18px; color: #2a2a2a;">${groupName}</strong>
+                                            <strong style="font-size: 18px; color: #2a2a2a;">${this.escapeText(groupName)}</strong>
                                         </div>
                                         <span style="color: #999; font-size: 13px;">Click to view ${groupSeries.length} series</span>
                                     </div>
@@ -729,7 +774,7 @@ class SermonBrowser {
                                          style="cursor: pointer; display: flex; justify-content: space-between; align-items: center;">
                                         <div>
                                             <span id="${seriesId}-icon">▶</span> 
-                                            <strong>${series.subName}</strong>
+                                            <strong>${this.escapeText(series.subName)}</strong>
                                             <span style="color: #999; margin-left: 10px;">${series.sermon_count} sermon${series.sermon_count !== 1 ? 's' : ''}</span>
                                         </div>
                                     </div>
@@ -754,7 +799,7 @@ class SermonBrowser {
             sermonsContainer.innerHTML = `
                 <div class="message message-error">
                     <span class="message-icon">⚠️</span>
-                    <span>Error loading sermons: ${error.message}</span>
+                    <span>Error loading sermons: ${this.escapeText(error.message)}</span>
                 </div>
             `;
         }
@@ -831,7 +876,7 @@ class SermonBrowser {
             if (loadingIndicator) {
                 loadingIndicator.innerHTML = `
                     <span class="message-icon">⚠️</span>
-                    <span>Error loading more sermons: ${error.message}</span>
+                    <span>Error loading more sermons: ${this.escapeText(error.message)}</span>
                 `;
             }
         } finally {
@@ -906,7 +951,7 @@ class SermonBrowser {
             content.innerHTML = `
                 <div class="message message-error" style="margin: 12px;">
                     <span class="message-icon">⚠️</span>
-                    <span>Error loading sermons: ${error.message}</span>
+                    <span>Error loading sermons: ${this.escapeText(error.message)}</span>
                 </div>
             `;
         }
@@ -953,6 +998,27 @@ class SermonBrowser {
     }
 
     /**
+     * Render the detail overlay's header tags (archived, series, date,
+     * location, and "Edited" when the user has overridden any field)
+     * @param {Object} sermon - The sermon data object
+     */
+    renderSermonMeta(sermon) {
+        let metaHTML = '';
+        if (sermon.archived) {
+            metaHTML += `<span class="meta-tag" style="background-color: #ff9800; color: white;">📦 Archived</span>`;
+        }
+        if (sermon.series) {
+            metaHTML += `<span class="meta-tag">📚 ${this.escapeText(sermon.series)}${sermon.series_order ? ` - Part ${this.escapeText(sermon.series_order)}` : ''}</span>`;
+        }
+        metaHTML += this.dateLocationTag(sermon);
+        if (sermon.edited_fields && sermon.edited_fields.length > 0) {
+            const edited = sermon.edited_fields.map(f => SermonBrowser.FIELD_LABELS[f] || f).join(', ');
+            metaHTML += `<span class="meta-tag edited-tag" title="Edited in Preach It: ${this.escapeText(edited)}">✏️ Edited</span>`;
+        }
+        document.getElementById('sermon-detail-meta').innerHTML = metaHTML;
+    }
+
+    /**
      * Render sermon details into the overlay
      * @param {Object} sermon - The sermon data object
      */
@@ -960,24 +1026,12 @@ class SermonBrowser {
         // Populate the overlay
         const overlay = document.getElementById('sermon-detail-overlay');
         const title = document.getElementById('sermon-detail-title');
-        const meta = document.getElementById('sermon-detail-meta');
         const body = document.getElementById('sermon-detail-body');
         const actions = document.getElementById('sermon-detail-actions');
 
             title.textContent = sermon.title || sermon.filename;
 
-            // Build metadata line
-            let metaHTML = '';
-            if (sermon.archived) {
-                metaHTML += `<span class="meta-tag" style="background-color: #ff9800; color: white;">📦 Archived</span>`;
-            }
-            if (sermon.series) {
-                metaHTML += `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>`;
-            }
-            if (sermon.preached_date) {
-                metaHTML += `<span class="meta-tag">📅 ${this.formatDate(sermon.preached_date)} ${sermon.preached_location ? ' @ ' + sermon.preached_location : ''}</span>`;
-            }
-            meta.innerHTML = metaHTML;
+            this.renderSermonMeta(sermon);
 
             // Build body content
             let bodyHTML = '';
@@ -987,7 +1041,7 @@ class SermonBrowser {
                 bodyHTML += `
                     <div class="sermon-detail-section">
                         <div class="sermon-detail-section-content">
-                            <div class="sermon-summary-plain" id="summary-view">${sermon.summary}</div>
+                            <div class="sermon-summary-plain" id="summary-view">${this.escapeText(sermon.summary)}</div>
                         </div>
                     </div>
                 `;
@@ -1010,7 +1064,7 @@ class SermonBrowser {
                         <div style="display: flex; align-items: center; gap: 12px;">
                             <div class="sermon-detail-section-title" style="font-size: 12px; color: #888; margin: 0;">📂 Categories</div>
                             <div style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1;">
-                                ${sermon.categories.map(cat => `<span class="detail-tag category">${cat}</span>`).join('')}
+                                ${sermon.categories.map(cat => `<span class="detail-tag category">${this.escapeText(cat)}</span>`).join('')}
                             </div>
                         </div>
                     </div>
@@ -1024,7 +1078,7 @@ class SermonBrowser {
                         <div style="display: flex; align-items: center; gap: 12px;">
                             <div class="sermon-detail-section-title" style="font-size: 12px; color: #888; margin: 0;">💡 Themes</div>
                             <div style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1;">
-                                ${sermon.themes.map(theme => `<span class="detail-tag theme">${theme}</span>`).join('')}
+                                ${sermon.themes.map(theme => `<span class="detail-tag theme">${this.escapeText(theme)}</span>`).join('')}
                             </div>
                         </div>
                     </div>
@@ -1038,7 +1092,7 @@ class SermonBrowser {
                         <div style="display: flex; align-items: center; gap: 12px;">
                             <div class="sermon-detail-section-title" style="font-size: 12px; color: #888; margin: 0;">🎵 Tones</div>
                             <div style="display: flex; flex-wrap: wrap; gap: 6px; flex: 1;">
-                                ${additionalMetadata.tone.map(t => `<span class="detail-tag">${t}</span>`).join('')}
+                                ${additionalMetadata.tone.map(t => `<span class="detail-tag">${this.escapeText(t)}</span>`).join('')}
                             </div>
                         </div>
                     </div>
@@ -1053,8 +1107,8 @@ class SermonBrowser {
                             ${additionalMetadata.application_points.map(point => `
                                 <tr class="scripture-row">
                                     <td style="padding: 12px 8px; border-bottom: 1px solid #f0f0f0; vertical-align: top;">
-                                        <div style="font-weight: 600; color: #2a2a2a; margin-bottom: 4px;">${point.point}</div>
-                                        <div style="color: #666; font-size: 13px; line-height: 1.5;">${point.description}</div>
+                                        <div style="font-weight: 600; color: #2a2a2a; margin-bottom: 4px;">${this.escapeText(point.point)}</div>
+                                        <div style="color: #666; font-size: 13px; line-height: 1.5;">${this.escapeText(point.description)}</div>
                                     </td>
                                 </tr>
                             `).join('')}
@@ -1083,11 +1137,11 @@ class SermonBrowser {
                             ${sermon.scriptures.map(scripture => `
                                 <tr class="scripture-row">
                                     <td class="scripture-reference-col">
-                                        ${scripture.reference}
+                                        ${this.escapeText(scripture.reference)}
                                         ${scripture.primary_scripture ? ' <span class="primary-icon">⭐</span>' : ''}
                                     </td>
                                     <td class="scripture-context-col">
-                                        ${scripture.context ? scripture.context : '<span style="color: #999; font-style: italic;">No context</span>'}
+                                        ${scripture.context ? this.escapeText(scripture.context) : '<span style="color: #999; font-style: italic;">No context</span>'}
                                     </td>
                                 </tr>
                             `).join('')}
@@ -1123,13 +1177,13 @@ class SermonBrowser {
                             ${sermon.series_sermons.map(s => `
                                 <tr class="scripture-row" onclick="window.sermonBrowser.openSermonDetails(${s.id})" style="cursor: pointer;">
                                     <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0;">
-                                        ${s.title || s.filename}
+                                        ${this.escapeText(s.title || s.filename)}
                                     </td>
                                     <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0; text-align: center; color: #666;">
-                                        ${s.series_order || '—'}
+                                        ${s.series_order ? this.escapeText(s.series_order) : '—'}
                                     </td>
                                     <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0; text-align: center; color: #666; font-size: 13px;">
-                                        ${s.preached_date ? this.formatDate(s.preached_date) : '—'}
+                                        ${s.preached_date ? this.escapeText(this.formatDate(s.preached_date)) : '—'}
                                     </td>
                                 </tr>
                             `).join('')}
@@ -1170,14 +1224,41 @@ class SermonBrowser {
 
             // Update action buttons
             const archiveLabel = sermon.archived ? 'Unarchive' : 'Archive';
+            const revealLabel = navigator.platform.startsWith('Mac') ? 'Reveal in Finder' : 'Show in Explorer';
             actions.innerHTML = `
                 <button class="sermon-detail-button archive-button" onclick="window.sermonBrowser.toggleArchiveSermon()" title="${archiveLabel} this sermon">
                     ${sermon.archived ? '📤' : '📦'} ${archiveLabel}
                 </button>
-                <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.toggleEditMode()">
+                <button class="sermon-detail-button secondary edit-button" onclick="window.sermonBrowser.toggleEditMode()">
                     ✏️ Edit
                 </button>
+                <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.revealSermonDocument()" title="Show the document in its folder">
+                    📁 ${revealLabel}
+                </button>
+                <button class="sermon-detail-button primary" onclick="window.sermonBrowser.openSermonDocument()" title="Open the Word document">
+                    📄 Open document
+                </button>
             `;
+            this.updateEditingAvailability();
+    }
+
+    /**
+     * Disable editing, reverting and archiving while the indexer is running:
+     * a --reindex run deletes and re-creates the sermon rows (and restores
+     * edits saved before it started), and the app reopens the database
+     * connection when the run ends.
+     */
+    updateEditingAvailability() {
+        const indexing = !!(window.app && window.app.state && window.app.state.indexing);
+        const overlay = document.getElementById('sermon-detail-overlay');
+        if (!overlay) return;
+        overlay.querySelectorAll('.edit-button, .archive-button, .save-button, .revert-field-button').forEach(button => {
+            if (button.dataset.title === undefined) {
+                button.dataset.title = button.title || '';
+            }
+            button.disabled = indexing;
+            button.title = indexing ? 'Unavailable while indexing is running' : button.dataset.title;
+        });
     }
 
     /**
@@ -1233,59 +1314,126 @@ class SermonBrowser {
 
         overlay.classList.add('edit-mode');
 
-        // Get sermon data from stored JSON
+        // Current (possibly edited) values come from the stored sermon data
         const sermon = JSON.parse(overlay.dataset.sermonData);
+        // Form field names -> stored field names
+        const stored = { summary: 'summary', date: 'preached_date', location: 'preached_location' };
+        const editedFields = new Set(sermon.edited_fields || []);
+        const edited = { has: (field) => editedFields.has(stored[field] || field) };
+        const esc = (value) => this.escapeText(value);
 
-        // Get current values
+        // Label plus, for an edited field, a button to go back to the indexed value
+        const label = (field, text) => `
+            <label class="edit-label" for="edit-${field}">${text}${edited.has(field) ? `
+                <button type="button" class="revert-field-button" data-field="${stored[field] || field}" onclick="window.sermonBrowser.revertSermonField('${field}')"
+                        title="Discard your edit and use the value found in the document">↺ Revert to indexed</button>` : ''}
+            </label>`;
+
+        const summaryField = `
+            <div class="edit-field" style="margin-top: 0;">
+                ${label('summary', 'Summary')}
+                <textarea class="edit-textarea" id="edit-summary">${esc(sermon.summary)}</textarea>
+            </div>
+        `;
+
+        // Replace the summary in place, or add the field if there is no summary
         const summaryDiv = body.querySelector('#summary-view');
-        const summary = summaryDiv ? summaryDiv.textContent : '';
-
-        // Get preached date and location from sermon data
-
-        const preachedDate = sermon.preached_date || '';
-        const preachedLocation = sermon.preached_location || '';
-
-        // Replace summary with textarea
         if (summaryDiv) {
-            summaryDiv.innerHTML = `
-                <div class="edit-field" style="margin-top: 0;">
-                    <label class="edit-label">Summary</label>
-                    <textarea class="edit-textarea" id="edit-summary">${summary}</textarea>
-                </div>
-            `;
+            summaryDiv.innerHTML = summaryField;
         }
 
-        // Add date and location fields at the top
-        const firstSection = body.querySelector('.sermon-detail-section');
-        if (firstSection) {
-            const editFields = document.createElement('div');
-            editFields.className = 'sermon-detail-section';
-            editFields.id = 'edit-fields-section';
-            editFields.innerHTML = `
-                <div class="sermon-detail-section-title">📅 Sermon Details</div>
-                <div class="sermon-detail-section-content" style="max-height: none;">
-                    <div class="edit-field">
-                        <label class="edit-label">Preached Date</label>
-                        <input type="date" class="edit-input" id="edit-date" value="${preachedDate}">
-                    </div>
-                    <div class="edit-field">
-                        <label class="edit-label">Preached Location</label>
-                        <input type="text" class="edit-input" id="edit-location" value="${preachedLocation}" placeholder="Church or venue name">
-                    </div>
+        // Date and location (and the summary, if it had no place) at the top
+        const editFields = document.createElement('div');
+        editFields.className = 'sermon-detail-section';
+        editFields.id = 'edit-fields-section';
+        editFields.innerHTML = `
+            <div class="sermon-detail-section-title">📅 Sermon Details</div>
+            <div class="sermon-detail-section-content" style="max-height: none;">
+                ${summaryDiv ? '' : summaryField}
+                <div class="edit-field">
+                    ${label('date', 'Preached Date')}
+                    <input type="date" class="edit-input" id="edit-date" value="${esc(sermon.preached_date)}">
+                    <div class="edit-hint">Clear the date to remove it</div>
                 </div>
-            `;
-            body.insertBefore(editFields, firstSection);
-        }
+                <div class="edit-field">
+                    ${label('location', 'Preached Location')}
+                    <input type="text" class="edit-input" id="edit-location" value="${esc(sermon.preached_location)}" placeholder="Church or venue name">
+                </div>
+            </div>
+        `;
+        body.insertBefore(editFields, body.firstChild);
+
+        // What the controls report for the stored values (a textarea
+        // normalises line endings, a date input shows '' for a date it can't
+        // parse): saving compares against these, so untouched fields are
+        // never sent
+        this.editBaseline = this.readEditControls();
 
         // Update action buttons
         actions.innerHTML = `
             <button class="sermon-detail-button secondary" onclick="window.sermonBrowser.exitEditMode()">
                 ✕ Cancel
             </button>
-            <button class="sermon-detail-button primary" onclick="window.sermonBrowser.saveSermonEdits()">
+            <button class="sermon-detail-button primary save-button" onclick="window.sermonBrowser.saveSermonEdits()">
                 💾 Save Changes
             </button>
         `;
+        this.updateEditingAvailability();
+    }
+
+    /**
+     * Current values of the edit form's controls, keyed by stored field name
+     * (only the controls that are present)
+     */
+    readEditControls() {
+        const values = {};
+        for (const [field, inputId] of Object.entries(SermonBrowser.EDIT_INPUTS)) {
+            const input = document.getElementById(inputId);
+            if (input) {
+                values[field] = input.value;
+            }
+        }
+        return values;
+    }
+
+    /**
+     * Discard the user's edit of one field. Stays in edit mode: only that
+     * field's control is reset (to the indexed value); other unsaved changes
+     * in the form are kept.
+     * @param {string} field - summary, date or location (as in the edit form)
+     */
+    async revertSermonField(field) {
+        const fields = { summary: 'summary', date: 'preached_date', location: 'preached_location', title: 'title' };
+        const storedField = fields[field] || field;
+        const overlay = document.getElementById('sermon-detail-overlay');
+        const sermonId = parseInt(overlay.dataset.sermonId);
+        try {
+            const result = await window.electronAPI.database.revertSermonField(sermonId, storedField);
+            if (!result.success) {
+                throw new Error(result.error);
+            }
+            const details = await window.electronAPI.database.sermonDetails(sermonId);
+            if (!details.success) {
+                throw new Error(details.error);
+            }
+            const sermon = details.data;
+            overlay.dataset.sermonData = JSON.stringify(sermon);
+
+            const input = document.getElementById(SermonBrowser.EDIT_INPUTS[storedField]);
+            if (input) {
+                input.value = sermon.indexed[storedField] ?? '';
+                // The reverted value is now the saved one
+                if (this.editBaseline) {
+                    this.editBaseline[storedField] = input.value;
+                }
+            }
+            overlay.querySelector(`.revert-field-button[data-field="${storedField}"]`)?.remove();
+            this.renderSermonMeta(sermon);
+            await this.refreshSermonCard(sermonId);
+        } catch (error) {
+            console.error('Error reverting sermon field:', error);
+            alert('Failed to revert: ' + error.message);
+        }
     }
 
     /**
@@ -1298,6 +1446,7 @@ class SermonBrowser {
         }
 
         overlay.classList.remove('edit-mode');
+        this.editBaseline = null;
 
         // Restore the sermon details from stored data instead of reloading
         const sermonData = JSON.parse(overlay.dataset.sermonData);
@@ -1314,18 +1463,23 @@ class SermonBrowser {
             const overlay = document.getElementById('sermon-detail-overlay');
             const sermonId = parseInt(overlay.dataset.sermonId);
             
-            // Get edited values
-            const summary = document.getElementById('edit-summary')?.value;
-            const preachedDate = document.getElementById('edit-date')?.value;
-            const preachedLocation = document.getElementById('edit-location')?.value;
-
-            // Prepare updates object
+            // Send only fields the user changed (compared with what the
+            // controls showed on entering edit mode); an emptied field is
+            // cleared, the date included
+            const baseline = this.editBaseline || {};
+            const current = this.readEditControls();
             const updates = {};
-            if (summary !== undefined) updates.summary = summary;
-            if (preachedDate) {
-                updates.preached_date = preachedDate;
+            for (const [field, value] of Object.entries(current)) {
+                if (value !== baseline[field]) {
+                    updates[field] = value;
+                }
             }
-            if (preachedLocation !== undefined) updates.preached_location = preachedLocation;
+
+            if (Object.keys(updates).length === 0) {
+                // Nothing changed: back to the details view, overlay stays open
+                this.exitEditMode();
+                return;
+            }
 
             // Update database via electronAPI
             const result = await window.electronAPI.database.updateSermon(sermonId, updates);
@@ -1379,11 +1533,7 @@ class SermonBrowser {
                     const metaSection = contentElement.querySelector('.result-meta');
                     if (metaSection) {
                         // Update or create date/location meta tag
-                        if (updatedSermon.preached_date) {
-                            metaSection.innerHTML = `<span class="meta-tag">📅 ${this.formatDate(updatedSermon.preached_date)} @ ${updatedSermon.preached_location}</span>`;
-                        } else {
-                            metaSection.innerHTML = '';
-                        }
+                        metaSection.innerHTML = this.dateLocationTag(updatedSermon);
                     }
                 }
             }
@@ -1392,6 +1542,28 @@ class SermonBrowser {
         } catch (error) {
             console.error('Error refreshing sermon card:', error);
             // Don't show alert - this is a non-critical enhancement
+        }
+    }
+
+    /**
+     * Open the current sermon's document in its default app (e.g. Word)
+     */
+    async openSermonDocument() {
+        const sermonId = parseInt(document.getElementById('sermon-detail-overlay').dataset.sermonId);
+        const result = await window.electronAPI.openDocument(sermonId);
+        if (!result.success) {
+            alert('Could not open document: ' + result.error);
+        }
+    }
+
+    /**
+     * Show the current sermon's document in Finder / Explorer
+     */
+    async revealSermonDocument() {
+        const sermonId = parseInt(document.getElementById('sermon-detail-overlay').dataset.sermonId);
+        const result = await window.electronAPI.revealDocument(sermonId);
+        if (!result.success) {
+            alert('Could not show document: ' + result.error);
         }
     }
 
@@ -1460,11 +1632,30 @@ class SermonBrowser {
             sermonsContainer.removeEventListener('scroll', this.handleSermonsScroll);
         }
         
+        if (this.container && this.handleSearchLinkClick) {
+            this.container.removeEventListener('click', this.handleSearchLinkClick);
+        }
+
         // Clear all references
         this.container = null;
         this.loadedSeries.clear();
     }
 }
+
+// Edit form control for each editable field
+SermonBrowser.EDIT_INPUTS = {
+    summary: 'edit-summary',
+    preached_date: 'edit-date',
+    preached_location: 'edit-location'
+};
+
+// Display names for editable fields (the "Edited" tag's tooltip)
+SermonBrowser.FIELD_LABELS = {
+    title: 'title',
+    summary: 'summary',
+    preached_date: 'preached date',
+    preached_location: 'preached location'
+};
 
 // Make available globally for onclick handlers
 window.sermonBrowser = null;

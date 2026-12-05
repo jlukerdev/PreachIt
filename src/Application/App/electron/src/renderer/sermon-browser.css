@@ -284,6 +284,28 @@
     line-height: 1.5;
 }
 
+.result-snippet {
+    font-size: 13px;
+    color: #444;
+    margin: -4px 0 8px;
+    line-height: 1.5;
+    font-style: italic;
+}
+
+.result-snippet mark {
+    background-color: #f6e3bf;
+    color: inherit;
+    font-style: normal;
+    padding: 0 1px;
+    border-radius: 2px;
+}
+
+.result-matched-in {
+    font-size: 11px;
+    color: #999;
+    margin-bottom: 8px;
+}
+
 .result-themes,
 .result-scriptures {
     margin-bottom: 8px;
@@ -727,6 +749,11 @@
     border: none;
 }
 
+.sermon-detail-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
 .sermon-detail-button.primary {
     background-color: #d4a574;
     color: white;
@@ -802,4 +829,32 @@
     resize: vertical;
     min-height: 120px;
     line-height: 1.6;
+}
+/* User-edited sermon fields (sermon_overrides) */
+.meta-tag.edited-tag {
+    background-color: #fdf3e6;
+    color: #a0662a;
+}
+
+.revert-field-button {
+    margin-left: 8px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: #a0662a;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.revert-field-button:disabled {
+    color: #aaa;
+    cursor: not-allowed;
+}
+
+.edit-hint {
+    margin-top: 4px;
+    font-size: 12px;
+    color: #888;
 }
