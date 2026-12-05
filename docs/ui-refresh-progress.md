@@ -1,6 +1,6 @@
 # UI Refresh: Progress
 
-Tracks [ui-refresh-plan.md](ui-refresh-plan.md). Phases 0–1 built on `feature/ui-refresh-ph0-1`, merged into `ui-refresh-plan` (fd0dd7f). Phase 2 built on `feature/ui-refresh-ph2`.
+Tracks [ui-refresh-plan.md](ui-refresh-plan.md). Phases 0–1 built on `feature/ui-refresh-ph0-1`, merged into `ui-refresh-plan` (fd0dd7f). Phase 2 built on `feature/ui-refresh-ph2`, merged into `ui-refresh-plan` (PR #2, f7e709b). Phase 3 built on `feature/ui-refresh-ph3`.
 Each task: implement → code review → fixes → commit. Any task that changes what upgrading requires also updates [upgrade-guide.md](upgrade-guide.md).
 
 ## Phase 0: Quick wins and data safety
@@ -96,6 +96,54 @@ Phase 2 landed as one implementation commit (the tasks share the shell, stores a
 - **No innerHTML with interpolated data:** `tests/renderer/security.test.ts` greps for it.
 - **Working DMG:** `npm run build:mac` built `Preach It-1.2.0-arm64.dmg`. The packaged app opens the new UI under the production CSP, lists the library, and shows no console errors.
 - **Legacy UI reachable:** through Settings, `--legacy-ui` and the default config.
+- **Not verified here:** Developer ID signing and the Windows build.
+
+## Phase 3: Search and Scriptures UI
+
+Like Phase 2, one implementation commit (the views share the result lists, stores and the new query), with the review fixes folded in. Commit 3dab457.
+
+| Task | Status | Commit | Notes |
+|---|---|---|---|
+| 3.1 Search and ⌘K palette | Done | 3dab457 | ⌘K opens a palette from anywhere (on the Search page it focuses the page's box): passage hits, then text hits, series/topic names, "See all"; ↑/↓, ↵ opens the sermon on the Search page, ⌘↵ the document. Search page: one box (150 ms debounce, query mirrored into `#/search?q=` with replace), passage section narrowed by the words after the reference, topic/series chips, ranked text hits with snippets and "Found in", show more, filters (year, location, series, book, testament, archived; options from the result's facets) and sort; detail pane via `?sermon=`. Query, filters, sort and scroll position live in `stores/search`; recent searches in localStorage. "Did you mean": new `queries/suggest.js` (vocabulary of the searchable text, built once per connection, edit distance with transpositions), offered when no sermon has every word |
+| 3.2 Scriptures view | Done | 3dab457 | `#/scriptures` book grid (66 books shaded by sermons, main-text count, uncited dimmed); `#/scriptures/<book>` chapter heat strip + sermons; `#/scriptures/<book>/<chapter>` strip, verse ribbon, sermons; `#/scriptures/passage?q=` any passage. Results grouped "Preached from" (main/reading) and "Also cited in", with matched references, context sentences and other main texts; breadcrumbs; sort; detail pane via `?sermon=`. Passage box previews how the input reads (the indexer's parser, over `scripture:parse`) and opens a whole book or chapter on its own page |
+| 3.3 Verse coverage ribbon | Done | 3dab457 | New `scripture:verses` (`verseStats`): per verse, sermons citing it (= that verse's passage page), main-text sermons, and sermons citing it more narrowly than the whole chapter (the bar height; whole-chapter citations would lift every bar). Bars open the verse's passage page; the passage page marks its verses |
+| 3.4 Clickable references | Done | 3dab457 | `ScriptureRef` everywhere a reference is shown in results and the detail pane (parsed citations only); from the pane the sermon stays open in Scriptures (`&sermon=`). Table cells (Sermons, Series) stay plain text: a click there selects the row |
+| 3.5 New UI by default, 2.0.0 | Done | 3dab457 | `uiVersion` defaults to `v2`; a saved value counts only with `uiVersionChosen` (set by `switch-ui`), so a 1.x config that merely saved the old default moves to the new UI once. Classic UI kept for this release (Settings, `--legacy-ui`). Version 2.0.0. Topics, still a placeholder in Phase 2, is now an interim list of theme/category names (→ Sermons filtered), so nothing the classic UI offered is missing |
+
+**Deferred:**
+- The Search page's topic filter and date-range filter. Topic facets arrive with the Topics model in Phase 4. Until then the year filter covers dates.
+- Hit lists still link a sermon's other main texts when the parser could not read them. No sermon in the library has one today.
+
+**Code review**, all fixed:
+- Palette options carry their own hit, so a sermon found as a passage hit no longer shows a text snippet.
+- The palette's open effect tracks only `palette.open`, and Esc goes through `oncancel`, so it doesn't reopen when the query changes.
+- Palette messages sit in a live region outside the listbox. Options keep focus in the box on mousedown.
+- ↵ before the results for the current text arrive goes to the Search page instead of opening a stale hit.
+- Stale palette requests are dropped, and the error clears with the box.
+- "Did you mean" is also offered when the search fell back to any-word mode, and only when the correction finds something new.
+- The suggestion vocabulary keeps contractions whole and the correction keeps the typed case.
+- Phrases, exclusions and the leading reference stay as typed in the suggestion.
+- Closing the Search pane returns focus to the result it came from.
+- "Show all" moves focus to the first revealed hit, and the expanded state resets with new results.
+- Scriptures keeps the old page while the next loads (`aria-busy`), moves focus to the heading when a page change drops it, and shows "Which passage?" for an empty passage.
+- The Scriptures navigation guard compares the whole page, not just the view.
+- Book grid cells have a full accessible name, and verse bars no longer repeat it in both a title and a label.
+
+## Phase 3 conventions (decided during implementation)
+
+- **Result lists:** every sermon result is a `SermonHit` (title button with `data-hit`, the row click selects too); `use:resultKeys` on the list container gives ↑/↓/Home/End (move and select), ⌘↵ (open document), ↑ from the first result back to the field. Long runs of links (chapter strip, verse bars) use `use:roving` (one Tab stop, arrows move).
+- **Scripture links:** build them with `lib/scripture-links.ts` (`passageHref`, `bookHref`, `chapterHref`, `pageForRefs`); a reference rendered anywhere is a `ScriptureRef`.
+- **Palette vs page:** the palette has no filters and starts from the page's query; opening a sermon from it goes to `#/search?q=…&sermon=…`, so Back returns to where you were.
+- **Verse counts:** `VerseStat.sermonCount`/`mainCount` follow count = click (the verse's passage page); `specificCount` is display only (the ribbon height). `tests/js/helpers/invariants.js` now checks every verse of every cited chapter.
+
+**Phase 3 acceptance** (v2.0.0), on a copy of the real library upgraded to v5:
+- **Phase 1 queries through search, under 100 ms:** `Rom 8:30` 7, `Jn 3:17` 6, `John 3:1` 2 (no 1 John), `Romans 8` 52, `forgivness` 41, `prodigal son` 4, `faith works` 95; each `search:query` round trip from the renderer 3–17 ms. `tests/acceptance/phase1.js` passes, now with ~16,400 count = click checks (verses included).
+- **"Rom 8 suffering":** passage Romans 8 narrowed to 12 of 52 sermons that also match "suffering", plus 41 text matches.
+- **"forgiv" within one debounce:** 41 results; the query takes 17 ms after the 150 ms debounce.
+- **Leaving Search and coming back** (⌘1 then ⌘2) restores the query, results and scroll position (checked over CDP).
+- **Keyboard:** ⌘K → type → ↓ → ↵ opens the sermon on the Search page; ↓ from the box into results, ↑/↓ select, Esc closes the pane and returns focus to the result; ⌘K on Search focuses its box; Esc in the palette returns focus; ⌘F in Scriptures focuses the passage box; ←/→ along the verse bars, ↵ opens the verse.
+- **Working DMG:** `npm run build:mac` built `Preach It-2.0.0-arm64.dmg`. The packaged app opens the new UI under the production CSP, the palette finds `rom 8 suffering`, and Romans 8 shows its strip, 39 verse bars and sermons, with no console errors.
+- **Default UI:** a config without `uiVersionChosen` opens the new UI (test config and `tests/js/config.test.js`); `--legacy-ui` and Settings still reach the classic one.
 - **Not verified here:** Developer ID signing and the Windows build.
 
 **Phase 0 acceptance** (v1.0.5): re-index keeps id + archived (scripted test against a temp library); clicking all 8 nav items loads the DB once (CDP check, `[db]` log); Open/Reveal wired with error path checked. Open-in-Word was not launched in automated checks. Note for release: a summary edited in the app is still overwritten when Claude re-analyses a changed document, until overrides land in 1.3.
