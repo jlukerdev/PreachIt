@@ -28,6 +28,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   startIndexer: (options) => ipcRenderer.invoke('start-indexer', options),
   stopIndexer: () => ipcRenderer.invoke('stop-indexer'),
   isIndexerRunning: () => ipcRenderer.invoke('is-indexer-running'),
+  getIndexerStatus: () => ipcRenderer.invoke('get-indexer-status'),
+  // Upgrade the open database's schema (runs the indexer with migrateOnly)
+  upgradeDatabase: () => ipcRenderer.invoke('upgrade-database'),
 
   // Event listeners
   onIndexerOutput: (callback) => ipcRenderer.on('indexer-output', (event, data) => callback(data)),
@@ -50,6 +53,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     close: () => ipcRenderer.invoke('db-close'),
     isConnected: () => ipcRenderer.invoke('db-is-connected'),
     health: () => ipcRenderer.invoke('db-health'),
+    schemaStatus: () => ipcRenderer.invoke('db-schema-status'),
     statistics: () => ipcRenderer.invoke('db-statistics'),
     searchCategory: (category) => ipcRenderer.invoke('db-search-category', category),
     searchTheme: (theme) => ipcRenderer.invoke('db-search-theme', theme),

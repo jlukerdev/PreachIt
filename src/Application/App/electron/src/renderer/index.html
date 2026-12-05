@@ -326,6 +326,42 @@
             color: white;
         }
 
+        /* Database schema notice above the browse views */
+        .schema-banner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 16px;
+            padding: 12px 16px;
+            border-radius: 8px;
+            border: 1px solid var(--accent-gold);
+            background: #fdf6ec;
+            color: var(--text-dark);
+            font-size: 14px;
+        }
+
+        .schema-banner[hidden],
+        .schema-banner .button[hidden] {
+            display: none;
+        }
+
+        .schema-banner.warning,
+        .schema-banner.error {
+            border-color: var(--accent-orange);
+            background: #fdeee8;
+        }
+
+        .schema-banner .button {
+            flex-shrink: 0;
+        }
+
+        .schema-banner .button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
         .button-danger:hover {
             background-color: #d4613f;
         }
@@ -748,6 +784,13 @@
 
             <!-- BROWSE SCREEN -->
             <div id="browse" class="content-area active">
+                <!-- Schema status of the open database (app.renderSchemaBanner) -->
+                <div id="schema-banner" class="schema-banner" role="status" hidden>
+                    <span id="schema-banner-text"></span>
+                    <button class="button button-primary" id="schema-upgrade-btn" onclick="upgradeDatabase()" hidden>
+                        Upgrade database
+                    </button>
+                </div>
                 <div id="sermon-browser-container"></div>
             </div>
 

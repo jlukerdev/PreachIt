@@ -11,7 +11,11 @@ const app = {
         currentScreen: 'browse',
         indexing: false,
         indexProgress: 0,
-        lastIndexTime: null
+        lastIndexTime: null,
+        // From db-schema-status: {version, required, needsUpgrade, newerThanApp}
+        schemaStatus: null,
+        upgrading: false,
+        upgradeError: null
     },
 
     // Initialize the app
@@ -23,6 +27,7 @@ const app = {
         this.setupIPCListeners();
         await this.syncIndexingState();
         this.initSermonBrowser();
+        await this.checkSchemaStatus();
 
         await this.loadLastIndexedTime();
     },
@@ -156,8 +161,18 @@ const app = {
         window.electronAPI.onIndexerComplete((data) => {
             this.flushIndexServerOutput();
             this.state.indexing = false;
+            // After an upgrade the banner keeps its "upgrading" state until
+            // the fresh schema status arrives (handleUpgradeComplete)
+            if (!data.migrateOnly) {
+                this.state.upgrading = false;
+            }
             this.setIndexingControls(false);
             window.sermonBrowser?.updateEditingAvailability();
+
+            if (data.migrateOnly) {
+                this.handleUpgradeComplete(data);
+                return;
+            }
 
             if (data.code === 0) {
                 this.updateIndexStatus('complete');
@@ -469,10 +484,19 @@ const app = {
         }
     },
 
+    isSchemaNewerThanApp() {
+        return !!(this.state.schemaStatus && this.state.schemaStatus.newerThanApp);
+    },
+
     // Indexing
     async startIndexing() {
         if (this.state.indexing) {
             alert('Indexing already in progress');
+            return;
+        }
+
+        if (this.isSchemaNewerThanApp()) {
+            alert('This library database was made by a newer version of Preach It. Update the app to index it.');
             return;
         }
 
@@ -533,20 +557,144 @@ const app = {
         }
     },
 
+    // ===== Database schema upgrade =====
+    // The app never changes the schema itself: "Upgrade database" runs the
+    // indexer with migrateOnly through the same path (and state) as indexing.
+
+    async checkSchemaStatus() {
+        let status = null;
+        try {
+            if (window.electronAPI) {
+                const result = await window.electronAPI.database.schemaStatus();
+                status = result.success ? result.data : null;
+            }
+        } catch (error) {
+            console.error('Error checking database schema:', error);
+        }
+        this.state.schemaStatus = status;
+        if (status && !status.needsUpgrade) {
+            this.state.upgradeError = null;
+        }
+        // Also updates Start Indexing, which is unavailable for a newer schema
+        this.setIndexingControls(this.state.indexing);
+    },
+
+    renderSchemaBanner() {
+        const banner = document.getElementById('schema-banner');
+        const text = document.getElementById('schema-banner-text');
+        const button = document.getElementById('schema-upgrade-btn');
+        if (!banner) return;
+
+        const status = this.state.schemaStatus;
+        let message = null;
+        let kind = '';
+        let showButton = false;
+
+        if (this.state.upgrading) {
+            message = 'Upgrading the library database… Progress is shown on the Index screen.';
+        } else if (status && status.newerThanApp) {
+            message = `This library database (v${status.version}) was made by a newer version of Preach It `
+                + `than this one (v${status.required}). Indexing is unavailable until the app is updated, `
+                + 'and some features may not work.';
+            kind = 'warning';
+        } else if (status && status.needsUpgrade) {
+            if (this.state.upgradeError) {
+                message = `The database upgrade failed (${this.state.upgradeError}); the failed step was rolled back. `
+                    + 'See the Index screen for details.';
+                kind = 'error';
+            } else {
+                message = `Your library database needs an upgrade (v${status.version} → v${status.required}). `
+                    + 'A backup is made first.';
+            }
+            showButton = true;
+        }
+
+        banner.hidden = message === null;
+        banner.className = 'schema-banner' + (kind ? ' ' + kind : '');
+        // Plain text only
+        text.textContent = message || '';
+        button.hidden = !showButton;
+        button.disabled = this.state.indexing;
+        button.title = this.state.indexing ? 'Unavailable while the indexer is running' : '';
+    },
+
+    async upgradeDatabase() {
+        if (this.state.indexing) {
+            return;
+        }
+
+        this.state.indexing = true;
+        this.state.upgrading = true;
+        this.state.upgradeError = null;
+        this.state.stopRequested = false;
+        this.outputBuffers = {};
+        this.setIndexingControls(true);
+        this.updateIndexStatus('upgrading');
+        window.sermonBrowser?.updateEditingAvailability();
+        document.getElementById('console-card').style.display = 'block';
+        document.getElementById('console').innerHTML = '';
+
+        try {
+            const result = await window.electronAPI.upgradeDatabase();
+            if (!result.success) {
+                throw new Error(result.error);
+            }
+        } catch (error) {
+            this.state.indexing = false;
+            this.state.upgrading = false;
+            this.state.upgradeError = error.message;
+            this.setIndexingControls(false);
+            window.sermonBrowser?.updateEditingAvailability();
+            this.updateIndexStatus('upgrade-failed');
+            this.addConsoleLog('console', `Could not start the database upgrade: ${error.message}`, 'error');
+        }
+    },
+
+    async handleUpgradeComplete(data) {
+        if (data.code === 0) {
+            this.state.upgradeError = null;
+            this.updateIndexStatus('upgraded');
+            this.addConsoleLog('console', 'Database upgrade complete', 'info');
+        } else {
+            const reason = this.state.stopRequested
+                ? 'stopped'
+                : (data.code !== null && data.code !== undefined
+                    ? `exit code ${data.code}`
+                    : (data.signal || 'process did not start'));
+            this.state.upgradeError = reason;
+            this.updateIndexStatus('upgrade-failed');
+            this.addConsoleLog('console', `Database upgrade failed (${reason})`, 'error');
+        }
+        this.state.stopRequested = false;
+
+        // Re-query the reopened database, and only redraw the banner from
+        // the schema status read after the upgrade
+        await this.reloadSermonBrowser();
+        this.state.upgrading = false;
+        this.renderSchemaBanner();
+    },
+
     // After a renderer reload the main process may still be running the indexer
     async syncIndexingState() {
         if (!window.electronAPI) return;
-        this.state.indexing = await window.electronAPI.isIndexerRunning();
+        const status = await window.electronAPI.getIndexerStatus();
+        this.state.indexing = status.running;
+        this.state.upgrading = status.running && status.migrateOnly;
         this.setIndexingControls(this.state.indexing);
         if (this.state.indexing) {
-            this.updateIndexStatus('running');
+            this.updateIndexStatus(this.state.upgrading ? 'upgrading' : 'running');
         }
     },
 
     // Start is available only when idle, Stop only while a run is active
     setIndexingControls(running) {
-        document.getElementById('start-indexing-btn').disabled = running;
+        // The indexer refuses a database newer than it supports
+        const newer = this.isSchemaNewerThanApp();
+        const startButton = document.getElementById('start-indexing-btn');
+        startButton.disabled = running || newer;
+        startButton.title = newer ? 'Update the app to index this database' : '';
         document.getElementById('stop-indexing-btn').disabled = !running;
+        this.renderSchemaBanner();
     },
 
     updateIndexStatus(status) {
@@ -565,6 +713,18 @@ const app = {
         } else if (status === 'error') {
             statusDot.className = 'status-dot failed';
             statusEl.textContent = 'Indexing failed';
+            statusEl.prepend(statusDot);
+        } else if (status === 'upgrading') {
+            statusDot.className = 'status-dot running';
+            statusEl.textContent = 'Upgrading database...';
+            statusEl.prepend(statusDot);
+        } else if (status === 'upgraded') {
+            statusDot.className = 'status-dot complete';
+            statusEl.textContent = 'Database upgraded';
+            statusEl.prepend(statusDot);
+        } else if (status === 'upgrade-failed') {
+            statusDot.className = 'status-dot failed';
+            statusEl.textContent = 'Database upgrade failed';
             statusEl.prepend(statusDot);
         } else if (status === 'stopped') {
             statusDot.className = 'status-dot stopped';
@@ -663,6 +823,9 @@ const app = {
         
         // Reinitialize with fresh UI and data
         this.initSermonBrowser();
+
+        // The database may have changed (new location, indexed, upgraded)
+        return this.checkSchemaStatus();
     },
 
     // Handle sermon browser view changes to update menu state
@@ -691,6 +854,7 @@ function selectDatabaseLocation() { app.selectDatabaseLocation(); }
 function saveConfiguration() { app.saveConfiguration(); }
 function startIndexing() { app.startIndexing(); }
 function stopIndexing() { app.stopIndexing(); }
+function upgradeDatabase() { app.upgradeDatabase(); }
 function exportReport() { app.exportReport(); }
 function openBrowserExternal() { app.openBrowserExternal(); }
 

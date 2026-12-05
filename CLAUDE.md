@@ -60,7 +60,7 @@ There is no linter configured.
 
 **Document paths are stored relative to the sermon folder.** `sermons.filepath` and `series.folder_path` hold paths relative to the configured sermon folder (`sermonFolder` in the config), always with forward slashes, so an index built on one machine or OS stays valid on another. The indexer converts with `_to_relative_path()` and keeps absolute `Path` objects for all filesystem work; only what goes into the database is relative. On the Electron side `databaseService.resolveDocumentPath()` joins the stored path back onto the sermon folder (and passes still-absolute values through unchanged, for databases predating this change), exposed as `absolute_path` alongside the raw `filepath`/`folder_path`. `main.js` supplies the root via `setRootFolder()` on `db-open` and `save-config`.
 
-`src/Application/Indexer/path_migration.py` converts a database that still holds absolute paths. The indexer runs it automatically on startup (unless `--reindex` is clearing everything), and it can be run standalone:
+`src/Application/Indexer/path_migration.py` converts a database that still holds absolute paths. The indexer runs it automatically on startup (skipped with `--reindex`, which clears everything, and with `--migrate-only`, which only upgrades the schema), and it can be run standalone:
 
 ```bash
 python src/Application/Indexer/path_migration.py <sermon_folder> -d <sermon_index.db> [--dry-run]

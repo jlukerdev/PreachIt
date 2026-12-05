@@ -13,6 +13,12 @@
 const Database = require('better-sqlite3');
 const path = require('path');
 
+// Schema version this app's queries are written for. Must equal the Python
+// indexer's migrations.CURRENT_VERSION (tests/python/test_schema_version_sync.py
+// checks this). The app never migrates: an older database is upgraded by
+// running the indexer with migrateOnly.
+const REQUIRED_SCHEMA_VERSION = 1;
+
 // sql.js bound these silently; better-sqlite3 throws on them
 function toBindable(value) {
     if (value === undefined) return null;
@@ -180,7 +186,43 @@ class DatabaseService {
         if (!this.isConnected()) {
             return { status: 'disconnected', database: this.dbPath };
         }
-        return { status: 'ok', database: this.dbPath };
+        // The schema check is informational: never fail the health check on it
+        let schema = null;
+        try {
+            schema = this.getSchemaStatus();
+        } catch (error) {
+            console.error('Error reading schema version:', error);
+        }
+        return { status: 'ok', database: this.dbPath, schema };
+    }
+
+    /**
+     * Schema version of the open database: MAX(version) in schema_version,
+     * or 0 for a database built before migrations existed (no such table)
+     */
+    getSchemaVersion() {
+        const table = this.queryOne(
+            "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'"
+        );
+        if (!table) {
+            return 0;
+        }
+        const row = this.queryOne('SELECT MAX(version) AS version FROM schema_version');
+        return (row && row.version) || 0;
+    }
+
+    /**
+     * Compare the open database's schema with the version this app requires
+     * @returns {{version: number, required: number, needsUpgrade: boolean, newerThanApp: boolean}}
+     */
+    getSchemaStatus() {
+        const version = this.getSchemaVersion();
+        return {
+            version,
+            required: REQUIRED_SCHEMA_VERSION,
+            needsUpgrade: version < REQUIRED_SCHEMA_VERSION,
+            newerThanApp: version > REQUIRED_SCHEMA_VERSION
+        };
     }
 
     /**
@@ -915,3 +957,4 @@ class DatabaseService {
 }
 
 module.exports = DatabaseService;
+module.exports.REQUIRED_SCHEMA_VERSION = REQUIRED_SCHEMA_VERSION;

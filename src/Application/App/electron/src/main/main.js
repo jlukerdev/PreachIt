@@ -14,6 +14,8 @@ let pythonProcesses = {
 let databaseService = new DatabaseService();
 
 const isIndexerRunning = () => pythonProcesses.indexer !== null;
+// Whether the current run is a database upgrade (migrateOnly), not indexing
+let indexerRunIsUpgrade = false;
 // Set when the config is saved mid-run; the database is then reloaded from
 // the saved config, rather than the one indexed, once the indexer exits
 let configSavedDuringIndexing = false;
@@ -323,8 +325,9 @@ ipcMain.handle('list-claude-models', async (event, apiKey) => {
   }
 });
 
-// Start Python processes
-ipcMain.handle('start-indexer', async (event, options) => {
+// Run the Python indexer. Indexing and "Upgrade database" (migrateOnly) share
+// this path, so both block edits while running and reopen the database after.
+function launchIndexer(options) {
   const { spawn } = require('child_process');
 
   if (isIndexerRunning()) {
@@ -332,12 +335,14 @@ ipcMain.handle('start-indexer', async (event, options) => {
   }
 
   try {
-    // Get the prompt template and add it to options
-    const promptTemplate = configManager.getPromptTemplate();
-    if (promptTemplate) {
-      options.promptTemplate = promptTemplate;
+    if (!options.migrateOnly) {
+      // Get the prompt template and add it to options
+      const promptTemplate = configManager.getPromptTemplate();
+      if (promptTemplate) {
+        options.promptTemplate = promptTemplate;
+      }
+      options.claudeModel = configManager.get('claudeModel');
     }
-    options.claudeModel = configManager.get('claudeModel');
     
     // Get the correct paths for Python and script based on whether app is packaged
     let pythonExe, pythonScript;
@@ -367,6 +372,7 @@ ipcMain.handle('start-indexer', async (event, options) => {
     });
 
     configSavedDuringIndexing = false;
+    indexerRunIsUpgrade = !!options.migrateOnly;
 
     // Decode as UTF-8 streams so a character split across chunks survives
     pythonProcesses.indexer.stdout.setEncoding('utf8');
@@ -394,7 +400,10 @@ ipcMain.handle('start-indexer', async (event, options) => {
           // Show what was just indexed (the renderer may hold unsaved paths).
           // The root only changes once the open has succeeded.
           await databaseService.open(options.databaseLocation);
-          databaseService.setRootFolder(options.sermonFolder);
+          // An upgrade doesn't index any folder: keep the current root
+          if (!options.migrateOnly) {
+            databaseService.setRootFolder(options.sermonFolder);
+          }
         }
         // A save during the run (or during the reopen above) wins
         if (configSavedDuringIndexing) {
@@ -406,7 +415,7 @@ ipcMain.handle('start-indexer', async (event, options) => {
       } finally {
         pythonProcesses.indexer = null;
       }
-      sendToWindow('indexer-complete', { code, signal });
+      sendToWindow('indexer-complete', { code, signal, migrateOnly: !!options.migrateOnly });
     };
 
     indexer.on('close', (code, signal) => finish(code, signal));
@@ -422,10 +431,29 @@ ipcMain.handle('start-indexer', async (event, options) => {
   } catch (error) {
     return { success: false, error: error.message };
   }
+}
+
+ipcMain.handle('start-indexer', async (event, options) => {
+  return launchIndexer({ ...options, migrateOnly: false });
+});
+
+// Upgrade the open database's schema (the indexer with migrateOnly). Always
+// targets the database the app has open, whose schema status was reported;
+// no sermon folder is needed.
+ipcMain.handle('upgrade-database', async () => {
+  if (!databaseService.isConnected()) {
+    return { success: false, error: 'No database is open' };
+  }
+  return launchIndexer({ databaseLocation: databaseService.dbPath, migrateOnly: true });
 });
 
 // Lets a (re)loaded renderer pick up a run that is already in progress
 ipcMain.handle('is-indexer-running', async () => isIndexerRunning());
+// Same, plus whether the run is a database upgrade, so the state is restored right
+ipcMain.handle('get-indexer-status', async () => ({
+  running: isIndexerRunning(),
+  migrateOnly: isIndexerRunning() && indexerRunIsUpgrade
+}));
 
 // Stop indexer
 ipcMain.handle('stop-indexer', async (event) => {
@@ -471,6 +499,18 @@ ipcMain.handle('db-is-connected', async (event) => {
 ipcMain.handle('db-health', async (event) => {
   try {
     return { success: true, data: databaseService.healthCheck() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Schema version of the open database vs. the version this app requires
+ipcMain.handle('db-schema-status', async (event) => {
+  try {
+    if (!databaseService.isConnected()) {
+      return { success: true, data: null };
+    }
+    return { success: true, data: databaseService.getSchemaStatus() };
   } catch (error) {
     return { success: false, error: error.message };
   }
