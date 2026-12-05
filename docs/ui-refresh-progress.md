@@ -221,6 +221,7 @@ One implementation commit again (the dashboard, setup, location names and the vi
 
 **After review, from using it on the real library:**
 - Merging locations failed with "attempt to write a readonly database". OneDrive had replaced `sermon_index.db` with a new file after syncing the upgrade (its inode is newer than the `pre-v7.backup` written during it), and SQLite refuses writes through a connection to the replaced file (`SQLITE_READONLY_DBMOVED`); reads kept returning the old file. Not specific to locations: any edit after such a swap failed the same way. `DatabaseService.refreshIfReplaced()` reconnects when the file at the path changed (device/inode): at the start of every database IPC call, every 15 s (the views then re-query), and as a retry when a write meets that error. `tests/js/database_file.test.js` replaces the file under an open connection; checked in the app the same way.
+- **For later:** the indexer has the same exposure during a long run (backlog item in the plan, §10).
 
 ## Phase 5 conventions (decided during implementation)
 
