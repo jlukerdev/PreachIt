@@ -9,3 +9,6 @@ __pycache__/
 src/Application/App/electron/dist/
 src/Application/App/electron/python-embedded/
 src/Application/App/electron/node_modules/
+
+# Python virtual environment
+.venv/

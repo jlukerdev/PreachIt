@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   selectFolder: (title) => ipcRenderer.invoke('select-folder', title),
   selectFile: (title) => ipcRenderer.invoke('select-file', title),
   
+  // Claude model list (from the Anthropic Models API)
+  listClaudeModels: (apiKey) => ipcRenderer.invoke('list-claude-models', apiKey),
+
   // Prompt template management
   getPromptTemplate: () => ipcRenderer.invoke('get-prompt-template'),
   getDefaultPromptTemplate: () => ipcRenderer.invoke('get-default-prompt-template'),

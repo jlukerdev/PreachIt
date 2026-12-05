@@ -1,6 +1,6 @@
 {
   "name": "preach-it",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Sermon library and management application",
   "main": "src/main/main.js",
   "homepage": "./",
@@ -21,6 +21,7 @@
     "dist": "electron-builder"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "axios": "^1.6.0",
     "chart.js": "^4.4.0",
     "sql.js": "^1.8.0"

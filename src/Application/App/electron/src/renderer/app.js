@@ -87,6 +87,11 @@ const app = {
             claudeText.textContent = 'Claude integration not enabled';
             claudeText.style.color = '#999';
         }
+
+        // Show the model the indexer will use (the saved setting)
+        document.getElementById('claude-model-name').textContent = this.config.claudeModel || 'claude-haiku-4-5';
+        document.getElementById('claude-model-info').style.display =
+            this.config.enableClaudeIntegration ? 'block' : 'none';
     },
 
     async loadLastIndexedTime() {
@@ -189,6 +194,39 @@ const app = {
         if (promptTemplate) {
             document.getElementById('prompt-template').value = promptTemplate;
         }
+
+        await this.loadClaudeModels();
+    },
+
+    // Fill the model dropdown from the Anthropic Models API (newest first).
+    // The saved model always stays selectable, even if the list can't be loaded.
+    async loadClaudeModels() {
+        const select = document.getElementById('claude-model');
+        const status = document.getElementById('claude-model-status');
+        const current = select.value || this.config.claudeModel;
+        const apiKey = document.getElementById('api-key').value;
+
+        status.textContent = 'Loading models…';
+        const result = await window.electronAPI.listClaudeModels(apiKey);
+        const models = result.success ? result.models : [];
+        if (current && !models.some(m => m.id === current)) {
+            models.push({ id: current, displayName: current });
+        }
+
+        select.innerHTML = '';
+        for (const model of models) {
+            const option = document.createElement('option');
+            option.value = model.id;
+            option.textContent = model.displayName && model.displayName !== model.id
+                ? `${model.displayName} (${model.id})`
+                : model.id;
+            select.appendChild(option);
+        }
+        select.value = current;
+
+        status.textContent = result.success
+            ? 'Model used when analyzing sermons'
+            : `Couldn't load models: ${result.error}`;
     },
 
     async saveConfiguration() {
@@ -196,6 +234,7 @@ const app = {
         this.config.sermonFolder = document.getElementById('sermon-folder').value;
         this.config.databaseLocation = document.getElementById('db-location').value;
         this.config.enableClaudeIntegration = document.getElementById('enable-claude').checked;
+        this.config.claudeModel = document.getElementById('claude-model').value || this.config.claudeModel;
 
         try {
             if (window.electronAPI) {

@@ -47,6 +47,7 @@ class IndexerSettings:
     enable_claude_integration: bool = False
     force_reindex: bool = False
     prompt_template: str = ""
+    claude_model: str = "claude-haiku-4-5"
 
 
 class OutputHandler:
@@ -426,14 +427,21 @@ class EnhancedSermonIndexer:
         prompt = self.prompt_template.replace('{text}', text)
 
         try:
+            # No temperature: newer models reject sampling parameters with a 400.
+            # max_tokens leaves room for thinking, which newer models do by default.
             message = self.client.messages.create(
-                model="claude-haiku-4-5",
-                max_tokens=6000,
-                temperature=0.3,
+                model=self.settings.claude_model,
+                max_tokens=16000,
                 messages=[{"role": "user", "content": prompt}]
             )
-            
-            response_text = message.content[0].text.strip()
+
+            if message.stop_reason == "refusal":
+                raise ValueError("model declined to analyze this sermon")
+
+            # Newer models may return a thinking block before the text
+            response_text = next(
+                (block.text for block in message.content if block.type == "text"), ""
+            ).strip()
             
             # Clean up response
             if response_text.startswith("```"):
@@ -827,7 +835,8 @@ def main():
         api_key = options.get('anthropicApiKey', '')
         enable_claude = options.get('enableClaudeIntegration', False)
         prompt_template = options.get('promptTemplate', '')
-        
+        claude_model = options.get('claudeModel') or IndexerSettings.claude_model
+
         # Set Anthropic API key if provided
         if enable_claude and api_key:
             os.environ['ANTHROPIC_API_KEY'] = api_key
@@ -842,7 +851,8 @@ def main():
             is_running_as_app=True,
             enable_claude_integration=enable_claude,
             force_reindex=force_reindex,
-            prompt_template=prompt_template
+            prompt_template=prompt_template,
+            claude_model=claude_model
         )
     else:
         # Standard CLI usage
@@ -854,7 +864,9 @@ def main():
                            help="Force reindex of all documents")
         parser.add_argument("--claude", action="store_true",
                            help="Enable Claude integration")
-        
+        parser.add_argument("--model", default=IndexerSettings.claude_model,
+                           help=f"Claude model for sermon analysis (default: {IndexerSettings.claude_model})")
+
         args = parser.parse_args()
         
         settings = IndexerSettings(
@@ -862,7 +874,8 @@ def main():
             db_path=args.database,
             is_running_as_app=False,
             enable_claude_integration=args.claude,
-            force_reindex=args.reindex
+            force_reindex=args.reindex,
+            claude_model=args.model
         )
     
     indexer = EnhancedSermonIndexer(settings)

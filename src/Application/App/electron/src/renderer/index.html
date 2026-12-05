@@ -609,6 +609,16 @@
                         </p>
                         </div>
                         <div class="form-group">
+                            <label class="form-label">Claude Model</label>
+                            <div style="display: flex; gap: 10px;">
+                                <select class="form-input" id="claude-model" style="flex: 1;"></select>
+                                <button class="button button-secondary" onclick="app.loadClaudeModels()" title="Reload models from the Anthropic API">🔄</button>
+                            </div>
+                            <p id="claude-model-status" style="font-size: 11px; color: #999; margin-top: 8px; margin-bottom: 0;">
+                                Model used when analyzing sermons
+                            </p>
+                        </div>
+                        <div class="form-group">
                             <label class="form-label">Claude Prompt Template</label>
                             <p style="font-size: 12px; color: #666; margin-bottom: 8px;">
                                 Customize the prompt sent to Claude when analyzing sermons. Use <code style="background: #f0f0f0; padding: 2px 6px; border-radius: 3px;">{text}</code> as a placeholder for the sermon content.
@@ -703,6 +713,9 @@
                             <input type="checkbox" id="claude-status" disabled>
                             <span id="claude-status-text" style="color: #999;">Claude integration not enabled</span>
                         </label>
+                        <div id="claude-model-info" style="font-size: 12px; color: #666; margin-left: 24px; margin-top: -6px; display: none;">
+                            Model: <code id="claude-model-name" style="background: #f0f0f0; padding: 2px 6px; border-radius: 3px;"></code>
+                        </div>
                     </div>
                 </div>
 
