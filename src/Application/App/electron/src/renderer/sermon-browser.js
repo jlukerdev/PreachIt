@@ -43,7 +43,7 @@ class SermonBrowser {
         this.container.innerHTML = `
             <div class="sermon-browser">
                 <div class="sermon-browser-content" style="width: 100%;">
-                    <main class="sermon-browser-main" style="width: 100%;"
+                    <main class="sermon-browser-main" style="width: 100%;">
                         <!-- Overview View -->
                         <div class="sermon-browser-view active" id="overview">
                             <h1 class="content-title">📊 Overview</h1>
@@ -1195,7 +1195,7 @@ class SermonBrowser {
         const actions = document.getElementById('sermon-detail-actions');
         if (!actions) return;
         actions.querySelectorAll('.edit-button, .archive-button, .save-button').forEach(button => {
-            if (!button.dataset.title) {
+            if (button.dataset.title === undefined) {
                 button.dataset.title = button.title || '';
             }
             button.disabled = indexing;

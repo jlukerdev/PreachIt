@@ -14,6 +14,14 @@ let pythonProcesses = {
 let databaseService = new DatabaseService();
 
 const isIndexerRunning = () => pythonProcesses.indexer !== null;
+// Set when the config is saved mid-run; the database is then reloaded from
+// the saved config, rather than the one indexed, once the indexer exits
+let configSavedDuringIndexing = false;
+const sendToWindow = (channel, data) => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, data);
+  }
+};
 const INDEXER_BUSY_ERROR = 'Editing is disabled while the indexer is running';
 
 // Create main window
@@ -269,7 +277,7 @@ ipcMain.handle('save-config', async (event, config) => {
   if (!isIndexerRunning()) {
     await openConfiguredDatabase();
   } else {
-    databaseService.setRootFolder(configManager.get('sermonFolder'));
+    configSavedDuringIndexing = true;
   }
   return saved;
 });
@@ -317,6 +325,10 @@ ipcMain.handle('list-claude-models', async (event, apiKey) => {
 ipcMain.handle('start-indexer', async (event, options) => {
   const { spawn } = require('child_process');
 
+  if (isIndexerRunning()) {
+    return { success: false, error: 'The indexer is already running' };
+  }
+
   try {
     // Get the prompt template and add it to options
     const promptTemplate = configManager.getPromptTemplate();
@@ -352,29 +364,46 @@ ipcMain.handle('start-indexer', async (event, options) => {
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' }
     });
 
+    configSavedDuringIndexing = false;
+
     pythonProcesses.indexer.stdout.on('data', (data) => {
-      mainWindow.webContents.send('indexer-output', data.toString());
+      sendToWindow('indexer-output', data.toString());
     });
 
     pythonProcesses.indexer.stderr.on('data', (data) => {
-      mainWindow.webContents.send('indexer-error', data.toString());
+      sendToWindow('indexer-error', data.toString());
     });
 
-    pythonProcesses.indexer.on('close', async (code) => {
+    const indexer = pythonProcesses.indexer;
+    let finished = false;
+    const finish = async (code, signal) => {
+      if (finished) return;
+      finished = true;
       // The indexer rewrote the database file: reload it before views re-query.
       // The indexer only counts as stopped once the reload is done, so no
       // edit can write the stale in-memory copy over the indexer's work.
       try {
-        if (databaseService.dbPath) {
-          await databaseService.open();
+        if (configSavedDuringIndexing) {
+          await openConfiguredDatabase();
+        } else if (options.databaseLocation) {
+          // Show what was just indexed (the renderer may hold unsaved paths)
+          databaseService.setRootFolder(options.sermonFolder);
+          await databaseService.open(options.databaseLocation);
         }
       } catch (error) {
         console.error('Error reloading database after indexing:', error);
       } finally {
         pythonProcesses.indexer = null;
       }
-      if (mainWindow) {
-        mainWindow.webContents.send('indexer-complete', { code });
+      sendToWindow('indexer-complete', { code, signal });
+    };
+
+    indexer.on('close', (code, signal) => finish(code, signal));
+    // e.g. the Python executable couldn't be started; 'close' may not follow
+    indexer.on('error', (error) => {
+      sendToWindow('indexer-error', `Indexer process error: ${error.message}\n`);
+      if (indexer.pid === undefined) {
+        finish(null, null);
       }
     });
 

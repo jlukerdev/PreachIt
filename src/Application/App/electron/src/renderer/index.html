@@ -339,6 +339,13 @@
             background-color: #6a8765;
         }
 
+        .button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
         .button-large {
             padding: 14px 28px;
             font-size: 16px;
@@ -453,6 +460,11 @@
 
         .status-dot.stopped {
             background-color: #a9a9a9;
+        }
+
+        .status-dot.failed {
+            background-color: #e03131;
+            animation: none;
         }
 
         @keyframes pulse {
@@ -719,9 +731,14 @@
                     </div>
                 </div>
 
-                <button class="button button-primary button-large" onclick="startIndexing()">
-                    ▶️ START INDEXING
-                </button>
+                <div style="display: flex; gap: 12px;">
+                    <button class="button button-primary button-large" id="start-indexing-btn" onclick="startIndexing()">
+                        ▶️ START INDEXING
+                    </button>
+                    <button class="button button-danger button-large" id="stop-indexing-btn" onclick="stopIndexing()" disabled>
+                        ⏹ STOP
+                    </button>
+                </div>
 
                 <div class="card" id="console-card" style="display: none; margin-top: 12px">
                     <div class="card-header">Console Output</div>

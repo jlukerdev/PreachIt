@@ -143,20 +143,35 @@ const app = {
     setupIPCListeners() {
         if (!window.electronAPI) return;
 
-        // Indexer output
+        // Indexer output (stdout and stderr are line-buffered separately)
         window.electronAPI.onIndexerOutput((data) => {
-            this.logIndexServerOutput(data);
+            this.logIndexServerOutput(data, 'stdout');
         });
 
         window.electronAPI.onIndexerError((data) => {
-            this.logIndexServerOutput(data);
+            this.logIndexServerOutput(data, 'stderr');
         });
 
         window.electronAPI.onIndexerComplete((data) => {
+            this.flushIndexServerOutput();
             this.state.indexing = false;
+            this.setIndexingControls(false);
             window.sermonBrowser?.updateEditingAvailability();
-            this.updateIndexStatus('complete');
-            this.logIndexServerOutput(`Indexing complete (exit code: ${data.code})`);
+
+            if (data.code === 0) {
+                this.updateIndexStatus('complete');
+                this.addConsoleLog('console', 'Indexing complete', 'info');
+            } else if (this.state.stopRequested) {
+                this.updateIndexStatus('stopped');
+                this.addConsoleLog('console', 'Indexing stopped', 'warning');
+            } else {
+                this.updateIndexStatus('error');
+                const reason = data.code !== null && data.code !== undefined
+                    ? `exit code ${data.code}`
+                    : (data.signal || 'process did not start');
+                this.addConsoleLog('console', `Indexing failed (${reason})`, 'error');
+            }
+            this.state.stopRequested = false;
             
             // Reload sermon browser to reflect updated data
             this.reloadSermonBrowser();
@@ -467,6 +482,9 @@ const app = {
         }
 
         this.state.indexing = true;
+        this.state.stopRequested = false;
+        this.outputBuffers = {};
+        this.setIndexingControls(true);
         this.updateIndexStatus('running');
         window.sermonBrowser?.updateEditingAvailability();
         document.getElementById('console-card').style.display = 'block';
@@ -476,30 +494,48 @@ const app = {
             if (window.electronAPI) {
                 const reindexMode = document.querySelector('#forceReindex:checked')?.value || false;
 
-                await window.electronAPI.startIndexer({
+                const result = await window.electronAPI.startIndexer({
                     sermonFolder: this.config.sermonFolder,
                     databaseLocation: this.config.databaseLocation,
                     anthropicApiKey: this.config.apiKey,
                     enableClaudeIntegration: this.config.enableClaudeIntegration,
                     reindex: reindexMode
                 });
+                if (!result.success) {
+                    throw new Error(result.error);
+                }
             }
         } catch (error) {
             alert('Error starting indexer: ' + error.message);
             this.state.indexing = false;
+            this.setIndexingControls(false);
             window.sermonBrowser?.updateEditingAvailability();
             this.updateIndexStatus('error');
         }
     },
 
     async stopIndexing() {
+        if (!this.state.indexing) return;
         try {
             if (window.electronAPI) {
-                await window.electronAPI.stopIndexer();
+                this.state.stopRequested = true;
+                document.getElementById('stop-indexing-btn').disabled = true;
+                const result = await window.electronAPI.stopIndexer();
+                if (!result.success) {
+                    throw new Error(result.error);
+                }
             }
         } catch (error) {
+            this.state.stopRequested = false;
+            document.getElementById('stop-indexing-btn').disabled = !this.state.indexing;
             alert('Error stopping indexer: ' + error.message);
         }
+    },
+
+    // Start is available only when idle, Stop only while a run is active
+    setIndexingControls(running) {
+        document.getElementById('start-indexing-btn').disabled = running;
+        document.getElementById('stop-indexing-btn').disabled = !running;
     },
 
     updateIndexStatus(status) {
@@ -516,8 +552,12 @@ const app = {
             statusEl.prepend(statusDot);
             this.state.lastIndexTime = new Date();
         } else if (status === 'error') {
+            statusDot.className = 'status-dot failed';
+            statusEl.textContent = 'Indexing failed';
+            statusEl.prepend(statusDot);
+        } else if (status === 'stopped') {
             statusDot.className = 'status-dot stopped';
-            statusEl.textContent = 'Error during indexing';
+            statusEl.textContent = 'Indexing stopped';
             statusEl.prepend(statusDot);
         } else {
             statusDot.className = 'status-dot stopped';
@@ -526,49 +566,34 @@ const app = {
         }
     },
 
-    logIndexServerOutput(data) {
-        this.parseServiceOutput(data, 'console');
+    // Output arrives in arbitrary chunks; buffer per stream and handle
+    // complete lines only, so a JSON message split across chunks still parses
+    logIndexServerOutput(data, stream = 'stdout') {
+        this.outputBuffers = this.outputBuffers || {};
+        const lines = ((this.outputBuffers[stream] || '') + data).split(/\r?\n/);
+        this.outputBuffers[stream] = lines.pop();
+        lines.forEach(line => this.parseServiceLine(line, 'console'));
     },
 
-    parseServiceOutput(data, consoleElementId) {
-        // Check if data appears to be JSON (starts with {)
-        if (!data.trim().startsWith('{')) {
-            // Not JSON, treat as plain text
-            if (data.trim()) {
-                this.addConsoleLog(consoleElementId, data, 'log-info');
-            }
-            return;
-        }
+    flushIndexServerOutput() {
+        Object.values(this.outputBuffers || {}).forEach(rest => this.parseServiceLine(rest, 'console'));
+        this.outputBuffers = {};
+    },
 
-        // Extract individual JSON objects by tracking brace count
-        const jsonObjects = [];
-        let current = '';
-        let braceCount = 0;
-
-        for (const char of data) {
-            current += char;
-            if (char === '{') braceCount++;
-            if (char === '}') braceCount--;
-            
-            // When brace count reaches 0, we have a complete JSON object
-            if (braceCount === 0 && current.trim()) {
-                jsonObjects.push(current.trim());
-                current = '';
-            }
-        }
-
-        // Parse each JSON object
-        for (const jsonStr of jsonObjects) {
+    // The indexer writes one JSON message per line ({type, level, payload});
+    // anything else (e.g. a Python traceback) is shown as plain text
+    parseServiceLine(line, consoleElementId) {
+        if (!line.trim()) return;
+        if (line.trim().startsWith('{')) {
             try {
-                const logEntry = JSON.parse(jsonStr);
+                const logEntry = JSON.parse(line);
                 this.addConsoleLog(consoleElementId, logEntry.payload, `${logEntry.level || 'info'}`);
+                return;
             } catch (error) {
-                // If JSON parsing fails, treat as plain text
-                if (jsonStr.trim()) {
-                    this.addConsoleLog(consoleElementId, jsonStr, 'log-info');
-                }
+                // fall through to plain text
             }
         }
+        this.addConsoleLog(consoleElementId, line, 'info');
     },
 
     addConsoleLog(consoleElementId, message, type = 'log') {
@@ -577,7 +602,8 @@ const app = {
         
         if (message) {
             logEl.className = 'log ' + (type ? 'log-' + type : '');
-            logEl.innerHTML = message;
+            // Plain text: output can contain file names and tracebacks
+            logEl.textContent = message;
         } else {
             logEl.className = 'log log-empty';
             logEl.innerHTML = '&nbsp;';

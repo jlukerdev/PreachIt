@@ -153,7 +153,12 @@ class EnhancedSermonIndexer:
                 level="error"
             )
             sys.exit(1)
-        return anthropic.Anthropic()
+        try:
+            return anthropic.Anthropic()
+        except Exception as e:
+            # e.g. no API key configured
+            self.SendOutput(f"Could not start Claude integration: {e}", level="error")
+            sys.exit(1)
 
     def _init_database(self):
         """Initialize database connection."""
@@ -540,15 +545,22 @@ class EnhancedSermonIndexer:
     def _sermon_exists(self, filepath: Path) -> Optional[int]:
         """Check if sermon exists and is unchanged, or is archived."""
         cursor = self.conn.cursor()
-        cursor.execute("SELECT id, file_hash, archived FROM sermons WHERE filepath = ?",
+        cursor.execute("SELECT id, file_hash, archived, last_modified FROM sermons WHERE filepath = ?",
                        (self._to_relative_path(filepath),))
         result = cursor.fetchone()
         
         if result:
-            sermon_id, stored_hash, archived = result
+            sermon_id, stored_hash, archived, last_modified = result
             
             # Skip archived sermons regardless of hash
             if archived:
+                return sermon_id
+
+            # With Claude off, a file recorded without analysis keeps a stale
+            # (or empty) hash so it's analysed later; skip it while its
+            # modification time shows it unchanged since it was recorded.
+            if (not self.settings.enable_claude_integration
+                    and last_modified == datetime.fromtimestamp(filepath.stat().st_mtime).isoformat()):
                 return sermon_id
             
             # Skip unchanged sermons
@@ -960,6 +972,11 @@ def main():
             claude_model=args.model
         )
     
+    if not Path(settings.documents_dir).is_dir():
+        OutputHandler(settings.is_running_as_app).send(
+            f"Sermon folder not found: {settings.documents_dir}", level="error")
+        sys.exit(1)
+
     indexer = EnhancedSermonIndexer(settings)
 
     try:
