@@ -660,14 +660,27 @@ ipcMain.handle('db-sermon-details', async (event, sermonId) => {
 });
 
 ipcMain.handle('db-update-sermon', async (event, sermonId, updates) => {
-  // Edits are row-level writes now, but stay blocked while the indexer runs
-  // (it may rewrite the same row) until overrides land in Phase 1.3
+  // Edits go to sermon_overrides, which the indexer never writes, but stay
+  // blocked while it runs: a --reindex run deletes sermons (and so their
+  // overrides), and the connection is reopened when the run ends
   if (isIndexerRunning()) {
     return { success: false, error: INDEXER_BUSY_ERROR };
   }
   try {
     databaseService.updateSermon(sermonId, updates);
     return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Drop a user's edit of one field (back to the indexed value)
+ipcMain.handle('db-revert-sermon-field', async (event, sermonId, field) => {
+  if (isIndexerRunning()) {
+    return { success: false, error: INDEXER_BUSY_ERROR };
+  }
+  try {
+    return { success: true, data: databaseService.revertSermonField(sermonId, field) };
   } catch (error) {
     return { success: false, error: error.message };
   }

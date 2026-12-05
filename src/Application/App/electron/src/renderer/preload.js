@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     lastIndexed: () => ipcRenderer.invoke('db-last-indexed'),
     sermonDetails: (sermonId) => ipcRenderer.invoke('db-sermon-details', sermonId),
     updateSermon: (sermonId, updates) => ipcRenderer.invoke('db-update-sermon', sermonId, updates),
+    revertSermonField: (sermonId, field) => ipcRenderer.invoke('db-revert-sermon-field', sermonId, field),
     toggleArchive: (sermonId) => ipcRenderer.invoke('db-toggle-archive', sermonId)
   }
 });

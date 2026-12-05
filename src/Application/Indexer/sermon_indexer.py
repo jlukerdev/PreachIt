@@ -171,16 +171,28 @@ class EnhancedSermonIndexer:
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.row_factory = sqlite3.Row
 
+    # index_metadata key holding user data saved across a --reindex
+    PRESERVED_KEY = "reindex_preserved"
+
     def _clear_database(self):
-        """Clear all sermon data from the database (keeps bible_books master data)."""
+        """
+        Clear all indexed data (keeps bible_books master data and the schema).
+
+        The user's own data (edits in sermon_overrides and archived flags) is
+        saved by document path in index_metadata, in the same transaction, and
+        put back once the documents are indexed again (_restore_preserved).
+        """
         cursor = self.conn.cursor()
         
-        self.SendOutput("Force reindex enabled: Clearing all existing data...")
+        self.SendOutput("Force reindex enabled: Clearing all existing data (your edits and archived sermons are kept)...")
+
+        preserved = self._snapshot_user_data()
         
         # Delete all data from tables (in correct order to respect foreign keys)
         cursor.execute("DELETE FROM sermon_scriptures")
         cursor.execute("DELETE FROM sermon_categories")
         cursor.execute("DELETE FROM sermon_themes")
+        cursor.execute("DELETE FROM sermon_overrides")
         cursor.execute("DELETE FROM sermons")
         cursor.execute("DELETE FROM series")
         cursor.execute("DELETE FROM scriptures")
@@ -193,9 +205,117 @@ class EnhancedSermonIndexer:
         
         # Reset autoincrement counters
         cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('series', 'sermons', 'themes', 'categories', 'scriptures')")
+
+        if preserved["overrides"] or preserved["archived"]:
+            cursor.execute(
+                "INSERT INTO index_metadata (key, value) VALUES (?, ?)",
+                (self.PRESERVED_KEY, json.dumps(preserved)),
+            )
         
         self.conn.commit()
-        self.SendOutput("Database cleared successfully", level="trace")
+        self.SendOutput(
+            f"Database cleared successfully; saved {len(preserved['overrides'])} edit(s) and "
+            f"{len(preserved['archived'])} archived flag(s) to restore",
+            level="trace",
+        )
+
+    def _load_preserved(self) -> Optional[Dict]:
+        """User data saved by a --reindex that hasn't been fully restored yet."""
+        row = self.conn.execute(
+            "SELECT value FROM index_metadata WHERE key = ?", (self.PRESERVED_KEY,)
+        ).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def _snapshot_user_data(self) -> Dict:
+        """
+        The user's edits and archived flags, keyed by document path. Includes
+        anything still waiting from an earlier, interrupted --reindex (the
+        current rows win).
+        """
+        leftover = self._load_preserved() or {"overrides": [], "archived": []}
+
+        overrides = {(o["filepath"], o["field"]): o for o in leftover["overrides"]}
+        for filepath, field, value, updated_at in self.conn.execute("""
+            SELECT s.filepath, o.field, o.value, o.updated_at
+            FROM sermon_overrides o JOIN sermons s ON s.id = o.sermon_id
+        """):
+            overrides[(filepath, field)] = {
+                "filepath": filepath, "field": field, "value": value, "updated_at": updated_at,
+            }
+
+        archived = set(leftover["archived"])
+        archived.update(r[0] for r in self.conn.execute("SELECT filepath FROM sermons WHERE archived = 1"))
+
+        return {"overrides": list(overrides.values()), "archived": sorted(archived)}
+
+    def _restore_preserved(self):
+        """
+        Put back user data saved by --reindex onto the re-created rows.
+
+        Data for a document that no longer exists is dropped. Data for a
+        document that exists but has no row yet (e.g. its analysis failed this
+        run) stays saved and is restored by a later run.
+        """
+        preserved = self._load_preserved()
+        if not preserved:
+            return
+
+        cursor = self.conn.cursor()
+        root = Path(self.settings.documents_dir)
+
+        def sermon_id(filepath):
+            row = cursor.execute("SELECT id FROM sermons WHERE filepath = ?", (filepath,)).fetchone()
+            return row[0] if row else None
+
+        restored_edits = restored_archived = dropped = 0
+        kept = {"overrides": [], "archived": []}
+
+        for item in preserved["overrides"]:
+            row_id = sermon_id(item["filepath"])
+            if row_id is not None:
+                cursor.execute("""
+                    INSERT INTO sermon_overrides (sermon_id, field, value, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(sermon_id, field) DO UPDATE SET
+                        value = excluded.value, updated_at = excluded.updated_at
+                """, (row_id, item["field"], item["value"], item["updated_at"]))
+                restored_edits += 1
+            elif (root / item["filepath"]).is_file():
+                kept["overrides"].append(item)
+            else:
+                dropped += 1
+
+        for filepath in preserved["archived"]:
+            if sermon_id(filepath) is not None:
+                cursor.execute("UPDATE sermons SET archived = 1 WHERE filepath = ?", (filepath,))
+                restored_archived += 1
+            elif (root / filepath).is_file():
+                kept["archived"].append(filepath)
+            else:
+                dropped += 1
+
+        if kept["overrides"] or kept["archived"]:
+            cursor.execute(
+                "INSERT OR REPLACE INTO index_metadata (key, value) VALUES (?, ?)",
+                (self.PRESERVED_KEY, json.dumps(kept)),
+            )
+        else:
+            cursor.execute("DELETE FROM index_metadata WHERE key = ?", (self.PRESERVED_KEY,))
+        self.conn.commit()
+
+        self.SendOutput(f"Restored {restored_edits} edit(s) and {restored_archived} archived flag(s) after re-indexing")
+        if dropped:
+            self.SendOutput(
+                f"Dropped {dropped} saved edit(s)/archived flag(s) for documents that no longer exist",
+                level="warning",
+            )
+        waiting = len(kept["overrides"]) + len(kept["archived"])
+        if waiting:
+            self.SendOutput(
+                f"{waiting} saved edit(s)/archived flag(s) are waiting for documents that weren't indexed "
+                f"this run; they'll be restored when those documents are indexed",
+                level="warning",
+            )
     
     def _find_sermon_folders(self) -> List[Tuple[Path, str]]:
         """
@@ -720,6 +840,10 @@ class EnhancedSermonIndexer:
                 self.SendOutput(f"Found {len(analysis.get('themes', []))} themes, {len(analysis.get('scriptures', []))} scriptures", level="trace")
                 total_processed += 1
         
+        # Put back edits and archived flags saved by --reindex (this run's or
+        # an interrupted earlier one's)
+        self._restore_preserved()
+
         # Update metadata
         cursor.execute("""
             INSERT OR REPLACE INTO index_metadata (key, value)

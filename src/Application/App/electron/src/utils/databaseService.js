@@ -17,7 +17,16 @@ const path = require('path');
 // indexer's migrations.CURRENT_VERSION (tests/python/test_schema_version_sync.py
 // checks this). The app never migrates: an older database is upgraded by
 // running the indexer with migrateOnly.
-const REQUIRED_SCHEMA_VERSION = 1;
+const REQUIRED_SCHEMA_VERSION = 2;
+
+// Sermon fields a user can edit. Edits are stored in sermon_overrides (never
+// written by the indexer) and read back through the v_sermons view.
+const OVERRIDABLE_FIELDS = ['title', 'summary', 'preached_date', 'preached_location'];
+
+// Same text, treating NULL and '' alike (an unanalysed sermon has '' fields)
+function sameText(a, b) {
+    return (a ?? '') === (b ?? '');
+}
 
 // sql.js bound these silently; better-sqlite3 throws on them
 function toBindable(value) {
@@ -230,8 +239,8 @@ class DatabaseService {
      */
     getStatistics() {
         // Get counts (excluding archived sermons)
-        const totalSermons = this.queryOne('SELECT COUNT(*) as count FROM sermons WHERE archived = 0').count;
-        const totalSeries = this.queryOne('SELECT COUNT(DISTINCT s.id) as count FROM series s INNER JOIN sermons ser ON s.id = ser.series_id WHERE ser.archived = 0').count;
+        const totalSermons = this.queryOne('SELECT COUNT(*) as count FROM v_sermons WHERE archived = 0').count;
+        const totalSeries = this.queryOne('SELECT COUNT(DISTINCT s.id) as count FROM series s INNER JOIN v_sermons ser ON s.id = ser.series_id WHERE ser.archived = 0').count;
         const totalThemes = this.queryOne('SELECT COUNT(*) as count FROM themes').count;
         const totalCategories = this.queryOne('SELECT COUNT(*) as count FROM categories').count;
         const totalScriptures = this.queryOne('SELECT COUNT(*) as count FROM scriptures').count;
@@ -310,7 +319,7 @@ class DatabaseService {
         const sermons = this.queryAll(`
             SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location, ser.name as series_name
-            FROM sermons s
+            FROM v_sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
             JOIN sermon_categories sc ON s.id = sc.sermon_id
             WHERE sc.category_id = ?
@@ -369,7 +378,7 @@ class DatabaseService {
         const sermons = this.queryAll(`
             SELECT DISTINCT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location, ser.name as series_name
-            FROM sermons s
+            FROM v_sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
             JOIN sermon_themes st ON s.id = st.sermon_id
             JOIN themes t ON st.theme_id = t.id
@@ -430,7 +439,7 @@ class DatabaseService {
             SELECT DISTINCT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location, ser.name as series_name,
                    ss.context, sc.reference
-            FROM sermons s
+            FROM v_sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
             JOIN sermon_scriptures ss ON s.id = ss.sermon_id
             JOIN scriptures sc ON ss.scripture_id = sc.id
@@ -490,7 +499,7 @@ class DatabaseService {
     searchByBook(book) {
         const sermons = this.queryAll(`
             SELECT DISTINCT s.id, s.filename, s.title, s.summary
-            FROM sermons s
+            FROM v_sermons s
             JOIN sermon_scriptures ss ON s.id = ss.sermon_id
             JOIN scriptures sc ON ss.scripture_id = sc.id
             WHERE sc.book LIKE ?
@@ -542,7 +551,7 @@ class DatabaseService {
     fulltextSearch(query) {
         const sermons = this.queryAll(`
             SELECT s.id, s.filename, s.title, s.summary
-            FROM sermons s
+            FROM v_sermons s
             JOIN sermons_fts fts ON s.id = fts.rowid
             WHERE sermons_fts MATCH ?
               AND s.archived = 0
@@ -656,7 +665,7 @@ class DatabaseService {
             SELECT s.id, s.name, s.folder_path, s.description, s.created_at,
                    COUNT(ser.id) as sermon_count
             FROM series s
-            INNER JOIN sermons ser ON s.id = ser.series_id
+            INNER JOIN v_sermons ser ON s.id = ser.series_id
             GROUP BY s.id
             ORDER BY s.name
         `).map(series => ({
@@ -671,7 +680,7 @@ class DatabaseService {
     getSeriesSermons(seriesId) {
         return this.queryAll(`
             SELECT id, filename, title, summary, series_order, preached_date, preached_location
-            FROM sermons
+            FROM v_sermons
             WHERE series_id = ?
               AND archived = 0
             ORDER BY series_order, filename
@@ -688,7 +697,7 @@ class DatabaseService {
             SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location,
                    ser.name as series_name
-            FROM sermons s
+            FROM v_sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
             WHERE s.archived = 0
             ORDER BY date(s.preached_date) DESC, s.title
@@ -742,7 +751,7 @@ class DatabaseService {
             SELECT s.id, s.name, s.description, s.folder_path,
                    COUNT(ser.id) as sermon_count
             FROM series s
-            INNER JOIN sermons ser ON s.id = ser.series_id
+            INNER JOIN v_sermons ser ON s.id = ser.series_id
             GROUP BY s.id, s.name, s.description, s.folder_path
             ORDER BY s.name
         `).map(series => ({
@@ -760,7 +769,7 @@ class DatabaseService {
             SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location,
                    ser.name as series_name
-            FROM sermons s
+            FROM v_sermons s
             INNER JOIN series ser ON s.series_id = ser.id
             WHERE s.series_id = ?
               AND s.archived = 0
@@ -820,9 +829,10 @@ class DatabaseService {
         const sermon = this.queryOne(`
             SELECT s.id, s.filename, s.filepath, s.title, s.summary, s.series_id, s.series_order,
                    s.preached_date, s.preached_location, s.indexed_at, s.last_modified, s.archived,
-                   s.additional_metadata,
+                   s.additional_metadata, s.edited_fields,
+                   s.indexed_title, s.indexed_summary, s.indexed_preached_date, s.indexed_preached_location,
                    ser.name as series_name
-            FROM sermons s
+            FROM v_sermons s
             LEFT JOIN series ser ON s.series_id = ser.id
             WHERE s.id = ?
         `, [sermonId]);
@@ -864,7 +874,7 @@ class DatabaseService {
         if (sermon.series_id) {
             seriesSermons = this.queryAll(`
                 SELECT s.id, s.filename, s.title, s.series_order, s.preached_date
-                FROM sermons s
+                FROM v_sermons s
                 WHERE s.series_id = ? AND s.id != ?
                   AND s.archived = 0
                 ORDER BY 
@@ -891,6 +901,14 @@ class DatabaseService {
             last_modified: sermon.last_modified,
             archived: sermon.archived || 0,
             additional_metadata: sermon.additional_metadata,
+            // Fields the user has edited, and what the indexer found for them
+            edited_fields: sermon.edited_fields ? sermon.edited_fields.split(',') : [],
+            indexed: {
+                title: sermon.indexed_title,
+                summary: sermon.indexed_summary,
+                preached_date: sermon.indexed_preached_date,
+                preached_location: sermon.indexed_preached_location
+            },
             themes: themes,
             categories: categories,
             scriptures: scriptures,
@@ -899,35 +917,89 @@ class DatabaseService {
     }
 
     /**
-     * Update sermon details (for edit functionality)
+     * Save a user's edits to a sermon.
+     *
+     * title, summary, preached_date and preached_location are stored as
+     * overrides (sermon_overrides), so re-indexing never overwrites them:
+     * - an empty string clears the field (stored as a NULL override);
+     * - a value equal to what the indexer found (NULL and '' alike) removes
+     *   the override instead, so the field follows the document again.
+     * archived is written to sermons directly. Other keys are ignored.
      * @param {number} sermonId - The sermon ID
-     * @param {object} updates - Object containing fields to update
+     * @param {object} updates - Field values to save
      */
     updateSermon(sermonId, updates) {
         if (!this.isConnected()) {
             throw new Error('Database not connected');
         }
 
-        const allowedFields = ['summary', 'preached_date', 'preached_location', 'title', 'archived'];
-        const updateFields = [];
-        const params = [];
+        const overrides = OVERRIDABLE_FIELDS
+            .filter(field => updates[field] !== undefined)
+            .map(field => {
+                const raw = updates[field];
+                if (raw !== null && typeof raw !== 'string') {
+                    throw new Error(`Invalid value for ${field}`);
+                }
+                const value = raw === '' ? null : raw;
+                if (field === 'preached_date' && value !== null && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                    throw new Error('Preached date must be YYYY-MM-DD');
+                }
+                return { field, value };
+            });
+        const archived = updates.archived !== undefined ? (updates.archived ? 1 : 0) : undefined;
 
-        Object.keys(updates).forEach(key => {
-            if (allowedFields.includes(key) && updates[key] !== undefined) {
-                updateFields.push(`${key} = ?`);
-                params.push(updates[key]);
-            }
-        });
-
-        if (updateFields.length === 0) {
+        if (overrides.length === 0 && archived === undefined) {
             return;
         }
 
-        params.push(sermonId);
-        const sql = `UPDATE sermons SET ${updateFields.join(', ')} WHERE id = ?`;
-
         this.transaction(() => {
-            this.run(sql, params);
+            const indexed = this.queryOne(
+                'SELECT title, summary, preached_date, preached_location FROM sermons WHERE id = ?',
+                [sermonId]
+            );
+            if (!indexed) {
+                throw new Error('Sermon not found');
+            }
+
+            const now = new Date().toISOString();
+            for (const { field, value } of overrides) {
+                if (sameText(value, indexed[field])) {
+                    this.run('DELETE FROM sermon_overrides WHERE sermon_id = ? AND field = ?', [sermonId, field]);
+                } else {
+                    this.run(`
+                        INSERT INTO sermon_overrides (sermon_id, field, value, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(sermon_id, field) DO UPDATE SET
+                            value = excluded.value,
+                            updated_at = excluded.updated_at
+                    `, [sermonId, field, value, now]);
+                }
+            }
+
+            if (archived !== undefined) {
+                this.run('UPDATE sermons SET archived = ? WHERE id = ?', [archived, sermonId]);
+            }
+        });
+    }
+
+    /**
+     * Drop a user's edit of one field, so it shows the indexed value again
+     * @param {number} sermonId - The sermon ID
+     * @param {string} field - title, summary, preached_date or preached_location
+     * @returns {boolean} Whether there was an edit to drop
+     */
+    revertSermonField(sermonId, field) {
+        if (!this.isConnected()) {
+            throw new Error('Database not connected');
+        }
+        if (!OVERRIDABLE_FIELDS.includes(field)) {
+            throw new Error(`Not an editable field: ${field}`);
+        }
+        return this.transaction(() => {
+            return this.run(
+                'DELETE FROM sermon_overrides WHERE sermon_id = ? AND field = ?',
+                [sermonId, field]
+            ).changes > 0;
         });
     }
 
@@ -958,3 +1030,4 @@ class DatabaseService {
 
 module.exports = DatabaseService;
 module.exports.REQUIRED_SCHEMA_VERSION = REQUIRED_SCHEMA_VERSION;
+module.exports.OVERRIDABLE_FIELDS = OVERRIDABLE_FIELDS;

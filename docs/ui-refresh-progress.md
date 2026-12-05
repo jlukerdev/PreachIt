@@ -21,8 +21,8 @@ Each task: implement → code review → fixes → commit.
 | Task | Status | Commit | Notes |
 |---|---|---|---|
 | 1.1 Electron upgrade + better-sqlite3 | Done | ffe9b1b | Electron 45.6.1, electron-builder 26, better-sqlite3 13.2 (prebuilt N-API). Reads identical to sql.js on real-DB copy; DMG builds (ad-hoc signed: no identity here), packaged app opens DB |
-| 1.2 Migration framework | Done | 3c401e1 | Runner + m0001 baseline (legacy DBs stamped v1), --migrate-only, backups, packaging copies migrations/ + data/. App: schema status + Upgrade banner via dedicated upgrade-database IPC |
-| 1.3 `sermon_overrides` + `v_sermons` | | | |
+| 1.2 Migration framework | Done | 2ecb770 | Runner + m0001 baseline (legacy DBs stamped v1), --migrate-only, backups, packaging copies migrations/ + data/. App: schema status + Upgrade banner via dedicated upgrade-database IPC |
+| 1.3 `sermon_overrides` + `v_sermons` | Done |  | m0002; override row wins even when NULL (clear). --reindex saves/restores overrides + archived by filepath. Legacy UI: Edited tag, revert, escaping |
 | 1.4 Fix `bible_books` + aliases | | | |
 | 1.5 Scripture parser (Py + TS) |  |  | Parser in JS (not TS), see conventions |
 | 1.6 `scripture_refs` + backfill | | | |

@@ -356,6 +356,34 @@ class SermonBrowser {
     }
 
     /**
+     * Escape text for HTML content or a double-quoted attribute value
+     * @param {*} value - Text to escape (null/undefined become '')
+     * @returns {string} Escaped text
+     */
+    escapeText(value) {
+        if (value === null || value === undefined) return '';
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    /**
+     * Meta tag for when and where a sermon was preached ('' if neither is known)
+     * @param {Object} sermon - Has preached_date and preached_location
+     * @returns {string} HTML
+     */
+    dateLocationTag(sermon) {
+        const location = sermon.preached_location ? this.escapeText(sermon.preached_location) : '';
+        if (sermon.preached_date) {
+            return `<span class="meta-tag">📅 ${this.escapeText(this.formatDate(sermon.preached_date))}${location ? ' @ ' + location : ''}</span>`;
+        }
+        return location ? `<span class="meta-tag">📍 ${location}</span>` : '';
+    }
+
+    /**
      * Format date from yyyy-mm-dd to m/d/yyyy
      * @param {string} dateStr - Date string in yyyy-mm-dd format
      * @returns {string} Formatted date as m/d/yyyy
@@ -411,11 +439,11 @@ class SermonBrowser {
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 8px;">
                     <div onclick="window.sermonBrowser.toggleSermonCard('${cardId}')" style="cursor: pointer; flex: 1;">
                         <div class="result-title">
-                            ${sermon.title || sermon.filename}
+                            ${this.escapeText(sermon.title || sermon.filename)}
                             ${primaryScriptures.length > 0 ? `<span class="meta-tag">${primaryScriptures.join(', ')}</span>` : ''}
                             ${sermon.series ? `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>` : ''}
                         </div>
-                        <div class="result-summary">${sermon.summary || ''}</div>
+                        <div class="result-summary">${this.escapeText(sermon.summary)}</div>
                     </div>
                     <button class="sermon-browser-button" style="padding: 4px 12px; font-size: 12px; background-color: #f5f5f5; color: #666; border: 1px solid #e0e0e0; flex-shrink: 0;" onclick="event.stopPropagation(); window.sermonBrowser.openSermonDetails(${sermon.id})">
                         📖 Open
@@ -426,7 +454,7 @@ class SermonBrowser {
                 </div>
                 <div id="${cardId}-content" style="display: none;">
                     <div class="result-meta">
-                        ${sermon.preached_date ? `<span class="meta-tag">📅 ${this.formatDate(sermon.preached_date)} @ ${sermon.preached_location}</span>` : ''}
+                        ${this.dateLocationTag(sermon)}
                     </div>
                     ${sermon.categories && sermon.categories.length > 0 ? `
                         <div class="result-themes">
@@ -951,6 +979,27 @@ class SermonBrowser {
     }
 
     /**
+     * Render the detail overlay's header tags (archived, series, date,
+     * location, and "Edited" when the user has overridden any field)
+     * @param {Object} sermon - The sermon data object
+     */
+    renderSermonMeta(sermon) {
+        let metaHTML = '';
+        if (sermon.archived) {
+            metaHTML += `<span class="meta-tag" style="background-color: #ff9800; color: white;">📦 Archived</span>`;
+        }
+        if (sermon.series) {
+            metaHTML += `<span class="meta-tag">📚 ${this.escapeText(sermon.series)}${sermon.series_order ? ` - Part ${this.escapeText(sermon.series_order)}` : ''}</span>`;
+        }
+        metaHTML += this.dateLocationTag(sermon);
+        if (sermon.edited_fields && sermon.edited_fields.length > 0) {
+            const edited = sermon.edited_fields.map(f => SermonBrowser.FIELD_LABELS[f] || f).join(', ');
+            metaHTML += `<span class="meta-tag edited-tag" title="Edited in Preach It: ${this.escapeText(edited)}">✏️ Edited</span>`;
+        }
+        document.getElementById('sermon-detail-meta').innerHTML = metaHTML;
+    }
+
+    /**
      * Render sermon details into the overlay
      * @param {Object} sermon - The sermon data object
      */
@@ -958,24 +1007,12 @@ class SermonBrowser {
         // Populate the overlay
         const overlay = document.getElementById('sermon-detail-overlay');
         const title = document.getElementById('sermon-detail-title');
-        const meta = document.getElementById('sermon-detail-meta');
         const body = document.getElementById('sermon-detail-body');
         const actions = document.getElementById('sermon-detail-actions');
 
             title.textContent = sermon.title || sermon.filename;
 
-            // Build metadata line
-            let metaHTML = '';
-            if (sermon.archived) {
-                metaHTML += `<span class="meta-tag" style="background-color: #ff9800; color: white;">📦 Archived</span>`;
-            }
-            if (sermon.series) {
-                metaHTML += `<span class="meta-tag">📚 ${sermon.series}${sermon.series_order ? ` - Part ${sermon.series_order}` : ''}</span>`;
-            }
-            if (sermon.preached_date) {
-                metaHTML += `<span class="meta-tag">📅 ${this.formatDate(sermon.preached_date)} ${sermon.preached_location ? ' @ ' + sermon.preached_location : ''}</span>`;
-            }
-            meta.innerHTML = metaHTML;
+            this.renderSermonMeta(sermon);
 
             // Build body content
             let bodyHTML = '';
@@ -985,7 +1022,7 @@ class SermonBrowser {
                 bodyHTML += `
                     <div class="sermon-detail-section">
                         <div class="sermon-detail-section-content">
-                            <div class="sermon-summary-plain" id="summary-view">${sermon.summary}</div>
+                            <div class="sermon-summary-plain" id="summary-view">${this.escapeText(sermon.summary)}</div>
                         </div>
                     </div>
                 `;
@@ -1121,7 +1158,7 @@ class SermonBrowser {
                             ${sermon.series_sermons.map(s => `
                                 <tr class="scripture-row" onclick="window.sermonBrowser.openSermonDetails(${s.id})" style="cursor: pointer;">
                                     <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0;">
-                                        ${s.title || s.filename}
+                                        ${this.escapeText(s.title || s.filename)}
                                     </td>
                                     <td style="padding: 10px 8px; border-bottom: 1px solid #f0f0f0; text-align: center; color: #666;">
                                         ${s.series_order || '—'}
@@ -1187,14 +1224,16 @@ class SermonBrowser {
     }
 
     /**
-     * Disable editing and archiving while the indexer is running: the app's
-     * write-back of the database would overwrite the indexer's changes.
+     * Disable editing, reverting and archiving while the indexer is running:
+     * a --reindex run deletes and re-creates the sermon rows (and restores
+     * edits saved before it started), and the app reopens the database
+     * connection when the run ends.
      */
     updateEditingAvailability() {
         const indexing = !!(window.app && window.app.state && window.app.state.indexing);
-        const actions = document.getElementById('sermon-detail-actions');
-        if (!actions) return;
-        actions.querySelectorAll('.edit-button, .archive-button, .save-button').forEach(button => {
+        const overlay = document.getElementById('sermon-detail-overlay');
+        if (!overlay) return;
+        overlay.querySelectorAll('.edit-button, .archive-button, .save-button, .revert-field-button').forEach(button => {
             if (button.dataset.title === undefined) {
                 button.dataset.title = button.title || '';
             }
@@ -1256,49 +1295,60 @@ class SermonBrowser {
 
         overlay.classList.add('edit-mode');
 
-        // Get sermon data from stored JSON
+        // Current (possibly edited) values come from the stored sermon data
         const sermon = JSON.parse(overlay.dataset.sermonData);
+        // Form field names -> stored field names
+        const stored = { summary: 'summary', date: 'preached_date', location: 'preached_location' };
+        const editedFields = new Set(sermon.edited_fields || []);
+        const edited = { has: (field) => editedFields.has(stored[field] || field) };
+        const esc = (value) => this.escapeText(value);
 
-        // Get current values
+        // Label plus, for an edited field, a button to go back to the indexed value
+        const label = (field, text) => `
+            <label class="edit-label" for="edit-${field}">${text}${edited.has(field) ? `
+                <button type="button" class="revert-field-button" data-field="${stored[field] || field}" onclick="window.sermonBrowser.revertSermonField('${field}')"
+                        title="Discard your edit and use the value found in the document">↺ Revert to indexed</button>` : ''}
+            </label>`;
+
+        const summaryField = `
+            <div class="edit-field" style="margin-top: 0;">
+                ${label('summary', 'Summary')}
+                <textarea class="edit-textarea" id="edit-summary">${esc(sermon.summary)}</textarea>
+            </div>
+        `;
+
+        // Replace the summary in place, or add the field if there is no summary
         const summaryDiv = body.querySelector('#summary-view');
-        const summary = summaryDiv ? summaryDiv.textContent : '';
-
-        // Get preached date and location from sermon data
-
-        const preachedDate = sermon.preached_date || '';
-        const preachedLocation = sermon.preached_location || '';
-
-        // Replace summary with textarea
         if (summaryDiv) {
-            summaryDiv.innerHTML = `
-                <div class="edit-field" style="margin-top: 0;">
-                    <label class="edit-label">Summary</label>
-                    <textarea class="edit-textarea" id="edit-summary">${summary}</textarea>
-                </div>
-            `;
+            summaryDiv.innerHTML = summaryField;
         }
 
-        // Add date and location fields at the top
-        const firstSection = body.querySelector('.sermon-detail-section');
-        if (firstSection) {
-            const editFields = document.createElement('div');
-            editFields.className = 'sermon-detail-section';
-            editFields.id = 'edit-fields-section';
-            editFields.innerHTML = `
-                <div class="sermon-detail-section-title">📅 Sermon Details</div>
-                <div class="sermon-detail-section-content" style="max-height: none;">
-                    <div class="edit-field">
-                        <label class="edit-label">Preached Date</label>
-                        <input type="date" class="edit-input" id="edit-date" value="${preachedDate}">
-                    </div>
-                    <div class="edit-field">
-                        <label class="edit-label">Preached Location</label>
-                        <input type="text" class="edit-input" id="edit-location" value="${preachedLocation}" placeholder="Church or venue name">
-                    </div>
+        // Date and location (and the summary, if it had no place) at the top
+        const editFields = document.createElement('div');
+        editFields.className = 'sermon-detail-section';
+        editFields.id = 'edit-fields-section';
+        editFields.innerHTML = `
+            <div class="sermon-detail-section-title">📅 Sermon Details</div>
+            <div class="sermon-detail-section-content" style="max-height: none;">
+                ${summaryDiv ? '' : summaryField}
+                <div class="edit-field">
+                    ${label('date', 'Preached Date')}
+                    <input type="date" class="edit-input" id="edit-date" value="${esc(sermon.preached_date)}">
+                    <div class="edit-hint">Clear the date to remove it</div>
                 </div>
-            `;
-            body.insertBefore(editFields, firstSection);
-        }
+                <div class="edit-field">
+                    ${label('location', 'Preached Location')}
+                    <input type="text" class="edit-input" id="edit-location" value="${esc(sermon.preached_location)}" placeholder="Church or venue name">
+                </div>
+            </div>
+        `;
+        body.insertBefore(editFields, body.firstChild);
+
+        // What the controls report for the stored values (a textarea
+        // normalises line endings, a date input shows '' for a date it can't
+        // parse): saving compares against these, so untouched fields are
+        // never sent
+        this.editBaseline = this.readEditControls();
 
         // Update action buttons
         actions.innerHTML = `
@@ -1313,6 +1363,61 @@ class SermonBrowser {
     }
 
     /**
+     * Current values of the edit form's controls, keyed by stored field name
+     * (only the controls that are present)
+     */
+    readEditControls() {
+        const values = {};
+        for (const [field, inputId] of Object.entries(SermonBrowser.EDIT_INPUTS)) {
+            const input = document.getElementById(inputId);
+            if (input) {
+                values[field] = input.value;
+            }
+        }
+        return values;
+    }
+
+    /**
+     * Discard the user's edit of one field. Stays in edit mode: only that
+     * field's control is reset (to the indexed value); other unsaved changes
+     * in the form are kept.
+     * @param {string} field - summary, date or location (as in the edit form)
+     */
+    async revertSermonField(field) {
+        const fields = { summary: 'summary', date: 'preached_date', location: 'preached_location', title: 'title' };
+        const storedField = fields[field] || field;
+        const overlay = document.getElementById('sermon-detail-overlay');
+        const sermonId = parseInt(overlay.dataset.sermonId);
+        try {
+            const result = await window.electronAPI.database.revertSermonField(sermonId, storedField);
+            if (!result.success) {
+                throw new Error(result.error);
+            }
+            const details = await window.electronAPI.database.sermonDetails(sermonId);
+            if (!details.success) {
+                throw new Error(details.error);
+            }
+            const sermon = details.data;
+            overlay.dataset.sermonData = JSON.stringify(sermon);
+
+            const input = document.getElementById(SermonBrowser.EDIT_INPUTS[storedField]);
+            if (input) {
+                input.value = sermon.indexed[storedField] ?? '';
+                // The reverted value is now the saved one
+                if (this.editBaseline) {
+                    this.editBaseline[storedField] = input.value;
+                }
+            }
+            overlay.querySelector(`.revert-field-button[data-field="${storedField}"]`)?.remove();
+            this.renderSermonMeta(sermon);
+            await this.refreshSermonCard(sermonId);
+        } catch (error) {
+            console.error('Error reverting sermon field:', error);
+            alert('Failed to revert: ' + error.message);
+        }
+    }
+
+    /**
      * Exit edit mode without saving
      */
     exitEditMode() {
@@ -1322,6 +1427,7 @@ class SermonBrowser {
         }
 
         overlay.classList.remove('edit-mode');
+        this.editBaseline = null;
 
         // Restore the sermon details from stored data instead of reloading
         const sermonData = JSON.parse(overlay.dataset.sermonData);
@@ -1338,18 +1444,22 @@ class SermonBrowser {
             const overlay = document.getElementById('sermon-detail-overlay');
             const sermonId = parseInt(overlay.dataset.sermonId);
             
-            // Get edited values
-            const summary = document.getElementById('edit-summary')?.value;
-            const preachedDate = document.getElementById('edit-date')?.value;
-            const preachedLocation = document.getElementById('edit-location')?.value;
-
-            // Prepare updates object
+            // Send only fields the user changed (compared with what the
+            // controls showed on entering edit mode); an emptied field is
+            // cleared, the date included
+            const baseline = this.editBaseline || {};
+            const current = this.readEditControls();
             const updates = {};
-            if (summary !== undefined) updates.summary = summary;
-            if (preachedDate) {
-                updates.preached_date = preachedDate;
+            for (const [field, value] of Object.entries(current)) {
+                if (value !== baseline[field]) {
+                    updates[field] = value;
+                }
             }
-            if (preachedLocation !== undefined) updates.preached_location = preachedLocation;
+
+            if (Object.keys(updates).length === 0) {
+                this.closeSermonDetails();
+                return;
+            }
 
             // Update database via electronAPI
             const result = await window.electronAPI.database.updateSermon(sermonId, updates);
@@ -1403,11 +1513,7 @@ class SermonBrowser {
                     const metaSection = contentElement.querySelector('.result-meta');
                     if (metaSection) {
                         // Update or create date/location meta tag
-                        if (updatedSermon.preached_date) {
-                            metaSection.innerHTML = `<span class="meta-tag">📅 ${this.formatDate(updatedSermon.preached_date)} @ ${updatedSermon.preached_location}</span>`;
-                        } else {
-                            metaSection.innerHTML = '';
-                        }
+                        metaSection.innerHTML = this.dateLocationTag(updatedSermon);
                     }
                 }
             }
@@ -1511,6 +1617,21 @@ class SermonBrowser {
         this.loadedSeries.clear();
     }
 }
+
+// Edit form control for each editable field
+SermonBrowser.EDIT_INPUTS = {
+    summary: 'edit-summary',
+    preached_date: 'edit-date',
+    preached_location: 'edit-location'
+};
+
+// Display names for editable fields (the "Edited" tag's tooltip)
+SermonBrowser.FIELD_LABELS = {
+    title: 'title',
+    summary: 'summary',
+    preached_date: 'preached date',
+    preached_location: 'preached location'
+};
 
 // Make available globally for onclick handlers
 window.sermonBrowser = null;
