@@ -19,7 +19,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
-import anthropic
 
 # Bible Books mapping to Testament (in biblical order)
 OLD_TESTAMENT_BOOKS = [
@@ -96,9 +95,9 @@ class EnhancedSermonIndexer:
             settings: IndexerSettings object containing configuration
         """
         self.settings = settings
-        self.client = anthropic.Anthropic()
         self.conn = None
         self.output_handler = OutputHandler(is_running_as_app=settings.is_running_as_app)
+        self.client = self._create_claude_client() if settings.enable_claude_integration else None
         self.prompt_template = settings.prompt_template if settings.prompt_template else self._get_default_prompt_template()
 
         self._backup_database()
@@ -113,6 +112,23 @@ class EnhancedSermonIndexer:
             # absolute paths; rewrite them relative to the documents root.
             self._migrate_paths_to_relative()
         
+    def _create_claude_client(self):
+        """
+        Create the Anthropic client. The package is imported here rather than
+        at module load so indexing without Claude works when it isn't installed.
+        """
+        try:
+            import anthropic
+        except ImportError:
+            self.SendOutput(
+                f"Claude integration is enabled but the 'anthropic' package is not installed "
+                f"for {sys.executable}. Install the indexer's dependencies with "
+                f"'pip install -r src/Application/requirements.txt', or turn off Claude integration.",
+                level="error"
+            )
+            sys.exit(1)
+        return anthropic.Anthropic()
+
     def _init_database(self):
         """Initialize database connection."""
         self.conn = sqlite3.connect(Path(self.settings.db_path))
