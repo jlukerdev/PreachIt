@@ -19,7 +19,8 @@
     "build:mac": "npm run setup-python:mac && electron-builder --mac --publish=never",
     "build:all": "electron-builder --win --publish=never",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder"
+    "dist": "electron-builder",
+    "test": "node ../../../../tests/run.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

@@ -29,7 +29,7 @@ Each task: implement → code review → fixes → commit.
 | 1.7 Body text + FTS5 | Done | 1e77601 | m0005: sermon_text + FTS5 over v_search_docs (porter, prefix 2 3); row-level FTS sync in indexer and app edits; --rebuild-search. Real library: 261 bodies, rebuild ~20 ms; 'forgivness' 41 hits, 'prodigal son' 4 |
 | 1.8 Query layer + typed IPC | Done | fd43dee | `src/main/db/queries/` (JS + JSDoc contract in `types.js`); 10 channels via `IPC_HANDLERS`, `electronAPI.v2`; legacy `db-*` unchanged (legacy passage search now ranks through the moved overlap query). Real library: all Phase 1 acceptance items pass (`tests/acceptance/phase1.js`), ~3,600 count==click checks, slowest call 15 ms cold / 9 ms warm |
 | 1.9 Indexer prompt / progress / run modes | Done | 53329f0 | Prompt asks for `role` (parentheticals = mention, no cross-chapter splits); `primary` fallback; heading promotion when no main. JSON-lines `progress` + `summary` events; legacy Index screen shows N / M and the summary, with a 5-way mode selector. `--reanalyze [--only scripture-roles]` (never drops a stored citation). No main.js change needed |
-| 1.10 Tests | | | |
+| 1.10 Tests | Done |  | npm test (tests/run.js: node --test + pytest, prefers .venv); 428 pytest + 347 node; CLAUDE.md commands, run modes, query layer |
 
 **Phase 0 acceptance** (v1.0.5): re-index keeps id + archived (scripted test against a temp library); clicking all 8 nav items loads the DB once (CDP check, `[db]` log); Open/Reveal wired with error path checked. Open-in-Word was not launched in automated checks. Note for release: a summary edited in the app is still overwritten when Claude re-analyses a changed document, until overrides land in 1.3.
 
