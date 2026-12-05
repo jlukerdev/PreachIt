@@ -1,9 +1,10 @@
 // The detail pane against a fake main process: edit → save as overrides,
 // revert, archive with Undo, dirty tracking, edits blocked while indexing.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/svelte';
 import SermonDetail from '../../src/Application/App/electron/src/renderer/lib/domain/SermonDetail.svelte';
 import ToastRegion from '../../src/Application/App/electron/src/renderer/lib/components/ToastRegion.svelte';
+import ConfirmHost from '../../src/Application/App/electron/src/renderer/lib/components/ConfirmHost.svelte';
 import { indexer } from '../../src/Application/App/electron/src/renderer/lib/stores/indexer.svelte';
 import { toasts, dismissToast } from '../../src/Application/App/electron/src/renderer/lib/stores/toasts.svelte';
 import { app, invalidate } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
@@ -15,6 +16,7 @@ function detail(overrides: Partial<Detail> = {}): Detail {
     filename: 'hope.docx',
     filepath: 'Romans/hope.docx',
     absolutePath: '/lib/Romans/hope.docx',
+    documentExists: true,
     title: 'Hope in Suffering',
     summary: 'Paul contrasts present suffering with future glory.',
     preachedDate: '2023-03-12',
@@ -88,6 +90,7 @@ const api = {
       current = detail({ ...current, topics: tags.map((t) => t.name), topicTags: tags, topicsEdited: true });
       return { success: true, data: current };
     }),
+    deleteSermon: vi.fn(async () => ({ success: true, data: null })),
     revertSermonTopics: vi.fn(async () => {
       current = detail();
       return { success: true, data: current };
@@ -240,6 +243,32 @@ describe('SermonDetail', () => {
     expect(screen.queryByRole('button', { name: 'Save topics' })).toBeNull();
     expect(api.v2.setSermonTopics).not.toHaveBeenCalled();
     api.v2.listTopics.mockReset();
+  });
+
+  it('deletes after confirming, and says an existing document would come back', async () => {
+    render(ConfirmHost);
+    const onclose = vi.fn();
+    mount({ onclose });
+    await screen.findByRole('heading', { name: 'Hope in Suffering' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/next indexing run adds it back/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(api.v2.deleteSermon).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.v2.deleteSermon).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(onclose).toHaveBeenCalled());
+  });
+
+  it('flags a missing document', async () => {
+    current = detail({ documentExists: false });
+    render(ConfirmHost);
+    mount();
+    expect(await screen.findByText('The document is missing')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/no longer in the sermon folder/)).toBeTruthy();
   });
 
   it('reports a document that cannot be shown', async () => {

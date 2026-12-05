@@ -12,6 +12,7 @@
   import Pencil from '@lucide/svelte/icons/pencil';
   import Archive from '@lucide/svelte/icons/archive';
   import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
+  import Trash from '@lucide/svelte/icons/trash-2';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Button from '../components/Button.svelte';
@@ -30,6 +31,7 @@
   import { indexer, EDIT_BLOCKED_REASON } from '../stores/indexer.svelte';
   import { toast } from '../stores/toasts.svelte';
   import { confirmDiscard } from '../stores/edit-guard.svelte';
+  import { confirm } from '../stores/dialogs.svelte';
   import { onShortcut } from '../shortcuts';
   import { href } from '../router.svelte';
   import { topicsHref } from '../topic-links';
@@ -322,6 +324,41 @@
     }
   }
 
+  /**
+   * Remove the sermon from the library (not its document). When the document
+   * is still there, indexing would add it back, so the dialog says so and
+   * points to Archive.
+   */
+  async function deleteSermon() {
+    if (!detail || busy) return;
+    const { id, filename } = detail;
+    const title = detail.title ?? filename;
+    const ok = await confirm({
+      title: `Delete “${title}”?`,
+      message: detail.documentExists
+        ? `It is removed from the library with its summary, topics, scripture references and your edits. ` +
+          `The document (${filename}) stays in its folder, so the next indexing run adds it back as a new sermon. ` +
+          `To keep it out of lists for good, archive it instead.`
+        : `Its document (${detail.filepath}) is no longer in the sermon folder. ` +
+          `The entry is removed from the library with its summary, topics, scripture references and your edits.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await db.deleteSermon(id);
+      // Nothing left unsaved: the pane is closing
+      editing = false;
+      topicEditing = false;
+      dirty = false;
+      invalidate();
+      toast.info(`Deleted “${title}” from the library`);
+      onclose();
+    } catch (e) {
+      toast.error(`Could not delete: ${(e as Error).message}`);
+    }
+  }
+
   async function setArchived(archived: boolean) {
     if (!detail || busy) return;
     const id = detail.id;
@@ -459,7 +496,14 @@
         {:else}
           <Button variant="ghost" icon={Archive} disabled={busy} title={busy ? EDIT_BLOCKED_REASON : 'Hide from lists and counts'} onclick={() => setArchived(true)}>Archive</Button>
         {/if}
+        <Button variant="ghost" icon={Trash} disabled={busy} title={busy ? EDIT_BLOCKED_REASON : 'Remove from the library'} onclick={deleteSermon}>Delete</Button>
       </div>
+      {#if !detail.documentExists}
+        <InlineAlert kind="warning" title="The document is missing">
+          {detail.filepath} is no longer in the sermon folder: it was moved, renamed or deleted. Indexing finds a moved or
+          renamed document again if its content is unchanged; otherwise delete this entry.
+        </InlineAlert>
+      {/if}
     </header>
 
     <div class="body">

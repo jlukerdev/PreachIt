@@ -236,7 +236,7 @@ def test_progress_and_summary_events(library, capsys):
     [done] = [e for e in evs if e["type"] == "summary"]
     assert done["data"] == summary
     assert summary == {"new": 4, "updated": 0, "skipped": 0, "errors": 0, "empty": 0,
-                       "bodies_filled": 0, "body_errors": 0, "total": 4, "mode": "index"}
+                       "bodies_filled": 0, "body_errors": 0, "moved": 0, "missing": 0, "total": 4, "mode": "index"}
     assert done["payload"] == "Summary: 4 new, 0 updated, 0 skipped, 0 error(s)"
     # The existing log lines are still there
     logs = [e["payload"] for e in evs if e["type"] == "log"]
@@ -248,7 +248,7 @@ def test_progress_and_summary_events(library, capsys):
     make_doc(docs / "B.docx", ["Changed too"])
     summary = index(docs, db_path, lambda f: None if f == "B.docx" else analysis_for(f), app=True)
     assert summary == {"new": 0, "updated": 1, "skipped": 2, "errors": 1, "empty": 0,
-                       "bodies_filled": 0, "body_errors": 0, "total": 4, "mode": "index"}
+                       "bodies_filled": 0, "body_errors": 0, "moved": 0, "missing": 0, "total": 4, "mode": "index"}
     progress = [e for e in events(capsys.readouterr().out) if e["type"] == "progress"]
     assert progress[-1]["done"] == progress[-1]["total"] == 4
 
@@ -267,6 +267,67 @@ def test_reindex_summary_mode(library, capsys):
     summary = index(docs, db_path, analysis_for, reindex=True)
     assert summary["mode"] == "reindex"
     assert summary["new"] == 4
+
+
+# ---------------------------------------------------------------- renamed, moved and missing documents
+
+def rows(conn):
+    return {r[1]: r for r in conn.execute("SELECT id, filepath, filename, series_id, series_order, archived FROM sermons")}
+
+
+def test_a_renamed_or_moved_document_keeps_its_sermon(library, capsys):
+    docs, db_path = library
+    index(docs, db_path, analysis_for)
+    conn = connect(db_path)
+    before = rows(conn)
+    c_id = before["Series/Romans/Part 1 - C.docx"][0]
+    a_id = before["A.docx"][0]
+    conn.execute("INSERT INTO sermon_overrides (sermon_id, field, value, updated_at) VALUES (?, 'title', 'Mine', 'x')", (c_id,))
+    conn.execute("UPDATE sermons SET archived = 1 WHERE id = ?", (a_id,))
+    conn.commit()
+    conn.close()
+
+    # Renamed within the series (the part number too), and moved from the root into it
+    (docs / "Series/Romans/Part 1 - C.docx").rename(docs / "Series/Romans/Part 3 - C renamed.docx")
+    (docs / "A.docx").rename(docs / "Series/Romans/Part 4 - A.docx")
+    calls = []
+    summary = index(docs, db_path, lambda f: calls.append(f) or analysis_for(f))
+    assert calls == []                      # no Claude call for a document it already knows
+    assert summary["moved"] == 2 and summary["new"] == 0 and summary["missing"] == 0
+
+    conn = connect(db_path)
+    after = rows(conn)
+    c = after["Series/Romans/Part 3 - C renamed.docx"]
+    assert c[0] == c_id and c[2] == "Part 3 - C renamed.docx" and c[4] == 3
+    assert conn.execute("SELECT title FROM v_sermons WHERE id = ?", (c_id,)).fetchone()[0] == "Mine"
+    a = after["Series/Romans/Part 4 - A.docx"]
+    assert a[0] == a_id and a[3] == c[3] and a[5] == 1       # into the series, still archived
+    assert len(after) == 4
+    # The full-text entry follows (the series name is indexed)
+    conn.execute("INSERT INTO sermons_fts (sermons_fts, rank) VALUES ('integrity-check', 1)")
+    assert a_id in [r[0] for r in conn.execute("SELECT rowid FROM sermons_fts WHERE sermons_fts MATCH 'series:romans'")]
+    conn.close()
+
+
+def test_missing_documents_are_reported_and_ambiguous_copies_not_adopted(library, capsys):
+    docs, db_path = library
+    make_doc(docs / "B copy.docx", ["Faith"])
+    (docs / "B copy.docx").write_bytes((docs / "B.docx").read_bytes())    # same content as B
+    index(docs, db_path, analysis_for)
+    # B and its copy both disappear; a third copy appears: two candidates, so it's a new sermon
+    third = (docs / "B.docx").read_bytes()
+    (docs / "B.docx").unlink()
+    (docs / "B copy.docx").unlink()
+    (docs / "B again.docx").write_bytes(third)
+    # And D is renamed *and* changed: it can't be matched
+    (docs / "Series/Romans/Part 2 - D.docx").unlink()
+    make_doc(docs / "Series/Romans/Part 2 - D edited.docx", ["Love, edited"])
+    capsys.readouterr()
+    summary = index(docs, db_path, analysis_for, app=True)
+    assert summary["moved"] == 0 and summary["new"] == 2 and summary["missing"] == 3
+    warning = [e["payload"] for e in events(capsys.readouterr().out)
+               if e["type"] == "log" and "no document at their recorded path" in e.get("payload", "")]
+    assert warning and "B.docx" in warning[0] and "Series/Romans/Part 2 - D.docx" in warning[0]
 
 
 # ---------------------------------------------------------------- --reanalyze

@@ -160,6 +160,11 @@ One implementation commit again (the migration, indexer, query layer and views s
 | 4.6 Indexer prompt and mapping | Done | c3c91f9 | Default prompt asks for 2–4 `topics` from `{topics}` plus at most one `new_topic_suggestions`. Raw vocabulary: new names become topics; curated: names are mapped by topic name then alias, unknown ones queued (`unknown`/`suggested`), rejected ones never again. A custom template without `{topics}` gets the list appended once curated. `--reindex` saves and restores user topics; the vocabulary survives it |
 | 4.7 FTS and entity chips | Done | c3c91f9 | FTS `topics` column from `sermon_topics` (by rank); Search entity chips match topic names and aliases and open the Topics view; the palette and detail-pane chips too |
 
+**After review, from using it on the real library:**
+- **Renamed or moved documents** kept their old sermon (pointing at a missing file) and were indexed again as a new one. The indexer now adopts a new path when its content (hash) matches exactly one sermon whose document is gone: same id, edits, topics and archived flag, series and part number from the new location, no Claude call. A document renamed *and* changed can't be matched; every normal run reports sermons with a missing document (summary `moved`, `missing`).
+- **Delete a sermon** (detail pane, after confirming): `sermons:delete` removes it and everything on it, not its document. The dialog says an existing document comes back at the next indexing run (Archive keeps it out); the pane flags a missing document (`documentExists`).
+- The two sermons left behind by earlier renames in the real library (Jesus Says Part 15, How Can We Know?) were repointed at their files by hand, with backups.
+
 **Code review** (three reviewers: indexer, main process, renderer). Fixed:
 - `--reindex` lost rejected names (they were `topic_suggestions` rows that cascade with sermons): new `topic_rejections` table.
 - Re-applying a proposal dropped aliases made in the app and overwrote the only backup: aliases carry over (`carried_aliases`, also in `check` and the app's preview); timestamped backups; the Apply confirmation says what is replaced.

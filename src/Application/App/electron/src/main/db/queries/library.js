@@ -9,7 +9,16 @@ const {
   FILTER_SQL, ROLE_WEIGHT, filterParams, sortOption, fetchSermonRows, rowComparator, uniqueNames,
   yearOf, localToday,
 } = require('./common');
+const fs = require('node:fs');
 const { bookStats } = require('./passage');
+
+const documentExists = (absolutePath) => {
+  try {
+    return !!absolutePath && fs.statSync(absolutePath).isFile();
+  } catch {
+    return false;
+  }
+};
 
 /** @typedef {import('./types').Filters} Filters */
 /** @typedef {import('./types').SermonRow} SermonRow */
@@ -172,6 +181,7 @@ function getSermonDetail(svc, sermonId) {
     filename: s.filename,
     filepath: s.filepath,
     absolutePath: svc.resolveDocumentPath(s.filepath),
+    documentExists: documentExists(svc.resolveDocumentPath(s.filepath)),
     title: s.title,
     summary: s.summary,
     preachedDate: s.preached_date ?? null,

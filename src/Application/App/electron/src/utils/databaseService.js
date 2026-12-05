@@ -1426,6 +1426,27 @@ class DatabaseService {
     }
 
     /**
+     * Delete a sermon from the library: its row and everything hanging off
+     * it (analysis, scripture references, topics, body text, the user's
+     * edits; all ON DELETE CASCADE) and its full-text entry. The document on
+     * disk is left alone, so if it still exists the next indexing run adds
+     * it back as a new sermon.
+     * @param {number} sermonId - The sermon ID
+     */
+    deleteSermon(sermonId) {
+        if (!this.isConnected()) {
+            throw new Error('Database not connected');
+        }
+        this.transaction(() => {
+            if (!this.queryOne('SELECT 1 AS present FROM sermons WHERE id = ?', [sermonId])) {
+                throw new Error('Sermon not found');
+            }
+            this.searchIndexRemove(sermonId);
+            this.run('DELETE FROM sermons WHERE id = ?', [sermonId]);
+        });
+    }
+
+    /**
      * Toggle archive status for a sermon
      * @param {number} sermonId - The sermon ID
      * @returns {boolean} New archived status

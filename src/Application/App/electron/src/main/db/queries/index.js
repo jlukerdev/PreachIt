@@ -11,6 +11,7 @@ const { scripturePassage, bookStats, chapterStats, verseStats, parseScripture } 
 const { listSermons, getSermonDetail, listSeries, listLocations, overviewStats } = require('./library');
 const { listTopics, browseTopics, listSuggestions, proposalPreview } = require('./topics');
 const topicWrites = require('../topic-writes');
+const { forgetVocabulary } = require('./suggest');
 
 const options = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 
@@ -101,6 +102,12 @@ const WRITE_HANDLERS = {
     if (typeof archived !== 'boolean') throw new Error('archived must be true or false');
     svc.updateSermon(sermonId(id), { archived });
     return freshDetail(svc, id);
+  },
+  // Removes the sermon from the library (not its document); returns null
+  'sermons:delete': (svc, id) => {
+    svc.deleteSermon(sermonId(id));
+    forgetVocabulary(svc);
+    return null;
   },
   // topicIds: number[] (at least one), in order: the user's choice of topics
   'sermons:setTopics': (svc, id, topicIds) => {

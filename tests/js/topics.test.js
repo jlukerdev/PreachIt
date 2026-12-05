@@ -342,3 +342,19 @@ test('the proposal preview reads a proposal against the raw terms', { skip }, ()
   assert.ok(preview.warnings.length >= 1);
   assert.ok(preview.unmapped.some((u) => u.term === 'Grace'));
 });
+
+test('deleting a sermon removes it and everything on it; the document is reported missing first', { skip }, () => {
+  const id = 9;
+  const detail = Q.getSermonDetail(raw, id);
+  assert.equal(detail.documentExists, false);    // the fixture's documents aren't on disk
+  const children = ['scripture_refs', 'sermon_text', 'sermon_raw_themes', 'sermon_topics', 'sermon_themes', 'sermon_overrides'];
+  assert.ok(children.some((t) => raw.queryOne(`SELECT COUNT(*) AS n FROM ${t} WHERE sermon_id = ?`, [id]).n > 0));
+  assert.equal(Q.WRITE_HANDLERS['sermons:delete'](raw, id), null);
+  assert.equal(Q.getSermonDetail(raw, id), null);
+  for (const t of children) assert.equal(raw.queryOne(`SELECT COUNT(*) AS n FROM ${t} WHERE sermon_id = ?`, [id]).n, 0, t);
+  assert.ok(!Q.listSermons(raw, { filters: { includeArchived: true } }).some((r) => r.id === id));
+  raw.db.prepare("INSERT INTO sermons_fts (sermons_fts, rank) VALUES ('integrity-check', 1)").run();
+  assert.throws(() => Q.WRITE_HANDLERS['sermons:delete'](raw, id), /Sermon not found/);
+  assert.throws(() => Q.WRITE_HANDLERS['sermons:delete'](raw, '9'), /Invalid sermon id/);
+  assert.deepEqual(checkCountsMatchClicks(Q, raw, { queries: ['grace'] }).mismatches, []);
+});

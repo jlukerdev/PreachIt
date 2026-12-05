@@ -40,7 +40,8 @@
  *
  * Writes (WRITE_HANDLERS; refused while the indexer runs): sermons:update,
  * sermons:revert, sermons:setArchived, sermons:setTopics(id, topicIds),
- * sermons:revertTopics(id) return the SermonDetail; topics:*, groups:* and
+ * sermons:revertTopics(id) return the SermonDetail; sermons:delete(id) returns
+ * null (the sermon leaves the library; its document stays); topics:*, groups:* and
  * suggestions:* (src/main/db/topic-writes.js) return null or {id}.
  * The consolidation proposal is read by main.js (topics-proposal-get →
  * {exists, path, modifiedAt?, preview: ProposalPreview|null, error?}).
@@ -308,6 +309,7 @@
  * @property {string} filename
  * @property {string} filepath        as stored (relative to the sermon folder)
  * @property {string|null} absolutePath
+ * @property {boolean} documentExists  whether the document is at absolutePath (false: moved, renamed or deleted)
  * @property {string|null} title             effective values (an edit wins) ...
  * @property {string|null} summary
  * @property {string|null} preachedDate

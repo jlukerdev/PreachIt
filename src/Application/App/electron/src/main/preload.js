@@ -112,6 +112,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     updateSermon: (sermonId, changes) => ipcRenderer.invoke('sermons:update', sermonId, changes),
     revertSermonField: (sermonId, field) => ipcRenderer.invoke('sermons:revert', sermonId, field),
     setArchived: (sermonId, archived) => ipcRenderer.invoke('sermons:setArchived', sermonId, archived),
+    deleteSermon: (sermonId) => ipcRenderer.invoke('sermons:delete', sermonId),
     // Topics (reads, then writes refused while the indexer runs)
     listTopics: (options) => ipcRenderer.invoke('topics:list', options),
     browseTopics: (params) => ipcRenderer.invoke('topics:browse', params),

@@ -105,6 +105,8 @@ export function describeSummary(data: IndexerSummary): string {
   parts.push(`${n('skipped')} skipped`);
   parts.push(plural(n('errors'), 'error'));
   if (n('empty')) parts.push(`${n('empty')} without text`);
+  if (n('moved')) parts.push(`${n('moved')} found again after a rename or move`);
+  if (n('missing')) parts.push(`${plural(n('missing'), 'sermon')} with a missing document`);
   if (data.calls !== undefined && data.calls !== null) parts.push(plural(n('calls'), 'Claude call'));
   return parts.join(', ');
 }

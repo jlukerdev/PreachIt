@@ -85,6 +85,7 @@ interface ElectronAPI {
     updateSermon(sermonId: number, changes: SermonChanges): Promise<IpcResult<SermonDetail | null>>;
     revertSermonField(sermonId: number, field: EditableField): Promise<IpcResult<SermonDetail | null>>;
     setArchived(sermonId: number, archived: boolean): Promise<IpcResult<SermonDetail | null>>;
+    deleteSermon(sermonId: number): Promise<IpcResult<null>>;
     listTopics(options?: { filters?: Filters }): Promise<IpcResult<TopicVocabulary>>;
     browseTopics(params: TopicBrowseParams): Promise<IpcResult<TopicBrowseResult>>;
     topicSuggestions(): Promise<IpcResult<{ pending: TopicSuggestion[]; rejected: string[] }>>;
@@ -177,6 +178,7 @@ export const db = {
   updateSermon: (id: number, changes: SermonChanges) => unwrap(bridge().v2.updateSermon(id, changes)),
   revertSermonField: (id: number, field: EditableField) => unwrap(bridge().v2.revertSermonField(id, field)),
   setArchived: (id: number, archived: boolean) => unwrap(bridge().v2.setArchived(id, archived)),
+  deleteSermon: (id: number) => unwrap(bridge().v2.deleteSermon(id)),
   listTopics: (filters?: Filters) => unwrap(bridge().v2.listTopics({ filters })),
   browseTopics: (params: TopicBrowseParams) => unwrap(bridge().v2.browseTopics(params)),
   topicSuggestions: () => unwrap(bridge().v2.topicSuggestions()),

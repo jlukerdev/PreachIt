@@ -778,6 +778,50 @@ class EnhancedSermonIndexer:
         
         return None
     
+    def _adopt_moved_document(self, filepath: Path, series_id: Optional[int],
+                              series_order: Optional[int]) -> Optional[int]:
+        """
+        A document the index doesn't know by its path may be one that was
+        renamed or moved: the same content (hash) as exactly one sermon whose
+        document is no longer at its recorded path. That sermon takes the new
+        path, name and folder's series, keeping its id, analysis, edits,
+        topics and archived flag (no commit). Returns its id, or None.
+
+        A document that was renamed and also changed can't be matched safely;
+        it is indexed as new and the old entry is reported as missing.
+        """
+        relative = self._to_relative_path(filepath)
+        if self._sermon_id(relative) is not None:
+            return None
+        file_hash = self._get_file_hash(filepath)
+        candidates = []
+        for sermon_id, stored in self.conn.execute(
+                "SELECT id, filepath FROM sermons WHERE file_hash = ? AND filepath != ?", (file_hash, relative)):
+            old = self._document_path(stored)
+            if old is not None and not old.exists():
+                candidates.append((sermon_id, stored))
+        if len(candidates) != 1:
+            return None
+        sermon_id, old = candidates[0]
+        # The series name is in the full-text index: out with the old entry, in with the new
+        search_index.fts_remove(self.conn, sermon_id)
+        self.conn.execute(
+            "UPDATE sermons SET filepath = ?, filename = ?, series_id = ?, series_order = ? WHERE id = ?",
+            (relative, filepath.name, series_id, series_order, sermon_id))
+        search_index.fts_add(self.conn, sermon_id)
+        self.SendOutput(f"Found {old} again as {relative} (renamed or moved): kept its analysis and your edits")
+        return sermon_id
+
+    def _missing_documents(self) -> List[Tuple[int, str, bool]]:
+        """(id, stored path, archived) of every sermon whose document isn't at its recorded path."""
+        missing = []
+        for sermon_id, stored, archived in self.conn.execute(
+                "SELECT id, filepath, IFNULL(archived, 0) FROM sermons ORDER BY filepath"):
+            path = self._document_path(stored)
+            if path is None or not path.is_file():
+                missing.append((sermon_id, stored, bool(archived)))
+        return missing
+
     def _sermon_exists(self, filepath: Path) -> Optional[int]:
         """Check if sermon exists and is unchanged, or is archived."""
         cursor = self.conn.cursor()
@@ -1107,7 +1151,7 @@ class EnhancedSermonIndexer:
         self.SendOutput(f"Found {len(folders)} folders to process ({total} documents)")
         
         counts = {"new": 0, "updated": 0, "skipped": 0, "errors": 0, "empty": 0,
-                  "bodies_filled": 0, "body_errors": 0}
+                  "bodies_filled": 0, "body_errors": 0, "moved": 0}
         done = 0
         self._progress(0, total)
         
@@ -1128,6 +1172,14 @@ class EnhancedSermonIndexer:
                     # Those still get body text if they have none (archived
                     # sermons too: search can include them on request).
                     existing_id = self._sermon_exists(filepath)
+                    if not existing_id:
+                        # A renamed or moved document keeps its sermon
+                        existing_id = self._adopt_moved_document(
+                            filepath, series_id,
+                            self._determine_series_order(filepath, sFolder) if processAsSeries else None)
+                        if existing_id:
+                            self.conn.commit()
+                            counts["moved"] += 1
                     if existing_id:
                         filled = self._fill_missing_body(existing_id, filepath)
                         if filled:
@@ -1200,13 +1252,26 @@ class EnhancedSermonIndexer:
         self.SendOutput(f"Processed: {processed}  Skipped: {counts['skipped']}  Errors: {counts['errors']}")
         if counts["bodies_filled"]:
             self.SendOutput(f"Stored body text for {counts['bodies_filled']} already-indexed sermon(s)")
+        if counts["moved"]:
+            self.SendOutput(f"Found {counts['moved']} renamed or moved document(s) again under their new names")
         if counts["body_errors"]:
             self.SendOutput(
                 f"Could not read {counts['body_errors']} already-indexed document(s) for their body text",
                 level="warning")
         self._print_totals()
 
-        summary = dict(counts, total=total, mode="reindex" if self.settings.force_reindex else "index")
+        # Sermons whose document is gone (deleted, or renamed and changed):
+        # the app shows them as missing and can delete them
+        missing = self._missing_documents()
+        if missing:
+            names = [stored for _, stored, _ in missing]
+            self.SendOutput(
+                f"{len(missing)} sermon(s) have no document at their recorded path (moved, renamed or deleted); "
+                f"open one in the app to delete it: " + ", ".join(names[:10]) + (" …" if len(names) > 10 else ""),
+                level="warning")
+
+        summary = dict(counts, missing=len(missing), total=total,
+                       mode="reindex" if self.settings.force_reindex else "index")
         self._send_summary(summary)
         return summary
 
