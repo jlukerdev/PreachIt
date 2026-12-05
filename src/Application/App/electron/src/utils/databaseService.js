@@ -1,19 +1,31 @@
 /**
  * Database Service
- * Provides direct SQLite database access for sermon data
- * Mirrors the Python API functionality but runs directly in Node.js
- * Uses sql.js for cross-platform compatibility
+ * Provides direct SQLite database access for sermon data.
+ * Runs in the main process over a live better-sqlite3 connection to the
+ * database file (FTS5 available). Writes are row-level, in short transactions.
+ *
+ * Only the driver section below (open/close/isConnected/queryAll/queryOne/
+ * run/transaction) touches better-sqlite3; every query method goes through it,
+ * so another backend (e.g. sql.js with FTS4) can be swapped in behind the same
+ * public interface.
  */
 
-const initSqlJs = require('sql.js');
-const fs = require('fs');
+const Database = require('better-sqlite3');
 const path = require('path');
+
+// sql.js bound these silently; better-sqlite3 throws on them
+function toBindable(value) {
+    if (value === undefined) return null;
+    if (typeof value === 'boolean') return value ? 1 : 0;
+    return value;
+}
 
 class DatabaseService {
     constructor(dbPath = null, rootFolder = null) {
         this.dbPath = dbPath;
         this.db = null;
-        this.SQL = null;
+        // Prepared statements for the current connection, keyed by SQL
+        this.statements = new Map();
         // Sermon folder that stored document paths are relative to
         this.rootFolder = rootFolder;
     }
@@ -51,45 +63,52 @@ class DatabaseService {
         return path.join(this.rootFolder, ...storedPath.split('/'));
     }
 
-    /**
-     * Initialize sql.js
-     */
-    async initSQL() {
-        if (!this.SQL) {
-            this.SQL = await initSqlJs();
-        }
-    }
+    // ===== Driver (better-sqlite3) =====
 
     /**
-     * Open database connection
+     * Open the database file, replacing any connection already open.
+     * The previous connection is kept if the new one can't be opened.
      */
     async open(dbPath = null) {
+        const previousPath = this.dbPath;
         if (dbPath) {
             this.dbPath = dbPath;
         }
-        
+
         if (!this.dbPath) {
             throw new Error('Database path not specified');
         }
 
+        let db = null;
         try {
-            await this.initSQL();
-            
-            // Read database file, replacing any copy already loaded
-            console.log(`[db] Loading database from disk: ${this.dbPath}`);
-            const buffer = fs.readFileSync(this.dbPath);
-            this.close();
-            this.db = new this.SQL.Database(buffer);
-            return true;
+            console.log(`[db] Loading database: opening connection to ${this.dbPath}`);
+            db = new Database(this.dbPath, { fileMustExist: true, timeout: 5000 });
+            // Never WAL: the database lives in OneDrive, which syncs the
+            // -wal/-shm sidecar files badly
+            db.pragma('journal_mode = DELETE');
+            db.pragma('busy_timeout = 5000');
+            db.pragma('foreign_keys = ON');
         } catch (error) {
+            if (db) {
+                db.close();
+            }
+            // Still connected to the previous file: keep reporting that path
+            if (this.isConnected()) {
+                this.dbPath = previousPath;
+            }
             throw new Error(`Failed to open database: ${error.message}`);
         }
+
+        this.close();
+        this.db = db;
+        return true;
     }
 
     /**
      * Close database connection
      */
     close() {
+        this.statements.clear();
         if (this.db) {
             this.db.close();
             this.db = null;
@@ -100,49 +119,59 @@ class DatabaseService {
      * Check if database is connected
      */
     isConnected() {
-        return this.db !== null;
+        return this.db !== null && this.db.open;
     }
 
     /**
-     * Execute a query and return all rows as objects
+     * Prepare (or reuse) a statement on the current connection
+     */
+    statement(sql) {
+        if (!this.isConnected()) {
+            throw new Error('Database not connected');
+        }
+
+        let stmt = this.statements.get(sql);
+        if (!stmt) {
+            stmt = this.db.prepare(sql);
+            this.statements.set(sql, stmt);
+        }
+        return stmt;
+    }
+
+    /**
+     * Execute a query and return all rows as plain objects
      */
     queryAll(sql, params = []) {
-        if (!this.isConnected()) {
-            throw new Error('Database not connected');
-        }
-
-        const stmt = this.db.prepare(sql);
-        stmt.bind(params);
-        
-        const results = [];
-        while (stmt.step()) {
-            const row = stmt.getAsObject();
-            results.push(row);
-        }
-        stmt.free();
-        
-        return results;
+        return this.statement(sql).all(params.map(toBindable));
     }
 
     /**
-     * Execute a query and return first row as object
+     * Execute a query and return the first row as a plain object, or null
      */
     queryOne(sql, params = []) {
+        return this.statement(sql).get(params.map(toBindable)) ?? null;
+    }
+
+    /**
+     * Execute a write statement
+     * @returns {{changes: number, lastInsertRowid: number}}
+     */
+    run(sql, params = []) {
+        return this.statement(sql).run(params.map(toBindable));
+    }
+
+    /**
+     * Run fn in a short write transaction. BEGIN IMMEDIATE takes the write
+     * lock up front (waiting up to busy_timeout) instead of failing midway.
+     */
+    transaction(fn) {
         if (!this.isConnected()) {
             throw new Error('Database not connected');
         }
-
-        const stmt = this.db.prepare(sql);
-        stmt.bind(params);
-        
-        let result = null;
-        if (stmt.step()) {
-            result = stmt.getAsObject();
-        }
-        stmt.free();
-        
-        return result;
+        return this.db.transaction(fn).immediate();
     }
+
+    // ===== Queries =====
 
     /**
      * Health check
@@ -854,13 +883,10 @@ class DatabaseService {
 
         params.push(sermonId);
         const sql = `UPDATE sermons SET ${updateFields.join(', ')} WHERE id = ?`;
-        
-        this.db.run(sql, params);
-        
-        // Save changes back to file
-        const data = this.db.export();
-        const buffer = Buffer.from(data);
-        fs.writeFileSync(this.dbPath, buffer);
+
+        this.transaction(() => {
+            this.run(sql, params);
+        });
     }
 
     /**
@@ -873,16 +899,18 @@ class DatabaseService {
             throw new Error('Database not connected');
         }
 
-        // Get current status
-        const sermon = this.queryOne('SELECT archived FROM sermons WHERE id = ?', [sermonId]);
-        if (!sermon) {
-            throw new Error('Sermon not found');
-        }
+        // Read and flip in one transaction so a concurrent write can't interleave
+        return this.transaction(() => {
+            const sermon = this.queryOne('SELECT archived FROM sermons WHERE id = ?', [sermonId]);
+            if (!sermon) {
+                throw new Error('Sermon not found');
+            }
 
-        const newStatus = sermon.archived ? 0 : 1;
-        this.updateSermon(sermonId, { archived: newStatus });
-        
-        return newStatus === 1;
+            const newStatus = sermon.archived ? 0 : 1;
+            this.run('UPDATE sermons SET archived = ? WHERE id = ?', [newStatus, sermonId]);
+
+            return newStatus === 1;
+        });
     }
 }
 

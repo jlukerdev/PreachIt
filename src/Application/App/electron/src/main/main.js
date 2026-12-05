@@ -103,8 +103,8 @@ function createWindow() {
   });
 }
 
-// Load the configured database into memory. This (plus the reload after
-// indexing) is the only time the file is read; views query the loaded copy.
+// Open a connection to the configured database. This (plus the reopen after
+// indexing) is the only time a connection is opened; views query through it.
 async function openConfiguredDatabase() {
   const fs = require('fs');
   const config = configManager.load();
@@ -366,6 +366,10 @@ ipcMain.handle('start-indexer', async (event, options) => {
 
     configSavedDuringIndexing = false;
 
+    // Decode as UTF-8 streams so a character split across chunks survives
+    pythonProcesses.indexer.stdout.setEncoding('utf8');
+    pythonProcesses.indexer.stderr.setEncoding('utf8');
+
     pythonProcesses.indexer.stdout.on('data', (data) => {
       sendToWindow('indexer-output', data.toString());
     });
@@ -379,9 +383,9 @@ ipcMain.handle('start-indexer', async (event, options) => {
     const finish = async (code, signal) => {
       if (finished) return;
       finished = true;
-      // The indexer rewrote the database file: reload it before views re-query.
-      // The indexer only counts as stopped once the reload is done, so no
-      // edit can write the stale in-memory copy over the indexer's work.
+      // Reopen the database that was indexed (it may have been created by this
+      // run) before views re-query. The indexer only counts as stopped once
+      // this is done, so edits stay blocked until then.
       try {
         if (configSavedDuringIndexing) {
           await openConfiguredDatabase();
@@ -606,8 +610,8 @@ ipcMain.handle('db-sermon-details', async (event, sermonId) => {
 });
 
 ipcMain.handle('db-update-sermon', async (event, sermonId, updates) => {
-  // The app writes the whole in-memory database back to disk, which would
-  // overwrite whatever the indexer has written since the file was loaded
+  // Edits are row-level writes now, but stay blocked while the indexer runs
+  // (it may rewrite the same row) until overrides land in Phase 1.3
   if (isIndexerRunning()) {
     return { success: false, error: INDEXER_BUSY_ERROR };
   }
