@@ -13,7 +13,7 @@ Each task: implement → code review → fixes → commit.
 | 0.4 Block edits while indexing | Done | d894fc6 | Main rejects edit/archive while indexing; DB reloaded in main before indexer-complete. Review fix: indexer counts as running until reload finishes |
 | 0.5 Stop re-opening DB on nav | Done | ba8ab27 | Main loads DB at startup, on save-config and after indexing. Verified via CDP: clicking all 8 nav items = 1 disk load |
 | 0.6 `setWindowOpenHandler` | Done | e484231 | Also blocks will-navigate away from the app |
-| 0.7 `<main>` fix, failure status, Stop | Done |  | Start/Stop buttons, line-buffered console, failed/stopped status; indexer exits 1 on missing folder or API key. Review fixes: reload the DB that was indexed, Claude-off runs skip unchanged files by mtime |
+| 0.7 `<main>` fix, failure status, Stop | Done | a6cacf2 | Start/Stop buttons, line-buffered console, failed/stopped status; indexer exits 1 on missing folder or API key. Review fixes: reload the DB that was indexed, Claude-off runs skip unchanged files by mtime |
 | 0.8 Lazy `anthropic` import (added) | Done | 0f9a1bd | Fixes `No module named 'anthropic'` when Claude is off; clear message when on |
 
 ## Phase 1: Data platform
@@ -30,3 +30,5 @@ Each task: implement → code review → fixes → commit.
 | 1.8 Query layer + typed IPC | | | |
 | 1.9 Indexer prompt / progress / run modes | | | |
 | 1.10 Tests | | | |
+
+**Phase 0 acceptance** (v1.0.5): re-index keeps id + archived (scripted test against a temp library); clicking all 8 nav items loads the DB once (CDP check, `[db]` log); Open/Reveal wired with error path checked. Open-in-Word was not launched in automated checks. Note for release: a summary edited in the app is still overwritten when Claude re-analyses a changed document, until overrides land in 1.3.
