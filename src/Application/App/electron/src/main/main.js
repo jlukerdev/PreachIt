@@ -77,8 +77,32 @@ function createWindow() {
   });
 }
 
+// Load the configured database into memory. This (plus the reload after
+// indexing) is the only time the file is read; views query the loaded copy.
+async function openConfiguredDatabase() {
+  const fs = require('fs');
+  const config = configManager.load();
+  // Stored document paths are relative to the configured sermon folder
+  databaseService.setRootFolder(config.sermonFolder);
+  databaseService.close();
+  // Remember the path even if the file doesn't exist yet, so the database
+  // the first index run creates is loaded when it finishes
+  databaseService.dbPath = config.databaseLocation || null;
+  if (!databaseService.dbPath || !fs.existsSync(databaseService.dbPath)) {
+    return false;
+  }
+  try {
+    await databaseService.open();
+    return true;
+  } catch (error) {
+    console.error('Error opening database:', error);
+    return false;
+  }
+}
+
 // App ready
-app.on('ready', () => {
+app.on('ready', async () => {
+  await openConfiguredDatabase();
   createWindow();
   if (isDev) {
     createMenu();
@@ -222,8 +246,13 @@ ipcMain.handle('get-config', async (event) => {
 // Save configuration
 ipcMain.handle('save-config', async (event, config) => {
   const saved = configManager.save(config);
-  // Keep path resolution in step with a changed sermon folder
-  databaseService.setRootFolder(configManager.get('sermonFolder'));
+  // Pick up a changed database location or sermon folder. Not while the
+  // indexer runs: the close handler reloads the database when it exits.
+  if (!isIndexerRunning()) {
+    await openConfiguredDatabase();
+  } else {
+    databaseService.setRootFolder(configManager.get('sermonFolder'));
+  }
   return saved;
 });
 

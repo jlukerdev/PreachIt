@@ -96,8 +96,7 @@ const app = {
 
     async loadLastIndexedTime() {
         try {
-            if (window.electronAPI && this.config.databaseLocation) {
-                await window.electronAPI.database.open(this.config.databaseLocation);
+            if (window.electronAPI && await window.electronAPI.database.isConnected()) {
                 const result = await window.electronAPI.database.lastIndexed();
                 if (result.success && result.data) {
                     this.state.lastIndexTime = result.data;

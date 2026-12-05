@@ -167,16 +167,14 @@ class SermonBrowser {
 
     async checkConnection() {
         try {
-            if (this.dbPath) {
-                const result = await window.electronAPI.database.open(this.dbPath);
-                if (result.success) {
-                    const healthResult = await window.electronAPI.database.health();
-                    if (healthResult.success && healthResult.data.status === 'ok') {
-                        this.serverConnected = true;
-                        return;
-                    }
-                }
+            // The main process loads the database at startup, on config
+            // save and after indexing; here we only check it is available
+            const healthResult = await window.electronAPI.database.health();
+            if (healthResult.success && healthResult.data.status === 'ok') {
+                this.serverConnected = true;
+                return;
             }
+            this.serverConnected = false;
         } catch (error) {
             console.error('Database connection error:', error);
         }

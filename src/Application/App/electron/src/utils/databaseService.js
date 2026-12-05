@@ -76,6 +76,7 @@ class DatabaseService {
             await this.initSQL();
             
             // Read database file, replacing any copy already loaded
+            console.log(`[db] Loading database from disk: ${this.dbPath}`);
             const buffer = fs.readFileSync(this.dbPath);
             this.close();
             this.db = new this.SQL.Database(buffer);
