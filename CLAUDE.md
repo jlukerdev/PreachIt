@@ -16,8 +16,11 @@ All commands below run from `src/Application/App/electron` unless noted.
 ./setup.ps1        # Windows (PowerShell)
 
 # Run the app in development (uses the repo's .venv Python if present, else system Python)
-npm run dev         # with DevTools
-npm start           # without DevTools
+npm run dev         # new UI: Vite dev server (hot reload) + Electron with DevTools; extra args go to Electron
+npm run dev:legacy  # the legacy renderer, with DevTools
+npm start           # build the renderer, then run without DevTools
+npm run build:renderer  # vite build: src/renderer → renderer-dist/ (every build/pack script runs it)
+npm run typecheck   # svelte-check, warnings fail
 
 # Package/build a distributable
 npm run build:win   # Windows installer (runs setup-python.ps1 first to bundle Python)
@@ -36,13 +39,14 @@ pip install -r src/Application/requirements.txt
 Tests (install `src/Application/requirements-dev.txt` into `.venv` first):
 
 ```bash
-npm test                                   # from src/Application/App/electron: JS + Python suites (tests/run.js)
+npm test                                   # from src/Application/App/electron: node, vitest, svelte-check and pytest (tests/run.js)
+npx vitest run                             # from src/Application/App/electron: renderer tests only (tests/renderer, jsdom)
 .venv/bin/python -m pytest tests -q        # from the repo root: Python only
 node --test tests/js/*.test.js             # from the repo root: JS only (pass files; a directory fails on Node 24)
 node tests/acceptance/phase1.js <db copy>  # Phase 1 acceptance against a copy of a real v5+ database
 ```
 
-`tests/js` builds fixture databases by running the Python migrations (`tests/fixtures/make_*_db.py`); set `PREACHIT_PYTHON` to pick the interpreter. Never point tests at the real library database: copy it first.
+`tests/js` builds fixture databases by running the Python migrations (`tests/fixtures/make_*_db.py`); set `PREACHIT_PYTHON` to pick the interpreter. `tests/renderer` holds the vitest suites for the Svelte renderer (logic, components against a stubbed `window.electronAPI`, the AA contrast check over `tokens.css`, and the security grep: no `innerHTML`/`{@html}`/`style=` attributes/`alert`/`prompt`, CSP). Never point tests at the real library database: copy it first. To run the app against a copy, set `PREACHIT_CONFIG_DIR` to a folder holding a test `config.json`; it replaces `~/.sermon-index`.
 
 Indexer run modes (CLI flags; the app passes the JSON equivalents):
 
@@ -64,12 +68,14 @@ There is no linter configured.
 1. **Indexer (Python)** — `src/Application/Indexer/sermon_indexer.py`. Recursively scans a documents directory for sermon series (folders marked with a `.library` file), parses Word documents to extract metadata (preached date/location from footers, scripture references, themes, categories), and writes/updates rows in a SQLite database. Uses `file_hash` to skip re-indexing unchanged files, and an `archived` flag to soft-skip removed/archived sermons. Optionally calls the Anthropic API (`anthropic` package) to generate sermon summaries/metadata when Claude integration is enabled. Invoked as a subprocess by the Electron main process (`start-indexer` / `stop-indexer` IPC handlers in `main.js`), streaming stdout/stderr back to the renderer as `indexer-output` / `indexer-error` events.
 
 2. **Electron app** (`src/Application/App/electron/`):
-   - `src/main/main.js` — main process. Owns the `BrowserWindow`, all filesystem dialogs, config persistence, spawning the Python indexer subprocess, and every `db-*` IPC handler that proxies to `DatabaseService`.
+   - `src/main/main.js` — main process. Owns the `BrowserWindow`, all filesystem dialogs, config persistence, spawning the Python indexer subprocess, and every `db-*` IPC handler that proxies to `DatabaseService`. It picks the renderer: the new one (`renderer-dist/index.html`, or the Vite server in `npm run dev`) when `config.uiVersion` is `v2`, else the legacy one; `--new-ui` / `--legacy-ui` override the setting, and a missing `renderer-dist` falls back to legacy. It also applies `config.theme` (dark/light/system) through `nativeTheme` and sends `db-changed` after writes, indexing and config changes so the new UI re-queries.
    - `src/utils/databaseService.js` — reads/writes the SQLite database directly from the main process using `better-sqlite3` (native module; no server, no ORM). One live connection (`journal_mode=DELETE` because the DB lives in OneDrive, `busy_timeout=5000`), opened at startup, on config save and after indexing; writes are row-level transactions. Sermon reads go through the `v_sermons` view, which applies user edits from `sermon_overrides`. All search/browse queries (by category, theme, scripture, book, full-text via an FTS table, paginated "all sermons", series) live here as hand-written SQL; these back the legacy renderer's `db-*` IPC.
-   - `src/main/db/queries/` — the query layer for the new UI (search, scripture passage/book/chapter stats, sermon list/detail, series, locations, overview). Plain JS with the payload contract in `types.js`; channels (`search:query`, `scripture:*`, `sermons:*`, …) are registered from `IPC_HANDLERS` and exposed as `window.electronAPI.v2`. One shared filter clause keeps archived handling and every count consistent with what clicking it returns.
-   - `src/utils/config.js` — persists app config (API key, sermon folder, DB location, custom prompt template) to `~/.sermon-index/config.json`, separate from the project repo.
+   - `src/main/db/queries/` — the query layer for the new UI (search, scripture passage/book/chapter stats, sermon list/detail, series, locations, overview). Plain JS with the payload contract in `types.js`; channels (`search:query`, `scripture:*`, `sermons:*`, …) are registered from `IPC_HANDLERS` and exposed as `window.electronAPI.v2`. Writes (`sermons:update`, `sermons:revert`, `sermons:setArchived`) are in `WRITE_HANDLERS`, refused while the indexer runs, and return the fresh sermon detail. One shared filter clause keeps archived handling and every count consistent with what clicking it returns.
+   - `src/utils/config.js` — persists app config (API key, sermon folder, DB location, custom prompt template, `theme`, `uiVersion`) to `~/.sermon-index/config.json` (or `$PREACHIT_CONFIG_DIR`), separate from the project repo. `update(changes)` merges a validated partial change (the new UI's `update-config`); the legacy UI still saves whole objects with `save-config`.
    - `src/utils/processManager.js` — generic reusable spawn/track/kill wrapper for Python subprocesses (currently only the indexer uses it via the inline logic in `main.js`).
-   - `src/renderer/` — the UI (plain HTML/CSS/JS, no framework). `preload.js` exposes a narrow `window.electronAPI` surface (contextIsolation is on, `nodeIntegration` is off) that the renderer scripts (`app.js`, `sermon-browser.js`) call into for everything: file dialogs, config, indexer control, and all `db-*` operations.
+   - `src/main/preload.js` exposes a narrow `window.electronAPI` surface (contextIsolation and sandbox on, `nodeIntegration` off) shared by both renderers: file dialogs, config, indexer control, the legacy `db-*` operations and the `v2` query channels. `on*` listeners return an unsubscribe function.
+   - `src/renderer/` — the new UI: Svelte 5 (runes) + TypeScript, built by Vite (`vite.config.mjs`, root `src/renderer`, output `renderer-dist/`, which is git-ignored and packaged). `App.svelte` is the shell (sidebar, hash router with real history in `lib/router.svelte.ts`, keep-alive views, global shortcuts); `views/` holds the screens, `lib/components/` the component library (shown at `#/kitchen-sink`), `lib/domain/` app-specific pieces, `lib/stores/` shared state (app/config, indexer, toasts, confirm dialogs), `lib/api.ts` the typed bridge (types come from `queries/types.js` via `allowJs`), `styles/tokens.css` the design tokens for both themes. The production CSP (injected by a Vite plugin) has no `unsafe-inline`, so no `style=` attributes: use `style:` directives. No `innerHTML`/`{@html}`, `alert` or `prompt` (toasts and `confirm()` from `lib/stores/dialogs.svelte`).
+   - `src/renderer-legacy/` — the original UI (plain HTML/CSS/JS: `app.js`, `sermon-browser.js`), still the default until the new UI covers search, scriptures and topics. Settings has a button to switch to the new UI, and the new UI's Settings switches back.
 
 **Packaged vs. dev Python resolution:** in development the app shells out to the system `python3`/`python` and the indexer script at `src/Application/Indexer/sermon_indexer.py`. In a packaged build it instead uses a bundled Python runtime and a copy of the indexer script under `process.resourcesPath` (see `npm run setup-python(-mac)` and `BUILD_INSTRUCTIONS.md`); this bundled runtime is rebuilt on every build and is git-ignored.
 

@@ -1,6 +1,6 @@
 # UI Refresh: Progress
 
-Tracks [ui-refresh-plan.md](ui-refresh-plan.md). Phases 0–1 built on `feature/ui-refresh-ph0-1`, merged into `ui-refresh-plan` (fd0dd7f).
+Tracks [ui-refresh-plan.md](ui-refresh-plan.md). Phases 0–1 built on `feature/ui-refresh-ph0-1`, merged into `ui-refresh-plan` (fd0dd7f). Phase 2 built on `feature/ui-refresh-ph2`.
 Each task: implement → code review → fixes → commit. Any task that changes what upgrading requires also updates [upgrade-guide.md](upgrade-guide.md).
 
 ## Phase 0: Quick wins and data safety
@@ -30,6 +30,73 @@ Each task: implement → code review → fixes → commit. Any task that changes
 | 1.8 Query layer + typed IPC | Done | fd43dee | `src/main/db/queries/` (JS + JSDoc contract in `types.js`); 10 channels via `IPC_HANDLERS`, `electronAPI.v2`; legacy `db-*` unchanged (legacy passage search now ranks through the moved overlap query). Real library: all Phase 1 acceptance items pass (`tests/acceptance/phase1.js`), ~3,600 count==click checks, slowest call 15 ms cold / 9 ms warm |
 | 1.9 Indexer prompt / progress / run modes | Done | 53329f0 | Prompt asks for `role` (parentheticals = mention, no cross-chapter splits); `primary` fallback; heading promotion when no main. JSON-lines `progress` + `summary` events; legacy Index screen shows N / M and the summary, with a 5-way mode selector. `--reanalyze [--only scripture-roles]` (never drops a stored citation). No main.js change needed |
 | 1.10 Tests | Done | 3e4fd18 | npm test (tests/run.js: node --test + pytest, prefers .venv); 428 pytest + 347 node; CLAUDE.md commands, run modes, query layer |
+
+## Phase 2: New renderer foundation and retheme
+
+Phase 2 landed as one implementation commit (the tasks share the shell, stores and main-process changes, so splitting them left commits that didn't build), with the code-review fixes folded in. Commit d9fad6a.
+
+| Task | Status | Commit | Notes |
+|---|---|---|---|
+| 2.1 Scaffold | Done | d9fad6a | Svelte 5 (runes) + Vite 8 + TS 6 at `src/renderer` → `renderer-dist/`; old UI moved to `src/renderer-legacy`, preload to `src/main/preload.js` (shared, sandbox on). `uiVersion` config (default `legacy` until 3.5) + `--legacy-ui`/`--new-ui`; switch buttons in both Settings (`switch-ui` reloads; refuses if the new UI isn't built). `npm run dev` = Vite + Electron on the new UI; every build script runs `vite build`. Packaging fix: the per-platform `files` lists began with an exclusion, which made electron-builder prepend `**/*` and pack the whole app folder (setup scripts, configs, now the Svelte sources); each now starts with `package.json`, so only the listed files ship |
+| 2.2 Strict CSP | Done | d9fad6a | Injected by a Vite plugin: production `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`; dev adds inline styles + the Vite websocket. No `style=` attributes (dynamic styles via `style:` = CSSOM) |
+| 2.3 Theming | Done | d9fad6a | `styles/tokens.css` (dark + light, `color-scheme`); `theme` config (default dark); main sets `nativeTheme.themeSource` + matching `backgroundColor` before every load and on OS theme change. The legacy UI keeps `themeSource = 'system'` as before |
+| 2.4 Component library | Done | d9fad6a | 32 components in `lib/components` (Combobox, DataTable grid, native `<dialog>`, toasts, …); `#/kitchen-sink` shows them with a theme toggle |
+| 2.5 Shell and routing | Done | d9fad6a | Hash router with real history (⌘[ ⌘], mouse buttons, swipes, Alt+←/→); keep-alive views; collapsible sidebar; sidebar links and ⌘1–6 return to where a view was left. Navigation guard: any route change that would drop unsaved edits asks first (links, Back/Forward, switching UI) |
+| 2.6 Ported views | Done | d9fad6a | Overview, Sermons (filters, sortable table, detail pane: Open/Reveal, edit via overrides with Revert, archive with Undo), Series (grouped list + series page), Indexing (5 modes, progress, log, summary, Stop, upgrade), Settings (folders + series markers read from disk, database, Claude, prompt, appearance, interface). New write channels `sermons:update/revert/setArchived` (refused while indexing). Search, Scriptures, Topics are placeholders pointing to the classic UI (Phase 3–4) |
+| 2.7 Cleanup and shortcuts | Done | d9fad6a | `chart.js`/`axios` were already gone; no `alert`/`confirm`/`prompt` in the new UI (toasts + `confirm()` dialog). Shortcuts: ⌘1–6, ⌘K, ⌘F, ⌘O, ⌘↵, Esc, ⌘[ ⌘], ⌘,, ⌘/ (list) |
+
+**Code review** (three reviewers: main/build, renderer lib, views), all fixed:
+- Theme no longer forced on the legacy UI.
+- `switch-ui` refuses when the new UI isn't built.
+- Background colour set on every load.
+- `update-config` rejects `uiVersion` and relative paths.
+- Write handlers reject malformed changes and missing sermons.
+- Confirm and toast buttons hand focus back.
+- Pane Esc wins over the view's Esc (shortcut priority).
+- Sortable headers are tabbable.
+- Combobox scrolls the active option into view.
+- Mouse back/forward is not doubled on Windows.
+- Dialog backdrop drag no longer closes it.
+- Sidebar links no longer reset views (or drop drafts).
+- The navigation guard covers links and Back.
+- `dirty` resets when the pane closes.
+- A draft is dropped if a re-index gives its id to another document.
+- Revert, ⌘↵ and Undo are blocked while indexing.
+- Focus returns to Edit after save or cancel.
+- A half-typed date is refused.
+- The log keeps following at 5,000 lines.
+- The summary keeps its warning level.
+- The series page shows its own load errors.
+- The folder tree reloads after a failed Apply.
+- The Claude switch reverts on a failed save.
+
+## Phase 2 conventions (decided during implementation)
+
+- **Renderer stack:** Svelte 5 runes only; TS strict; types for IPC payloads come from `src/main/db/queries/types.js` (JSDoc) via `allowJs`, re-exported in `lib/types.ts`. `lib/api.ts` is the only place that touches `window.electronAPI`; `db.*` unwraps `{success, data}`. Icons: `@lucide/svelte/icons/<name>` per icon.
+- **State:** `lib/stores/*.svelte.ts` hold shared state (`app`, `indexer`, toasts, confirm). `app.dataVersion` bumps on `db-changed` (main sends it after writes, indexing, upgrades, config changes): views re-query on it. Views are mounted once visited and hidden otherwise, so they keep their state.
+- **Routing:** `#/view/params?query`. Push for navigation, `replace` for list selection (↑/↓). A view with unsaved edits registers `addNavigationGuard`; `navigate()` and `hashchange` both consult it. `viewHref()` returns where a view was left.
+- **Settings writes:** the new UI uses `update-config` (validated partial merge in main: `config.update`); `uiVersion` only via `switch-ui`. The legacy UI still uses `save-config`.
+- **Security:** no `innerHTML`, `{@html}`, `eval`, `style=` attributes, `alert`, `prompt` in `src/renderer` (tests/renderer/security.test.ts greps for them). Snippet HTML from FTS is parsed into text segments (`lib/highlight.ts`), never injected.
+- **Tests:** `tests/renderer` (vitest + jsdom + @testing-library/svelte, stubbed `window.electronAPI`); `npm test` also runs svelte-check with warnings as errors.
+
+**Phase 2 acceptance** (v1.2.0):
+- **AA contrast:** `tests/renderer/contrast.test.ts` checks every text/background token pair in both themes, plus focus ring and borders against their non-text minimum.
+- **Keyboard only:** checked in the running app over CDP on DB copies. Steps covered:
+  - Sidebar and ⌘1–6.
+  - Table ↑/↓ and Enter.
+  - Header sort.
+  - Edit, save (⌘↵) and cancel (Esc).
+  - Revert.
+  - Archive, then Undo from the toast.
+  - The discard prompt from a link, from Back and from switching UI.
+  - Combobox filters.
+  - Indexing start and stop.
+  - Settings controls.
+  - Dialogs (focus in, Esc, focus back).
+- **No innerHTML with interpolated data:** `tests/renderer/security.test.ts` greps for it.
+- **Working DMG:** `npm run build:mac` built `Preach It-1.2.0-arm64.dmg`. The packaged app opens the new UI under the production CSP, lists the library, and shows no console errors.
+- **Legacy UI reachable:** through Settings, `--legacy-ui` and the default config.
+- **Not verified here:** Developer ID signing and the Windows build.
 
 **Phase 0 acceptance** (v1.0.5): re-index keeps id + archived (scripted test against a temp library); clicking all 8 nav items loads the DB once (CDP check, `[db]` log); Open/Reveal wired with error path checked. Open-in-Word was not launched in automated checks. Note for release: a summary edited in the app is still overwritten when Claude re-analyses a changed document, until overrides land in 1.3.
 
