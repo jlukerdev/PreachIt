@@ -2,8 +2,8 @@
 
 Starts from the scripture fixture (tests/fixtures/make_scripture_db.py, built
 through every migration), then adds what the search index reads: series,
-themes, categories, application points, a user edit and body text, and
-rebuilds `sermons_fts`.
+topics (as raw themes and categories, as an older prompt returned them),
+application points, a user edit and body text, and rebuilds `sermons_fts`.
 
 Usage: python tests/fixtures/make_search_db.py <db path>
 """
@@ -54,6 +54,28 @@ METADATA = {
 TITLE_OVERRIDE = (8, "Silver and Gold Have I None")
 
 
+def add_raw_terms(conn, kind, terms):
+    """
+    Append raw terms of one kind ('theme', 'category', ...) to sermons, as
+    the indexer stores what Claude returned: {sermon id: [name, ...]}. Call
+    derive_all afterwards.
+    """
+    for sermon_id, names in terms.items():
+        start = conn.execute(
+            "SELECT COUNT(*) FROM sermon_raw_themes WHERE sermon_id = ? AND kind = ?", (sermon_id, kind)
+        ).fetchone()[0]
+        conn.executemany(
+            "INSERT INTO sermon_raw_themes (sermon_id, kind, ordinal, raw) VALUES (?, ?, ?, ?)",
+            [(sermon_id, kind, start + i, topics.clean_name(name)) for i, name in enumerate(names)],
+        )
+
+
+def derive_all(conn):
+    """Derive every sermon's topics from its raw terms, in id order (no commit)."""
+    for (sermon_id,) in conn.execute("SELECT id FROM sermons ORDER BY id").fetchall():
+        topics.derive_sermon_topics(conn, sermon_id)
+
+
 def build(path):
     messages = make_scripture_db.build(path)
     conn = sqlite3.connect(str(path))
@@ -63,13 +85,8 @@ def build(path):
             "INSERT INTO series (name, folder_path) VALUES (?, ?)", (name, f"Series/{name}")
         ).lastrowid
         conn.executemany("UPDATE sermons SET series_id = ? WHERE id = ?", [(series_id, i) for i in sermon_ids])
-    for sermon_id, themes in THEMES.items():
-        for theme in themes:
-            theme_id = conn.execute("INSERT INTO themes (theme_name) VALUES (?)", (theme,)).lastrowid
-            conn.execute("INSERT INTO sermon_themes (sermon_id, theme_id) VALUES (?, ?)", (sermon_id, theme_id))
-    for sermon_id, category in CATEGORIES.items():
-        category_id = conn.execute("INSERT INTO categories (category_name) VALUES (?)", (category,)).lastrowid
-        conn.execute("INSERT INTO sermon_categories (sermon_id, category_id) VALUES (?, ?)", (sermon_id, category_id))
+    add_raw_terms(conn, "theme", THEMES)
+    add_raw_terms(conn, "category", {sermon_id: [name] for sermon_id, name in CATEGORIES.items()})
     for sermon_id, metadata in METADATA.items():
         value = metadata if isinstance(metadata, str) else json.dumps(metadata)
         conn.execute("UPDATE sermons SET additional_metadata = ? WHERE id = ?", (value, sermon_id))
@@ -79,8 +96,7 @@ def build(path):
     )
     for sermon_id, body in BODIES.items():
         search_index.store_body(conn, sermon_id, body)
-    # The old tables were written: bring the topic tables (v6) in step
-    topics.import_legacy_terms(conn)
+    derive_all(conn)
     search_index.rebuild(conn)
     conn.commit()
     conn.close()

@@ -1,8 +1,7 @@
 'use strict';
 
-// src/utils/config.js: the 2.0 move to the new UI. Before 2.0 every save
-// wrote the then-default uiVersion 'legacy', so only a choice made through
-// switch-ui (uiVersionChosen) keeps the legacy UI.
+// src/utils/config.js: settings retired with the classic interface, and the
+// API key at rest.
 // Run: node --test tests/js/*.test.js
 
 const test = require('node:test');
@@ -33,23 +32,20 @@ function loadConfigManager(dir) {
   }
 }
 
-test('uiVersion: the new UI unless the user chose the legacy one', () => {
+test('the classic interface’s settings are dropped on load, so the next save leaves them out', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-config-'));
   try {
     const config = loadConfigManager(dir);
     const file = path.join(dir, 'config.json');
-    const loaded = (saved) => {
-      fs.writeFileSync(file, JSON.stringify(saved));
-      return config.load().uiVersion;
-    };
-    assert.equal(config.load().uiVersion, 'v2'); // no config file yet
-    assert.equal(loaded({}), 'v2');
-    assert.equal(loaded({ uiVersion: 'legacy' }), 'v2'); // written by a 1.x save
-    assert.equal(loaded({ uiVersion: 'legacy', uiVersionChosen: true }), 'legacy');
-    assert.equal(loaded({ uiVersion: 'v2', uiVersionChosen: true }), 'v2');
-    // Other settings are untouched
-    fs.writeFileSync(file, JSON.stringify({ uiVersion: 'legacy', theme: 'light' }));
-    assert.equal(config.load().theme, 'light');
+    fs.writeFileSync(file, JSON.stringify({ uiVersion: 'legacy', uiVersionChosen: true, theme: 'light' }));
+    const loaded = config.load();
+    assert.equal('uiVersion' in loaded, false);
+    assert.equal('uiVersionChosen' in loaded, false);
+    assert.equal(loaded.theme, 'light'); // other settings are untouched
+    assert.equal('uiVersion' in config.publicConfig(), false);
+    config.update({ theme: 'dark' });
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual([saved.theme, 'uiVersion' in saved, 'uiVersionChosen' in saved], ['dark', false, false]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

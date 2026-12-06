@@ -7,44 +7,26 @@ const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries'
 const { compareWithIndex, inspectSermonFolder } = require('./library-scan');
 const isDev = process.argv.includes('--dev');
 
-// ===== Renderer selection =====
-// Two renderers ship for one more release: the Svelte app (src/renderer,
-// built to renderer-dist/; the default from 2.0) and the original one
-// (src/renderer-legacy). Config `uiVersion` picks one; --legacy-ui and
-// --new-ui override it for a single launch.
+// ===== Renderer =====
+// The Svelte app (src/renderer), built by Vite to renderer-dist/; `npm run
+// dev` serves it from the Vite dev server instead.
 const APP_ROOT = path.join(__dirname, '../..');
-const LEGACY_INDEX = path.join(APP_ROOT, 'src/renderer-legacy/index.html');
 const RENDERER_INDEX = path.join(APP_ROOT, 'renderer-dist/index.html');
 // Only a development run may load the renderer from a dev server
 const devServerUrl = !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined;
-
-function uiVersionFor(config) {
-  if (process.argv.includes('--legacy-ui')) return 'legacy';
-  if (process.argv.includes('--new-ui')) return 'v2';
-  return config.uiVersion === 'v2' ? 'v2' : 'legacy';
-}
-let uiVersion = uiVersionFor(configManager.load());
 
 // ===== Theme =====
 // The theme is applied in main before the first paint: nativeTheme decides
 // what prefers-color-scheme reports to the renderer (which follows it), and
 // the window background matches the theme so nothing flashes.
 const THEMES = ['dark', 'light', 'system'];
-const BACKGROUND = { dark: '#0F1115', light: '#F6F5F2', legacy: '#F8F6F2' };
+const BACKGROUND = { dark: '#0F1115', light: '#F6F5F2' };
 
-// The legacy UI has a single light look and no prefers-color-scheme rules,
-// so it keeps the system setting (as before the theme setting existed);
-// only the new UI follows the saved theme
 function applyTheme(theme = configManager.get('theme')) {
-  if (uiVersion !== 'v2') {
-    nativeTheme.themeSource = 'system';
-    return;
-  }
   nativeTheme.themeSource = THEMES.includes(theme) ? theme : 'dark';
 }
 
 function windowBackground() {
-  if (uiVersion === 'legacy') return BACKGROUND.legacy;
   return nativeTheme.shouldUseDarkColors ? BACKGROUND.dark : BACKGROUND.light;
 }
 
@@ -162,29 +144,19 @@ function createWindow() {
   });
 }
 
-// Load the selected renderer into the window. Falls back to the legacy UI
-// when the new one hasn't been built (a development checkout without
-// `npm run build:renderer`), saying so in the console.
-// Whether the new UI can be shown: the Vite server in development, else
-// the built renderer-dist
-const newUiAvailable = () => Boolean(devServerUrl) || fs.existsSync(RENDERER_INDEX);
-
-// Loads the UI for `uiVersion` (falling back to legacy when the new one isn't
-// built), with the theme and window background to match
+// Load the interface: the Vite server in development, else the built
+// renderer-dist. A development checkout that was never built (no `npm run
+// build:renderer`) has nothing to show: say so and quit.
 function loadRenderer() {
   if (!mainWindow) return;
-  if (uiVersion === 'v2' && !newUiAvailable()) {
-    console.error(`New UI not built (${RENDERER_INDEX} missing): run npm run build:renderer. Showing the legacy UI.`);
-    uiVersion = 'legacy';
-  }
-  applyTheme();
-  mainWindow.setBackgroundColor(windowBackground());
-  if (uiVersion === 'v2' && devServerUrl) {
+  if (devServerUrl) {
     mainWindow.loadURL(devServerUrl);
-  } else if (uiVersion === 'v2') {
+  } else if (fs.existsSync(RENDERER_INDEX)) {
     mainWindow.loadFile(RENDERER_INDEX);
   } else {
-    mainWindow.loadFile(LEGACY_INDEX);
+    dialog.showErrorBox('Preach It',
+      `The interface isn’t built (${RENDERER_INDEX} is missing). Run npm run build:renderer, or start it with npm run dev.`);
+    app.quit();
   }
 }
 
@@ -390,16 +362,9 @@ ipcMain.handle('select-file', async (event, title, filters) => {
   return result.filePaths[0] || null;
 });
 
-// Get configuration
-// The new UI never receives the API key itself (publicConfig: whether one is
-// saved, its last characters); the legacy UI still edits it in a text field
-ipcMain.handle('get-config', async (event) => {
-  if (uiVersion === 'legacy') {
-    const { apiKeyEncrypted, ...config } = configManager.load();
-    return config;
-  }
-  return configManager.publicConfig();
-});
+// Get configuration. The renderer never receives the API key itself
+// (publicConfig: whether one is saved, its last characters)
+ipcMain.handle('get-config', async () => configManager.publicConfig());
 
 // Pick up a changed database location or sermon folder after a settings
 // save. Not while the indexer runs: the close handler reloads the database
@@ -415,22 +380,7 @@ async function reloadDatabaseForConfig(config) {
   }
 }
 
-// Save configuration (legacy UI: the whole config object)
-ipcMain.handle('save-config', async (event, config) => {
-  // The key as typed in the legacy form (encrypted on save); an empty field
-  // removes it, so a stored encrypted key isn't carried over, except one that
-  // couldn't be read here (the form showed it empty, it wasn't cleared)
-  const { apiKeyEncrypted, hasApiKey, apiKeyHint, apiKeyStorage, apiKeyUnreadable, ...fields } = config || {};
-  if (!fields.apiKey) {
-    const current = configManager.load();
-    if (current.apiKeyEncrypted && !current.apiKey) fields.apiKeyEncrypted = current.apiKeyEncrypted;
-  }
-  const saved = configManager.save(fields);
-  await reloadDatabaseForConfig(config);
-  return saved;
-});
-
-// Change some settings (new UI). Main merges them into the saved config, so
+// Change some settings. Main merges them into the saved config, so
 // settings saved separately never overwrite each other. Returns
 // {success, data: config} with the config as saved.
 ipcMain.handle('update-config', async (event, changes) => {
@@ -455,31 +405,9 @@ ipcMain.handle('get-app-info', async () => ({
   platform: process.platform,
   isPackaged: app.isPackaged,
   isDev,
-  uiVersion,
   homeDir: app.getPath('home'),
   schemaRequired: DatabaseService.REQUIRED_SCHEMA_VERSION
 }));
-
-// Switch between the new and the legacy UI: saved, then the window reloads
-ipcMain.handle('switch-ui', async (event, version) => {
-  if (!['legacy', 'v2'].includes(version)) {
-    return { success: false, error: 'Unknown UI version' };
-  }
-  if (version === 'v2' && !newUiAvailable()) {
-    return { success: false, error: 'The new interface is not built in this copy of the app (run npm run build:renderer).' };
-  }
-  try {
-    const config = configManager.load();
-    if (!configManager.save({ ...config, uiVersion: version, uiVersionChosen: true })) {
-      return { success: false, error: 'Could not save settings' };
-    }
-    uiVersion = version;
-    loadRenderer();
-    return { success: true };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
 
 // Prompt template operations
 ipcMain.handle('get-prompt-template', async (event) => {
@@ -532,8 +460,8 @@ function launchIndexer(options) {
   try {
     // The API key comes from the saved settings, never from the renderer,
     // and reaches the indexer in its environment rather than on its command
-    // line (where other processes could read it)
-    const { anthropicApiKey: legacyKey, ...indexerOptions } = options;
+    // line (where other processes could read it): one sent anyway is dropped
+    const { anthropicApiKey, ...indexerOptions } = options;
     options = indexerOptions;
     const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
     const config = configManager.load();
@@ -544,7 +472,7 @@ function launchIndexer(options) {
         options.promptTemplate = promptTemplate;
       }
       options.claudeModel = config.claudeModel;
-      const apiKey = config.apiKey || legacyKey || '';
+      const apiKey = config.apiKey || '';
       if (options.enableClaudeIntegration && apiKey) {
         env.ANTHROPIC_API_KEY = apiKey;
       }
@@ -652,9 +580,8 @@ ipcMain.handle('upgrade-database', async () => {
   return launchIndexer({ databaseLocation: databaseService.dbPath, migrateOnly: true });
 });
 
-// Lets a (re)loaded renderer pick up a run that is already in progress
-ipcMain.handle('is-indexer-running', async () => isIndexerRunning());
-// Same, plus whether the run is a database upgrade, so the state is restored right
+// Lets a (re)loaded renderer pick up a run that is already in progress, and
+// whether it is a database upgrade or a topic step, so the state is restored right
 ipcMain.handle('get-indexer-status', async () => ({
   running: isIndexerRunning(),
   migrateOnly: isIndexerRunning() && indexerRunIsUpgrade,
@@ -672,46 +599,12 @@ ipcMain.handle('stop-indexer', async (event) => {
   return { success: false, error: 'No indexer running' };
 });
 
-// ===== Database Service IPC Handlers =====
+// ===== Database status =====
 
-// Open database connection
-handleDatabase('db-open', async (event, dbPath) => {
-  try {
-    // Stored document paths are relative to the configured sermon folder
-    databaseService.setRootFolder(configManager.get('sermonFolder'));
-    await databaseService.open(dbPath);
-    return { success: true };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Close database connection
-handleDatabase('db-close', async (event) => {
-  try {
-    databaseService.close();
-    return { success: true };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Check database connection status
-handleDatabase('db-is-connected', async (event) => {
-  return databaseService.isConnected();
-});
-
-// Health check
-handleDatabase('db-health', async (event) => {
-  try {
-    return { success: true, data: databaseService.healthCheck() };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
+handleDatabase('db-is-connected', async () => databaseService.isConnected());
 
 // Schema version of the open database vs. the version this app requires
-handleDatabase('db-schema-status', async (event) => {
+handleDatabase('db-schema-status', async () => {
   try {
     if (!databaseService.isConnected()) {
       return { success: true, data: null };
@@ -722,134 +615,7 @@ handleDatabase('db-schema-status', async (event) => {
   }
 });
 
-// Get statistics
-handleDatabase('db-statistics', async (event) => {
-  try {
-    return { success: true, data: databaseService.getStatistics() };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Search by category
-handleDatabase('db-search-category', async (event, category) => {
-  try {
-    return { success: true, data: databaseService.searchByCategory(category) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Search by theme
-handleDatabase('db-search-theme', async (event, theme) => {
-  try {
-    return { success: true, data: databaseService.searchByTheme(theme) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Search by scripture
-handleDatabase('db-search-scripture', async (event, reference) => {
-  try {
-    return { success: true, data: databaseService.searchByScripture(reference) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Search by book
-handleDatabase('db-search-book', async (event, book) => {
-  try {
-    return { success: true, data: databaseService.searchByBook(book) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Full-text search
-handleDatabase('db-search-fulltext', async (event, query) => {
-  try {
-    return { success: true, data: databaseService.fulltextSearch(query) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Get all themes
-handleDatabase('db-themes', async (event) => {
-  try {
-    return { success: true, data: databaseService.getAllThemes() };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Get all categories
-handleDatabase('db-categories', async (event) => {
-  try {
-    return { success: true, data: databaseService.getAllCategories() };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Get all scriptures
-handleDatabase('db-scriptures', async (event) => {
-  try {
-    return { success: true, data: databaseService.getAllScriptures() };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Get all series
-handleDatabase('db-series', async (event) => {
-  try {
-    return { success: true, data: databaseService.getAllSeries() };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Get series sermons
-handleDatabase('db-series-sermons', async (event, seriesId) => {
-  try {
-    return { success: true, data: databaseService.getSeriesSermons(seriesId) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-
-// Paginated sermons for infinite scroll
-handleDatabase('db-sermons-page', async (event, limit, offset) => {
-  try {
-    return { success: true, data: databaseService.getSermonsPage(limit, offset) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Series metadata (without sermons)
-handleDatabase('db-series-metadata', async (event) => {
-  try {
-    return { success: true, data: databaseService.getSeriesMetadata() };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Get sermons by series ID
-handleDatabase('db-sermons-by-series', async (event, seriesId) => {
-  try {
-    return { success: true, data: databaseService.getSermonsBySeries(seriesId) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-handleDatabase('db-last-indexed', async (event) => {
+handleDatabase('db-last-indexed', async () => {
   try {
     return { success: true, data: databaseService.getLastIndexed() };
   } catch (error) {
@@ -857,56 +623,9 @@ handleDatabase('db-last-indexed', async (event) => {
   }
 });
 
-handleDatabase('db-sermon-details', async (event, sermonId) => {
-  try {
-    return { success: true, data: databaseService.getSermonDetails(sermonId) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-handleDatabase('db-update-sermon', async (event, sermonId, updates) => {
-  // Edits go to sermon_overrides, which the indexer never writes, but stay
-  // blocked while it runs: a --reindex run deletes sermons (and so their
-  // overrides), and the connection is reopened when the run ends
-  if (isIndexerRunning()) {
-    return { success: false, error: INDEXER_BUSY_ERROR };
-  }
-  try {
-    databaseService.updateSermon(sermonId, updates);
-    return { success: true };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Drop a user's edit of one field (back to the indexed value)
-handleDatabase('db-revert-sermon-field', async (event, sermonId, field) => {
-  if (isIndexerRunning()) {
-    return { success: false, error: INDEXER_BUSY_ERROR };
-  }
-  try {
-    return { success: true, data: databaseService.revertSermonField(sermonId, field) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-handleDatabase('db-toggle-archive', async (event, sermonId) => {
-  if (isIndexerRunning()) {
-    return { success: false, error: INDEXER_BUSY_ERROR };
-  }
-  try {
-    const newStatus = databaseService.toggleArchive(sermonId);
-    return { success: true, data: newStatus };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// ===== Query layer (new UI; shapes in src/main/db/queries/types.js) =====
-// search:query, scripture:*, sermons:*, series:list, locations:list,
-// stats:overview: read-only, same {success, data|error} envelope as above
+// ===== Query layer (shapes in src/main/db/queries/types.js) =====
+// search:query, scripture:*, sermons:*, series:list, locations:*,
+// stats:overview, topics:*: read-only, same {success, data|error} envelope as above
 for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
   handleDatabase(channel, async (event, ...args) => {
     try {
@@ -917,8 +636,8 @@ for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
   });
 }
 
-// Writes for the new UI (sermons:update, sermons:revert, sermons:setArchived):
-// blocked while the indexer runs, like the legacy edit channels
+// Writes (sermons:*, topics:*, groups:*, suggestions:*, locations:merge|separate|dismiss):
+// blocked while the indexer runs
 for (const [channel, handler] of Object.entries(WRITE_HANDLERS)) {
   handleDatabase(channel, async (event, ...args) => {
     if (isIndexerRunning()) {
@@ -1050,18 +769,15 @@ ipcMain.handle('choose-new-database', async (event, defaultFolder) => {
 // Keyed by sermon id: the path is resolved here from the database, so the
 // renderer can only open documents that are in the library.
 function resolveSermonDocument(sermonId) {
-  const sermon = databaseService.getSermonDetails(sermonId);
-  if (!sermon) {
-    throw new Error('Sermon not found');
-  }
-  if (!sermon.absolute_path || !fs.existsSync(sermon.absolute_path)) {
-    throw new Error(`Document not found: ${sermon.absolute_path || sermon.filepath}`);
+  const { filepath, absolutePath } = databaseService.documentPath(sermonId);
+  if (!absolutePath || !fs.existsSync(absolutePath)) {
+    throw new Error(`Document not found: ${absolutePath || filepath}`);
   }
   // Only ever hand Word documents to the OS, whatever the database says
-  if (!/\.(docx?|docm)$/i.test(sermon.absolute_path)) {
+  if (!/\.(docx?|docm)$/i.test(absolutePath)) {
     throw new Error('Not a Word document');
   }
-  return sermon.absolute_path;
+  return absolutePath;
 }
 
 ipcMain.handle('open-document', async (event, sermonId) => {

@@ -1,14 +1,15 @@
 # Upgrade Guide: moving your library to the new Preach It
 
-Do this once, after the UI refresh is finished and built.
+Do this once. The UI refresh is finished: this guide takes a 1.x library to the current release.
 
-**Current state:** up to date through Phase 5, app version 2.2.0, database schema v7 (Phase 4 adds the topic tables, Phase 5 the location names). Phase 6 is not built yet. This guide gets updated as each phase lands.
+**Current state:** complete (Phases 0–6), app version 2.3.0, database schema v8. Phase 4 added the topic tables, Phase 5 the location names, and Phase 6 removed the classic interface and the tables only it read. [Release notes](release-notes-2.md) has what each database version changes, every backup file, and the optional Claude passes.
 
 ## 1. Before you start
 1. Quit Preach It.
 2. Make sure OneDrive shows the database folder as fully synced. Don't upgrade while a sync is in progress.
 3. Make your own copy of `sermon_index.db`, for example `sermon_index.db.before-upgrade`. The app also makes a backup, but a copy you made yourself is the easiest way back.
 4. Your settings stay where they are, in `~/.sermon-index/config.json`, and the new version reads them unchanged.
+5. If another computer also opens this library (it syncs through OneDrive), install the new version there too before upgrading. An older version can't index an upgraded database, and 2.2 can't open documents from one.
 
 ## 2. Build and install
 From `src/Application/App/electron`:
@@ -21,8 +22,8 @@ npm run build:mac                   # creates dist/Preach It-<version>-arm64.dmg
 Open the DMG and drag Preach It into Applications, replacing the old app. The build is not Developer ID signed, so macOS will block the first launch. Allow it in System Settings → Privacy & Security → **Open Anyway**.
 
 ## 3. Upgrade the database
-1. Open Preach It. A banner says the database needs an upgrade (from v0 to the current version).
-2. Click **Upgrade database**. Before it changes anything, it writes `sermon_index.db.pre-v<N>.backup` next to the database. It takes a few seconds.
+1. Open Preach It. A banner says the database needs an upgrade (from v0, or from the version an earlier 2.x left it at, to v8).
+2. Click **Upgrade database**. Before it changes anything, it writes `sermon_index.db.pre-v8.backup` next to the database. It takes a few seconds. The last step (v8) removes tables only the classic interface read; their data is already in the newer tables, and the upgrade warns in the Indexing log if any sermon's isn't.
 3. Run **one normal index** with Claude off. This fills in each sermon's body text for full-text search and costs nothing.
 
 **Your API key moves to the Keychain.** On the first launch, the app encrypts the Anthropic API key from `config.json` with the macOS Keychain and removes the plain-text copy. macOS may ask to let Preach It use its "Safe Storage" Keychain item: click **Always Allow**. Because the build isn't Developer ID signed, macOS can ask again after you install a new build. If you click Deny, or the key can't be read for another reason, Settings → AI says so: enter the key again there. Settings only shows the key's last four characters from now on.
@@ -59,9 +60,8 @@ From 2.0 the app opens in the new interface, even if you used the original one b
 2. Press **⌘K** anywhere to search: a passage (`Rom 8`), words (`forgiveness`), or both (`rom 8 suffering`). **Scriptures** browses by book, chapter and verse. **⌘/** lists the shortcuts.
 3. **Topics** lists the topics by group with sermon counts. Choose one to see its sermons, or several to find sermons with all of them (or any, with the switch). Words, year and book narrow it further. In a sermon's detail pane, **Edit topics** changes its topics; re-indexing keeps your choice, and **Revert** goes back to Claude's.
 4. **Overview** is the start page: recently preached, this week in past years, sermons per year, Bible coverage, and how many documents in the sermon folder are new or changed since the last index run (with **Index now**).
-5. The original interface is still there for this release: Settings → Interface → **Use classic interface** (its Settings has a button to come back). The next release removes it.
 
-Your settings, edits and archived sermons are shared by both interfaces. Edits made in the new one are stored the same way (as overrides), so the original interface shows them too.
+The classic interface is gone from 2.3: the app always opens in this one, and Settings no longer offers to switch.
 
 ## 8. Check it worked
 - [ ] The upgrade banner is gone.
@@ -79,10 +79,11 @@ Your settings, edits and archived sermons are shared by both interfaces. Edits m
 ## 9. If something goes wrong
 1. Quit the app.
 2. Rename the broken `sermon_index.db` out of the way.
-3. Put back your copy from step 1.3, or the newest `sermon_index.db.pre-v<N>.backup` (renamed to `sermon_index.db`). If only the topic step went wrong, the oldest `sermon_index.db.pre-topics-….backup` is the database just before the first **Apply** (each later Apply leaves a newer one).
+3. Put back your copy from step 1.3, or the newest `sermon_index.db.pre-v<N>.backup` (renamed to `sermon_index.db`). To go back to 2.2, restore `pre-v8`: 2.2 can browse a v8 database but can't index it or open documents from it. If only the topic step went wrong, the oldest `sermon_index.db.pre-topics-….backup` is the database just before the first **Apply** (each later Apply leaves a newer one).
 4. Reinstall the previous app version if you need to keep working in the meantime.
 
 ## Added by later phases
 <!-- Add each phase's upgrade steps here as it lands (new migrations, re-index needs, settings changes). -->
 - Phase 4 (2.1.0): the topic tables come with the same **Upgrade database** step (schema v6); the topic step is section 5.
 - Phase 5 (2.2.0): the location tables come with the same **Upgrade database** step (schema v7); merging names is section 6. The API key moves into the Keychain on first launch (section 3). The new first-run setup only opens by itself when no sermon folder is set, so it never appears for an existing library (even if OneDrive hasn't synced the database yet).
+- Phase 6 (2.3.0): the classic interface is removed, and **Upgrade database** (schema v8) drops the tables only it read; nothing else to do. A library already on 2.2 sees the banner once more (7 → 8, backup `pre-v8`). On the real library every scripture citation, theme and category was confirmed to be in the newer tables first, so the upgrade warns about nothing. The classic interface's setting is removed from `config.json` the next time a setting is saved.

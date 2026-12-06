@@ -205,7 +205,8 @@ def test_legacy_database_rebuilds_books_and_fixes_scripture_rows(tmp_path):
     old_refs = conn.execute("SELECT id, reference, chapter, verse_start, verse_end FROM scriptures").fetchall()
     assert conn.execute("SELECT 1 FROM sqlite_sequence WHERE name = 'bible_books'").fetchone()
 
-    assert run_migrations(conn, path) == (0, CURRENT_VERSION)
+    # Up to v3 only: v8 drops the old scriptures table this fixes
+    assert run_migrations(conn, path, migrations=MIGRATIONS[:3]) == (0, 3)
 
     assert book_rows(conn) == book_rows_of_fresh(tmp_path)
     assert len(alias_rows(conn)) >= 400
@@ -264,10 +265,10 @@ def test_runner_applies_it_once(tmp_path):
     path = tmp_path / "legacy.db"
     build_legacy_db(path)
     conn = connect(path)
-    run_migrations(conn, path)
+    run_migrations(conn, path, migrations=MIGRATIONS[:3])
     before = (book_rows(conn), alias_rows(conn), conn.execute("SELECT * FROM scriptures").fetchall())
 
-    assert run_migrations(conn, path) == (CURRENT_VERSION, CURRENT_VERSION)
+    assert run_migrations(conn, path, migrations=MIGRATIONS[:3]) == (3, 3)
 
     assert (book_rows(conn), alias_rows(conn), conn.execute("SELECT * FROM scriptures").fetchall()) == before
     assert conn.execute("SELECT version, name FROM schema_version WHERE version = 3").fetchall() == [
@@ -321,34 +322,3 @@ def test_works_in_the_packaged_scripts_layout(tmp_path):
     assert result.returncode == 0, result.stderr
     lines = result.stdout.split()
     assert "".join(lines[:2]) == "(0,%d)" % CURRENT_VERSION and int(lines[2]) >= 400
-
-
-# ---------------------------------------------------------------- the indexer
-
-def test_indexer_stores_canonical_book_and_testament(tmp_path):
-    import sermon_indexer
-
-    path = tmp_path / "sermon_index.db"
-    settings = sermon_indexer.IndexerSettings(documents_dir="", db_path=str(path), migrate_only=True)
-    indexer = sermon_indexer.EnhancedSermonIndexer(settings)
-    try:
-        for reference, book in [
-            ("Psalm 23", "Psalm"), ("Psalms 1:1-3", "psalms"), ("1 Cor 13:4", "1 Cor"),
-            ("Song of Songs 2:4", "Song of Songs"), ("Hezekiah 1", "Hezekiah"), ("John 3:16", ""),
-        ]:
-            indexer._get_or_create_scripture(reference, book)
-        rows = indexer.conn.execute(
-            "SELECT reference, book, testament FROM scriptures ORDER BY id"
-        ).fetchall()
-    finally:
-        indexer.close()
-
-    assert [tuple(r) for r in rows] == [
-        ("Psalm 23", "Psalms", "OT"),
-        ("Psalms 1:1-3", "Psalms", "OT"),
-        ("1 Cor 13:4", "1 Corinthians", "NT"),
-        ("Song of Songs 2:4", "Song of Solomon", "OT"),
-        ("Hezekiah 1", "Hezekiah", None),
-        ("John 3:16", "", None),
-    ]
-

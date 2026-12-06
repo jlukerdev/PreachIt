@@ -59,11 +59,10 @@ export interface ProposalFile {
 }
 
 export type Theme = 'dark' | 'light' | 'system';
-export type UiVersion = 'legacy' | 'v2';
 
 /**
  * ~/.sermon-index/config.json (src/utils/config.js) as main gives it to the
- * new UI (publicConfig): never the API key itself.
+ * renderer (publicConfig): never the API key itself.
  */
 export interface AppConfig {
   /** an API key is saved */
@@ -82,7 +81,6 @@ export interface AppConfig {
   claudeModel: string;
   libraryFolders: string[];
   theme: Theme;
-  uiVersion: UiVersion;
   /** the first-run setup is done (or a library was already open) */
   setupComplete: boolean;
   windowBounds?: { x: number; y: number; width: number; height: number };
@@ -107,7 +105,6 @@ export interface AppInfo {
   platform: string;
   isPackaged: boolean;
   isDev: boolean;
-  uiVersion: UiVersion;
   homeDir: string;
   schemaRequired: number;
 }

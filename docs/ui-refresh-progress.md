@@ -1,6 +1,6 @@
 # UI Refresh: Progress
 
-Tracks [ui-refresh-plan.md](ui-refresh-plan.md). Phases 0–1 built on `feature/ui-refresh-ph0-1`, merged into `ui-refresh-plan` (fd0dd7f). Phase 2 built on `feature/ui-refresh-ph2`, merged into `ui-refresh-plan` (PR #2, f7e709b). Phase 3 built on `feature/ui-refresh-ph3`, merged into `ui-refresh-plan` (PR #3, 2367c82). Phase 4 built on `feature/ui-refresh-ph4`.
+Tracks [ui-refresh-plan.md](ui-refresh-plan.md). Phases 0–1 built on `feature/ui-refresh-ph0-1`, merged into `ui-refresh-plan` (fd0dd7f). Phase 2 built on `feature/ui-refresh-ph2`, merged into `ui-refresh-plan` (PR #2, f7e709b). Phase 3 built on `feature/ui-refresh-ph3`, merged into `ui-refresh-plan` (PR #3, 2367c82). Phase 4 built on `feature/ui-refresh-ph4` (PR #4). Phase 5 built on `feature/ui-refresh-ph5`, merged into `ui-refresh-plan` (PR #5, 0fd9d97). Phase 6 built on `feature/ui-refresh-ph6`.
 Each task: implement → code review → fixes → commit. Any task that changes what upgrading requires also updates [upgrade-guide.md](upgrade-guide.md).
 
 ## Phase 0: Quick wins and data safety
@@ -237,6 +237,31 @@ One implementation commit again (the dashboard, setup, location names and the vi
 - **In the app** (CDP): the upgrade 6 → 7 from the banner; the dashboard; Settings › Locations merge, separate, dismiss; the key encrypted on first launch and shown as "saved …0000, macOS Keychain"; a fresh setup from folder to Overview (5 documents indexed, `setupComplete` saved); axe clean in both themes; no console errors.
 - **DMG:** `npm run build:mac` builds `Preach It-2.2.0-arm64.dmg` (ad-hoc signed). The packaged app runs under the production CSP, its bundled Python upgraded a v6 copy to v7 from the banner, and the dashboard and Settings › Locations render, with no console errors.
 - **Not verified here:** Developer ID signing and the Windows build (the Windows safeStorage uses DPAPI).
+
+## Phase 6: Cleanup and docs
+
+One implementation commit (removing the classic interface touches main, preload, config, the database service and the tests together; the table drop needs the indexer, the fixtures and the tests in step), with the review fixes folded in. Commit c306a86.
+
+| Task | Status | Commit | Notes |
+|---|---|---|---|
+| 6.1 Delete the classic interface, the old tables, dead code | Done | c306a86 | `src/renderer-legacy/` and `src/utils/processManager.js` (never required) deleted. Main: one renderer (a checkout never built says so and quits instead of falling back), no `uiVersion`/`--legacy-ui`/`--new-ui`, `switch-ui`, `save-config`, `is-indexer-running` or the 19 legacy `db-*` channels (kept: `db-is-connected`, `db-schema-status`, `db-last-indexed`). Preload: those, `storage` and `onNavigate` (main never sent `navigate`) gone; a test now fails on any channel main handles that the preload doesn't call, or the reverse, and on a bridge function `api.ts` doesn't declare. `DatabaseService`: 1,580 → 546 lines, the legacy query methods gone (the query layer has its own); `documentPath(id)` for Open/Reveal. Config: `uiVersion`/`uiVersionChosen` dropped on load, so the next save leaves them out. Settings: the Classic interface row. m0008 drops `themes`, `categories`, `scriptures`, `sermon_themes`, `sermon_categories`, `sermon_scriptures` (after checking each sermon's data is in `sermon_raw_themes` / `scripture_refs`, warning otherwise; the runner's `pre-v8` backup has them); the indexer no longer writes them; `topics.import_legacy_terms` gone (the fixtures write raw terms). Version 2.3.0, schema v8 |
+| 6.2 CLAUDE.md, README.md, BUILD_INSTRUCTIONS.md | Done | c306a86 | New stack and commands, schema through v8, the query layer. `build:win` doesn't bundle Python (only `npm run build`'s `prebuild` and `build:mac` do): corrected in CLAUDE.md, BUILD_INSTRUCTIONS.md (a table of what each script does), `Env Setup Readme.md` and the setup scripts' hints (they named a QUICKSTART.md that doesn't exist) |
+| 6.3 Release notes | Done | c306a86 | `docs/release-notes-2.md`: each schema version v1–v8 and the release it came in, every backup file (`pre-v<N>` is named for the version upgraded to, one per upgrade run), settings changes, the optional passes with their Claude cost (roles, full re-analysis, consolidation) and the free ones, a per-release summary |
+
+**Code review** (one reviewer, the whole diff; it ran the suites and migrated a v0 database straight to v8). Fixed:
+- m0008 skipped both of its checks if any one old table was already missing; each check now runs when its own two tables exist, and themes and categories are checked separately.
+- Its warning counted empty references and names, which v4 and v6 skipped on purpose (a false alarm); and it said re-indexing restores the data, but a normal run skips unchanged documents (it now says Full re-index or `--reanalyze`). Its docstring claimed a value-by-value check; it says what is checked.
+- The docs said 2.2 refuses a v8 database. It opens it with a "newer Preach It" banner: browsing works, but indexing is refused and Open/Reveal fail (2.2 reads `themes`). The release notes and upgrade guide say so, and that every computer sharing the library needs 2.3 first.
+- CLAUDE.md still said the root folder is set on `db-open` and `save-config` (both removed).
+
+**Tests changed with it:** `scripture_search.test.js` and `fulltext_search.test.js` tested the removed `DatabaseService` search methods; ported to the query layer (passage ranking, coverage and boundaries, book counts, citations; text hits, snippets, paging, and the index staying in step with edits and archiving). Cases only the classic search had (text fallback for unparsed references, the scripture listing, statistics) went with it. Python tests that checked v3's fixes to the `scriptures` table now migrate to v3 only; the indexer tests no longer check the old tables; new tests for m0008 (drop, the warning, the backup).
+
+**Phase 6 acceptance** (v2.3.0), on copies of the real library:
+- **No data only in the old tables:** on a v7 copy, every one of the 2,612 old scripture citations has a `scripture_refs` row with its text, and each of the 780 themes and 260 categories a raw term; the upgrade to v8 reported nothing. After it the full-text index passes its integrity check.
+- **Earlier acceptance on the v8 copy:** Phase 1 passes. Phase 4 passes, with the proposal file copied beside the copy. Phase 5 passes except "OGBC is suggested", because OGBC is already merged in the real library (it fails the same way on the v7 copy).
+- **In the app** (CDP, a v7 copy, a config that had chosen the classic interface): opens in the new interface, offers 7 → 8, upgrades (writing `pre-v8`), Overview/Sermons/Settings render with no Classic row, an edit and its revert keep search in step, Open/Reveal refuse an unknown sermon, a settings save drops `uiVersion` from `config.json`; no console errors.
+- **DMG:** `npm run build:mac` builds `Preach It-2.3.0-arm64.dmg` (ad-hoc signed); `app.asar` holds `renderer-dist`, `src/main` and `src/utils` only, and the bundled Python upgraded a v7 copy to v8 (`pre-v8` written). Driving the packaged app over CDP stopped at macOS's Keychain prompt for the new signature (expected for an ad-hoc build), so its interface wasn't exercised here.
+- **Not verified here:** the Windows build.
 
 **Phase 0 acceptance** (v1.0.5): re-index keeps id + archived (scripted test against a temp library); clicking all 8 nav items loads the DB once (CDP check, `[db]` log); Open/Reveal wired with error path checked. Open-in-Word was not launched in automated checks. Note for release: a summary edited in the app is still overwritten when Claude re-analyses a changed document, until overrides land in 1.3.
 

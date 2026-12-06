@@ -27,7 +27,6 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from migrations import MigrationError, run_migrations  # noqa: E402
-from scripture_parser import normalize_alias  # noqa: E402
 from scripture_refs import (  # noqa: E402
     citations_from_analysis, merge_roles, parser_from_db, promote_heading_reference, reparse_all,
     stored_citations, write_citations,
@@ -290,10 +289,7 @@ class EnhancedSermonIndexer:
 
         # Delete all data from tables (in correct order to respect foreign keys)
         cursor.execute("DELETE FROM sermon_text")
-        cursor.execute("DELETE FROM sermon_scriptures")
         cursor.execute("DELETE FROM scripture_refs")  # re-derived from the new analysis
-        cursor.execute("DELETE FROM sermon_categories")
-        cursor.execute("DELETE FROM sermon_themes")
         # The topic vocabulary (topics, groups, aliases, rejected names) stays;
         # each sermon's topics are derived again as it is re-analysed
         cursor.execute("DELETE FROM sermon_topics")
@@ -302,9 +298,6 @@ class EnhancedSermonIndexer:
         cursor.execute("DELETE FROM sermon_overrides")
         cursor.execute("DELETE FROM sermons")
         cursor.execute("DELETE FROM series")
-        cursor.execute("DELETE FROM scriptures")
-        cursor.execute("DELETE FROM categories")
-        cursor.execute("DELETE FROM themes")
         # (keeps the record that a curated topic vocabulary is in use, and the
         # location merges the user dismissed; locations themselves aren't
         # tied to sermons and stay)
@@ -312,7 +305,7 @@ class EnhancedSermonIndexer:
                        (topics.APPLIED_KEY, LOCATION_MERGES_DISMISSED_KEY))
         
         # Reset autoincrement counters
-        cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('series', 'sermons', 'themes', 'categories', 'scriptures')")
+        cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('series', 'sermons')")
 
         if preserved["overrides"] or preserved["archived"] or preserved["topics"]:
             cursor.execute(
@@ -857,91 +850,6 @@ class EnhancedSermonIndexer:
         
         return None
     
-    def _resolve_book(self, book_name: str) -> Tuple[str, Optional[str]]:
-        """
-        Canonical name and testament for a book name or alias, via book_aliases.
-
-        "Psalm" -> ("Psalms", "OT"), "1 Cor" -> ("1 Corinthians", "NT"). An
-        unknown name is returned unchanged with testament None.
-        """
-        row = self.conn.execute(
-            "SELECT b.book_name, b.testament FROM book_aliases a "
-            "JOIN bible_books b ON b.id = a.book_id WHERE a.alias = ?",
-            (normalize_alias(book_name),),
-        ).fetchone()
-        if row:
-            return row[0], row[1]
-        return book_name, None
-
-    def _get_or_create_category(self, category_name: str) -> int:
-        """Get category ID or create if doesn't exist."""
-        cursor = self.conn.cursor()
-        cursor.execute("SELECT id FROM categories WHERE category_name = ? COLLATE NOCASE", (category_name,))
-        result = cursor.fetchone()
-        
-        if result:
-            return result[0]
-        
-        cursor.execute("INSERT INTO categories (category_name) VALUES (?)", (category_name,))
-        return cursor.lastrowid
-    
-    def _get_or_create_theme(self, theme_name: str) -> int:
-        """Get theme ID or create if doesn't exist."""
-        cursor = self.conn.cursor()
-        cursor.execute("SELECT id FROM themes WHERE theme_name = ? COLLATE NOCASE", (theme_name,))
-        result = cursor.fetchone()
-        
-        if result:
-            return result[0]
-        
-        cursor.execute("INSERT INTO themes (theme_name) VALUES (?)", (theme_name,))
-        return cursor.lastrowid
-    
-    def _get_or_create_scripture(self, reference: str, book: str) -> int:
-        """Get scripture ID or create if doesn't exist."""
-        cursor = self.conn.cursor()
-        cursor.execute("SELECT id FROM scriptures WHERE reference = ?", (reference,))
-        result = cursor.fetchone()
-        
-        if result:
-            return result[0]
-        
-        # Parse reference - book is already provided, extract chapter and verses
-        # Matches: "Genesis 1", "John 3:16", "1 Samuel 2:4-8", "Genesis 35-45", or just "1", "3:16", "8:28-30"
-        pattern = r'^(?:(?:\d\s)?[A-Za-z\s]+?\s+)?(\d+)(?::(\d+)(?:-(\d+))?|-(\d+))?$'
-        match = re.match(pattern, reference.strip())
-        
-        if match:
-            chapter = int(match.group(1))
-            
-            # Check if this is a chapter range (group 4) or verse reference (group 2)
-            if match.group(4):  # Chapter range like "35-45"
-                verse_start = None
-                verse_end = None
-            elif match.group(2):  # Verse reference like "3:16" or "8:28-30"
-                verse_start = int(match.group(2))
-                verse_end = int(match.group(3)) if match.group(3) else verse_start
-            else:  # Just chapter like "1"
-                verse_start = None
-                verse_end = None
-        else:
-            # If pattern doesn't match, set all to None
-            chapter = None
-            verse_start = None
-            verse_end = None
-        
-        # Store the canonical book name ("Psalm" -> "Psalms") and its testament
-        testament = None
-        if book:
-            book, testament = self._resolve_book(book)
-        
-        cursor.execute("""
-            INSERT INTO scriptures (reference, book, chapter, verse_start, verse_end, testament)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (reference, book, chapter, verse_start, verse_end, testament))
-        
-        return cursor.lastrowid
-    
     def _backup_database(self):
         """Create a backup copy of the database with a standard name."""
         try:
@@ -993,7 +901,7 @@ class EnhancedSermonIndexer:
                         document: search_index.DocumentText, analysis: Optional[Dict]) -> Tuple[int, bool]:
         """
         Upsert one document: its sermons row, and (with an analysis) its
-        category, themes and scripture citations; its body text; and its
+        topics and scripture citations; its body text; and its
         search-index entry. No commit. Returns (sermon_id, whether the row is new).
 
         Without an analysis (Claude off), previously analysed fields are left
@@ -1018,7 +926,7 @@ class EnhancedSermonIndexer:
         )
 
         # Upsert keyed on filepath: an existing sermon keeps its id, its
-        # archived flag and (unless re-analysed) its themes/scriptures.
+        # archived flag and (unless re-analysed) its topics and scriptures.
         if analysis is None:
             cursor.execute("""
                 INSERT INTO sermons
@@ -1070,27 +978,8 @@ class EnhancedSermonIndexer:
             # lastrowid isn't reliable after an upsert that updated; look the id up
             sermon_id = self._sermon_id(relative_path)
 
-            # The sermon was re-analysed, so its relationships are replaced
-            cursor.execute("DELETE FROM sermon_themes WHERE sermon_id = ?", (sermon_id,))
-            cursor.execute("DELETE FROM sermon_categories WHERE sermon_id = ?", (sermon_id,))
-            cursor.execute("DELETE FROM sermon_scriptures WHERE sermon_id = ?", (sermon_id,))
-            # (scripture_refs rows are replaced by write_citations below)
-
-            category = analysis.get('category')
-            if category:
-                category_id = self._get_or_create_category(category)
-                cursor.execute("""
-                    INSERT INTO sermon_categories (sermon_id, category_id)
-                    VALUES (?, ?)
-                """, (sermon_id, category_id))
-
-            # The old tables still get the topics as themes (legacy UI, one release)
-            for theme in analysis.get('themes') or analysis.get('topics') or []:
-                theme_id = self._get_or_create_theme(theme)
-                cursor.execute("""
-                    INSERT OR IGNORE INTO sermon_themes (sermon_id, theme_id)
-                    VALUES (?, ?)
-                """, (sermon_id, theme_id))
+            # The sermon was re-analysed, so its topics and scripture
+            # references are replaced (write_raw_terms and write_citations)
 
             # Topics: what Claude said is kept verbatim, then mapped onto the
             # vocabulary (unless the user chose this sermon's topics)
@@ -1101,17 +990,6 @@ class EnhancedSermonIndexer:
                 self.SendOutput(f"Queued for topic review: {', '.join(queued)}", level="trace")
 
             citations = self._citations_for(analysis.get('scriptures', []), document.body, filepath.name)
-
-            # The old tables are still written for one release: primary = main text
-            for c in citations:
-                scripture_id = self._get_or_create_scripture(c.raw, c.book or '')
-                cursor.execute("""
-                    INSERT INTO sermon_scriptures (sermon_id, scripture_id, context, primary_scripture)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(sermon_id, scripture_id) DO UPDATE SET
-                        primary_scripture = MAX(primary_scripture, excluded.primary_scripture)
-                """, (sermon_id, scripture_id, c.context or '', c.role == 'main'))
-
             written = write_citations(self.conn, self.scripture_parser, sermon_id, citations)
             for failure in written["failures"]:
                 self.SendOutput(
@@ -1307,9 +1185,6 @@ class EnhancedSermonIndexer:
         if pending:
             self.SendOutput(f"Topic names waiting for review (Settings > Topics): {pending}")
         
-        cursor.execute("SELECT COUNT(*) FROM scriptures")
-        self.SendOutput(f"Unique scriptures: {cursor.fetchone()[0]}")
-
         cursor.execute("SELECT COUNT(*), COUNT(*) - COUNT(start_idx) FROM scripture_refs")
         refs, unparsed = cursor.fetchone()
         self.SendOutput(f"Scripture references: {refs} ({unparsed} unparsed)")
@@ -1433,12 +1308,6 @@ class EnhancedSermonIndexer:
 
         search_index.fts_remove(self.conn, sermon_id)
         written = write_citations(self.conn, self.scripture_parser, sermon_id, citations)
-        # The old table's flag follows (rows for added references aren't created there)
-        for c in citations:
-            self.conn.execute("""
-                UPDATE sermon_scriptures SET primary_scripture = ?
-                WHERE sermon_id = ? AND scripture_id IN (SELECT id FROM scriptures WHERE reference = ?)
-            """, (c.role == "main", sermon_id, c.raw))
         search_index.fts_add(self.conn, sermon_id)
         self.conn.commit()
 

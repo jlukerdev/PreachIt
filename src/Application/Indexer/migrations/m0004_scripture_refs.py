@@ -19,7 +19,7 @@ as one row with `raw` set and NULL book/indexes/display, never dropped.
 
 Backfill: every `sermon_scriptures` row (joined to `scriptures`) in insertion
 order; `primary_scripture = 1` becomes role 'main', everything else
-'supporting'. The old tables stay as they are for now.
+'supporting'. The old tables stayed until v8 dropped them.
 
 The backfill uses scripture_parser as it is when this migration runs, built
 from the `bible_books` / `book_aliases` tables. Later parser changes are

@@ -30,7 +30,7 @@
   import TopicSettings from './TopicSettings.svelte';
   import LocationSettings from './LocationSettings.svelte';
   import { bridge, db } from '../lib/api';
-  import { app, canQuery, switchToClassic, updateConfig } from '../lib/stores/app.svelte';
+  import { app, canQuery, updateConfig } from '../lib/stores/app.svelte';
   import { href, route } from '../lib/router.svelte';
   import { indexer } from '../lib/stores/indexer.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
@@ -226,8 +226,6 @@
 
   // ---- Interface
   let shortcutsOpen = $state(false);
-
-  const useClassic = () => switchToClassic();
 </script>
 
 {#if subpage === 'topics'}
@@ -388,13 +386,6 @@
       </Card>
 
       <Card title="Interface" id="interface">
-        <div class="setting">
-          <div>
-            <p class="setting-label">Classic interface</p>
-            <p class="setting-hint">The previous design, kept for this release only. You can switch back from its Settings.</p>
-          </div>
-          <Button onclick={useClassic}>Use classic interface</Button>
-        </div>
         <div class="setting">
           <div>
             <p class="setting-label">Keyboard shortcuts</p>

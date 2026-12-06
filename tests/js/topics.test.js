@@ -347,7 +347,7 @@ test('deleting a sermon removes it and everything on it; the document is reporte
   const id = 9;
   const detail = Q.getSermonDetail(raw, id);
   assert.equal(detail.documentExists, false);    // the fixture's documents aren't on disk
-  const children = ['scripture_refs', 'sermon_text', 'sermon_raw_themes', 'sermon_topics', 'sermon_themes', 'sermon_overrides'];
+  const children = ['scripture_refs', 'sermon_text', 'sermon_raw_themes', 'sermon_topics', 'sermon_overrides'];
   assert.ok(children.some((t) => raw.queryOne(`SELECT COUNT(*) AS n FROM ${t} WHERE sermon_id = ?`, [id]).n > 0));
   assert.equal(Q.WRITE_HANDLERS['sermons:delete'](raw, id), null);
   assert.equal(Q.getSermonDetail(raw, id), null);

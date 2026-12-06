@@ -8,8 +8,8 @@ context and ordinal.
 
 `scripture_refs.raw` is the text of record: `reparse_all` rebuilds the table
 from it (grouped by sermon and ordinal), so re-parsing never needs Claude, the
-documents, or the old `scriptures` / `sermon_scriptures` tables (which are kept
-for one release and then dropped).
+documents, or the old `scriptures` / `sermon_scriptures` tables (dropped in
+schema v8).
 """
 
 import re

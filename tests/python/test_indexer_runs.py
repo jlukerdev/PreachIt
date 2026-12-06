@@ -155,7 +155,7 @@ ROLE_ANALYSIS = {
 }
 
 
-def test_indexer_stores_roles_and_old_primary_flag(tmp_path):
+def test_indexer_stores_roles(tmp_path):
     docs = tmp_path / "docs"
     docs.mkdir()
     make_doc(docs / "A.docx", ["Saved by Grace – Ephesians 2:8-9", "(see Rom 5:8)"])
@@ -169,10 +169,6 @@ def test_indexer_stores_roles_and_old_primary_flag(tmp_path):
         ("Romans 5:8", "mention", "Romans 5:8"),
         ("John 3:23-4:3", "supporting", "John 3:23-4:3"),         # one ref, not split
     ]
-    assert conn.execute("""
-        SELECT sc.reference, ss.primary_scripture FROM sermon_scriptures ss
-        JOIN scriptures sc ON sc.id = ss.scripture_id ORDER BY sc.reference
-    """).fetchall() == [("Ephesians 2:8-9", 1), ("John 3:23-4:3", 0), ("Romans 5:8", 0)]
     conn.close()
 
 
@@ -190,7 +186,7 @@ def test_indexer_promotes_the_heading_reference_when_no_main(tmp_path, capsys):
 
     conn = connect(db_path)
     assert [(r[1], r[2]) for r in refs(conn, 1)] == [("John 3:16", "supporting"), ("Ephesians 2:8-10", "main")]
-    assert conn.execute("SELECT COUNT(*) FROM sermon_scriptures WHERE primary_scripture = 1").fetchone() == (1,)
+    assert conn.execute("SELECT COUNT(*) FROM scripture_refs WHERE role = 'main'").fetchone() == (1,)
     conn.close()
     assert 'using "Ephesians 2:8-10" from its heading' in capsys.readouterr().out
 
@@ -386,7 +382,6 @@ def analysed(tmp_path):
     ids = dict(conn.execute("SELECT filename, id FROM sermons"))
     # As old data was migrated: no main text recorded at all
     conn.execute("UPDATE scripture_refs SET role = 'supporting'")
-    conn.execute("UPDATE sermon_scriptures SET primary_scripture = 0")
     conn.execute("UPDATE sermons SET archived = 1 WHERE filename = 'C.docx'")
     conn.execute("INSERT INTO sermon_overrides (sermon_id, field, value, updated_at) "
                  "VALUES (?, 'title', 'My title', 'now')", (ids["A.docx"],))
@@ -400,8 +395,8 @@ def snapshot(conn):
     return {
         "sermons": conn.execute("SELECT id, title, summary, file_hash, archived FROM sermons ORDER BY id").fetchall(),
         "overrides": conn.execute("SELECT * FROM sermon_overrides").fetchall(),
-        "themes": conn.execute("SELECT * FROM sermon_themes ORDER BY 1, 2").fetchall(),
-        "categories": conn.execute("SELECT * FROM sermon_categories ORDER BY 1, 2").fetchall(),
+        "raw_themes": conn.execute("SELECT * FROM sermon_raw_themes ORDER BY 1, 2, 3").fetchall(),
+        "topics": conn.execute("SELECT * FROM sermon_topics ORDER BY 1, 2").fetchall(),
     }
 
 
@@ -443,10 +438,6 @@ def test_reanalyze_scripture_roles(analysed, monkeypatch, capsys):
     assert [(r[1], r[2]) for r in refs(conn, ids["B.docx"])] == [("James 2:17", "main")]
     # Archived C is untouched
     assert [(r[1], r[2]) for r in refs(conn, ids["C.docx"])] == [("Jude 3", "supporting")]
-    # The old table's flag follows the main role
-    assert dict(conn.execute("""
-        SELECT sc.reference, ss.primary_scripture FROM sermon_scriptures ss JOIN scriptures sc ON sc.id = ss.scripture_id
-    """)) == {"Romans 8:28": 1, "Psalm 23": 0, "James 2:17": 1, "Jude 3": 0}
     # The added reference is searchable, and the index is consistent
     assert conn.execute("SELECT rowid FROM sermons_fts WHERE sermons_fts MATCH 'scriptures : john'").fetchall() == \
         [(ids["A.docx"],)]

@@ -37,7 +37,6 @@ import type {
   TopicBrowseResult,
   TopicSuggestion,
   TopicVocabulary,
-  UiVersion,
   VerseStats,
 } from './types';
 
@@ -48,7 +47,6 @@ interface ElectronAPI {
   getConfig(): Promise<AppConfig>;
   updateConfig(changes: ConfigChanges): Promise<IpcResult<AppConfig>>;
   getAppInfo(): Promise<AppInfo>;
-  switchUi(version: UiVersion): Promise<Ok>;
   selectFolder(title: string): Promise<string | null>;
   selectFile(title: string, filters?: Array<{ name: string; extensions: string[] }>): Promise<string | null>;
   listClaudeModels(apiKey?: string): Promise<{ success: boolean; models?: ClaudeModel[]; error?: string }>;

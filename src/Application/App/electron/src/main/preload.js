@@ -1,5 +1,4 @@
-// Shared by both renderers (src/renderer and src/renderer-legacy): the only
-// surface either has to the main process. The new UI's typed view of it is
+// The renderer's only surface to the main process. Its typed view is
 // src/renderer/lib/api.ts.
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -13,12 +12,9 @@ const subscribe = (channel, callback) => {
 contextBridge.exposeInMainWorld('electronAPI', {
   // Configuration management
   getConfig: () => ipcRenderer.invoke('get-config'),
-  saveConfig: (config) => ipcRenderer.invoke('save-config', config),
   // Merge some settings into the saved config ({success, data: config})
   updateConfig: (changes) => ipcRenderer.invoke('update-config', changes),
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
-  // 'legacy' | 'v2': saves the choice and reloads the window
-  switchUi: (version) => ipcRenderer.invoke('switch-ui', version),
   selectFolder: (title) => ipcRenderer.invoke('select-folder', title),
   selectFile: (title, filters) => ipcRenderer.invoke('select-file', title, filters),
   
@@ -49,7 +45,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Indexer control
   startIndexer: (options) => ipcRenderer.invoke('start-indexer', options),
   stopIndexer: () => ipcRenderer.invoke('stop-indexer'),
-  isIndexerRunning: () => ipcRenderer.invoke('is-indexer-running'),
   getIndexerStatus: () => ipcRenderer.invoke('get-indexer-status'),
   // Upgrade the open database's schema (runs the indexer with migrateOnly)
   upgradeDatabase: () => ipcRenderer.invoke('upgrade-database'),
@@ -58,50 +53,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onIndexerOutput: (callback) => subscribe('indexer-output', callback),
   onIndexerError: (callback) => subscribe('indexer-error', callback),
   onIndexerComplete: (callback) => subscribe('indexer-complete', callback),
-  // The open database changed: {reason: 'config'|'indexed'|'upgrade', connected}
+  // The open database changed: {reason: 'config'|'indexed'|'upgrade'|'replaced', connected}
   onDatabaseChanged: (callback) => subscribe('db-changed', callback),
   // Mouse back/forward buttons and swipes: 'back' | 'forward'
   onNavigateHistory: (callback) => subscribe('navigate-history', callback),
 
-  onNavigate: (callback) => subscribe('navigate', callback),
-
-  // Storage (simple key-value)
-  storage: {
-    getItem: (key) => localStorage.getItem(key),
-    setItem: (key, value) => localStorage.setItem(key, value),
-    removeItem: (key) => localStorage.removeItem(key),
-    clear: () => localStorage.clear()
-  },
-
-  // Database operations (direct SQLite access)
+  // The open database: connected, schema status ({success, data|error}),
+  // last indexed ({success, data|error})
   database: {
-    open: (dbPath) => ipcRenderer.invoke('db-open', dbPath),
-    close: () => ipcRenderer.invoke('db-close'),
     isConnected: () => ipcRenderer.invoke('db-is-connected'),
-    health: () => ipcRenderer.invoke('db-health'),
     schemaStatus: () => ipcRenderer.invoke('db-schema-status'),
-    statistics: () => ipcRenderer.invoke('db-statistics'),
-    searchCategory: (category) => ipcRenderer.invoke('db-search-category', category),
-    searchTheme: (theme) => ipcRenderer.invoke('db-search-theme', theme),
-    searchScripture: (reference) => ipcRenderer.invoke('db-search-scripture', reference),
-    searchBook: (book) => ipcRenderer.invoke('db-search-book', book),
-    searchFulltext: (query) => ipcRenderer.invoke('db-search-fulltext', query),
-    themes: () => ipcRenderer.invoke('db-themes'),
-    categories: () => ipcRenderer.invoke('db-categories'),
-    scriptures: () => ipcRenderer.invoke('db-scriptures'),
-    series: () => ipcRenderer.invoke('db-series'),
-    seriesSermons: (seriesId) => ipcRenderer.invoke('db-series-sermons', seriesId),
-    sermonsPage: (limit, offset) => ipcRenderer.invoke('db-sermons-page', limit, offset),
-    seriesMetadata: () => ipcRenderer.invoke('db-series-metadata'),
-    sermonsBySeries: (seriesId) => ipcRenderer.invoke('db-sermons-by-series', seriesId),
-    lastIndexed: () => ipcRenderer.invoke('db-last-indexed'),
-    sermonDetails: (sermonId) => ipcRenderer.invoke('db-sermon-details', sermonId),
-    updateSermon: (sermonId, updates) => ipcRenderer.invoke('db-update-sermon', sermonId, updates),
-    revertSermonField: (sermonId, field) => ipcRenderer.invoke('db-revert-sermon-field', sermonId, field),
-    toggleArchive: (sermonId) => ipcRenderer.invoke('db-toggle-archive', sermonId)
+    lastIndexed: () => ipcRenderer.invoke('db-last-indexed')
   },
 
-  // Query layer for the new UI. Each returns {success, data|error}; argument
+  // Query layer. Each returns {success, data|error}; argument
   // and data shapes: src/main/db/queries/types.js
   v2: {
     search: (params) => ipcRenderer.invoke('search:query', params),
