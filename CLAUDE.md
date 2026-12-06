@@ -70,6 +70,8 @@ python src/Application/Indexer/consolidate_topics.py check   -d <db> [--proposal
 python src/Application/Indexer/consolidate_topics.py apply   -d <db> [--proposal F] # backs up to <db>.pre-topics-<stamp>.backup, then applies
 ```
 
+Releases are automated: `.github/workflows/ci.yml` tests every PR and push to `main`, and a push to `main` whose `package.json` version has no `v<version>` release yet builds the macOS and Windows installers and publishes the release (which creates the tag). Bump `version` in `src/Application/App/electron/package.json` to release; see `BUILD_INSTRUCTIONS.md`.
+
 There is no linter configured.
 
 ## Architecture

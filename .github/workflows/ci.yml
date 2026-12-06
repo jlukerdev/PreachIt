@@ -1,0 +1,167 @@
+# Tests every pull request and every push to main. A push to main whose
+# package.json version has no release yet also builds the macOS and Windows
+# installers and publishes them as GitHub release v<version> (which creates the
+# tag on that commit). To release: bump "version" in
+# src/Application/App/electron/package.json and merge to main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Never cancel a run on main midway through a release
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  APP_DIR: src/Application/App/electron
+  NODE_VERSION: '24'
+  PYTHON_VERSION: '3.13'
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ${{ env.APP_DIR }}/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r src/Application/requirements.txt -r src/Application/requirements-dev.txt
+
+      # Skip the postinstall (it rebuilds better-sqlite3 for Electron's ABI,
+      # which would make the SQL tests skip under plain Node), then build
+      # better-sqlite3 for this Node.
+      - name: Install JS dependencies
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild better-sqlite3
+
+      - name: Run tests
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          PREACHIT_PYTHON: python
+        run: npm test
+
+  version:
+    name: Check for a new version
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      release: ${{ steps.check.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./${APP_DIR}/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+             || git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            echo "v$version is already released; bump the version in package.json to release." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "Releasing v$version." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: macOS arm64
+            os: macos-15
+            setup-python: npm run setup-python:mac
+            builder-args: --mac
+            artifact: dist/*.dmg
+          - name: Windows x64
+            os: windows-latest
+            setup-python: npm run setup-python
+            builder-args: --win
+            artifact: dist/*.exe
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ env.APP_DIR }}
+    env:
+      # No signing certificate: electron-builder skips signing, and the
+      # afterSign hook ad-hoc signs the macOS app
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ${{ env.APP_DIR }}/package-lock.json
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Bundle Python and the indexer
+        run: ${{ matrix.setup-python }}
+
+      - name: Build the interface
+        run: npm run build:renderer
+
+      - name: Build the installer
+        run: npx electron-builder ${{ matrix.builder-args }} --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: ${{ env.APP_DIR }}/${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish release v${{ needs.version.outputs.version }}
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          pattern: installer-*
+          merge-multiple: true
+
+      - name: Create the tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          ls -l installers
+          gh release create "v$VERSION" installers/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Preach It $VERSION" \
+            --generate-notes

@@ -103,6 +103,14 @@ To update the bundled Python version, change `PYTHON_VERSION` and `PBS_RELEASE` 
   the app also needs notarization: add `"notarize": true` under `build.mac` in `package.json` and
   set the `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` environment variables before building.
 
+## Releases (GitHub Actions)
+
+`.github/workflows/ci.yml` runs the whole test suite (`npm test`, on Ubuntu) on every pull request and every push to `main`. A push to `main` also checks whether the `version` in `package.json` has a release yet. If `v<version>` does not exist, the workflow builds the macOS arm64 `.dmg` and the Windows x64 installer (on GitHub's macOS and Windows runners, each with its bundled Python), then creates the GitHub release `v<version>` with both attached. Creating the release creates the tag on that commit, and the notes are generated from the pull requests merged since the last release.
+
+To release: bump `version` in `package.json` (in the pull request, or a commit to `main`) and merge. A push that leaves the version unchanged only runs the tests. A failing test or build publishes nothing; fix it and push again (or re-run the workflow from the Actions tab).
+
+The builds are not signed with a certificate: the macOS app is ad-hoc signed (`build/afterSign-mac.js`), so a downloaded `.dmg` still needs the Gatekeeper workaround, and Windows SmartScreen warns about the installer.
+
 ## Native module: better-sqlite3
 
 The app reads the database with [`better-sqlite3`](https://github.com/WiseLibs/better-sqlite3), a
