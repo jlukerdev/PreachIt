@@ -61,13 +61,25 @@ if (Test-Path $requirementsFile) {
 
 # Copy the Indexer Python files to the embedded directory for easy access
 Write-Host "Copying Python scripts..." -ForegroundColor Cyan
+$indexerDir = "$PSScriptRoot\..\..\Indexer"
 $scriptsDir = "$PYTHON_DIR\scripts"
+
+# Start clean so no stale module or migration from an earlier build survives
+if (Test-Path $scriptsDir) {
+    Remove-Item -Path $scriptsDir -Recurse -Force
+}
 New-Item -ItemType Directory -Path $scriptsDir -Force | Out-Null
 
-# Remove any existing .py files before copying to ensure clean overwrite
-Get-ChildItem -Path $scriptsDir -Filter "*.py" -ErrorAction SilentlyContinue | Remove-Item -Force
+Copy-Item -Path "$indexerDir\*.py" -Destination $scriptsDir -Force
 
-Copy-Item -Path "$PSScriptRoot\..\..\Indexer\*.py" -Destination $scriptsDir -Force
+# The indexer imports the migrations package and reads shared data files
+foreach ($folder in @("migrations", "data")) {
+    Copy-Item -Path "$indexerDir\$folder" -Destination "$scriptsDir\$folder" -Recurse -Force
+}
+
+# Bytecode from local runs is machine-specific; ship sources only
+Get-ChildItem -Path $scriptsDir -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+Get-ChildItem -Path $scriptsDir -Recurse -File -Filter "*.pyc" | Remove-Item -Force
 
 Write-Host "`n✓ Embedded Python setup complete!" -ForegroundColor Green
 Write-Host "Python location: $PYTHON_DIR" -ForegroundColor Cyan

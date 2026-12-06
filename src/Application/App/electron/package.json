@@ -1,6 +1,6 @@
 {
   "name": "preach-it",
-  "version": "1.0.4",
+  "version": "2.3.0",
   "description": "Sermon library and management application",
   "main": "src/main/main.js",
   "homepage": "./",
@@ -8,27 +8,39 @@
   "author": "Josh Luker",
   "license": "MIT",
   "scripts": {
-    "start": "electron .",
-    "dev": "electron . --dev",
+    "dev": "node scripts/dev.mjs",
+    "start": "npm run build:renderer && electron .",
+    "build:renderer": "vite build",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "postinstall": "electron-builder install-app-deps",
     "setup-python": "powershell -ExecutionPolicy Bypass -File setup-python.ps1",
     "setup-python:mac": "bash setup-python-mac.sh",
-    "prebuild": "npm run setup-python",
+    "prebuild": "npm run setup-python && npm run build:renderer",
     "build": "electron-builder",
-    "build:win": "electron-builder --win",
-    "build:mac": "npm run setup-python:mac && electron-builder --mac --publish=never",
-    "build:all": "electron-builder --win --publish=never",
-    "pack": "electron-builder --dir",
-    "dist": "electron-builder"
+    "build:win": "npm run build:renderer && electron-builder --win",
+    "build:mac": "npm run setup-python:mac && npm run build:renderer && electron-builder --mac --publish=never",
+    "build:all": "npm run build:renderer && electron-builder --win --publish=never",
+    "pack": "npm run build:renderer && electron-builder --dir",
+    "dist": "npm run build:renderer && electron-builder",
+    "test": "node ../../../../tests/run.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
-    "axios": "^1.6.0",
-    "chart.js": "^4.4.0",
-    "sql.js": "^1.8.0"
+    "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
-    "electron": "^27.0.0",
-    "electron-builder": "^24.6.4"
+    "@lucide/svelte": "^1.88.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@testing-library/svelte": "^5.4.2",
+    "@tsconfig/svelte": "^5.0.9",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "jsdom": "^31.0.1",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "build": {
     "appId": "com.preachit.app",
@@ -39,9 +51,17 @@
     },
     "afterSign": "build/afterSign-mac.js",
     "files": [
-      "src/**/*",
+      "src/main/**/*",
+      "src/utils/**/*",
+      "renderer-dist/**/*",
       "package.json",
-      "resources/**/*"
+      "resources/**/*",
+      "!node_modules/better-sqlite3/{deps,src}/**",
+      "!node_modules/better-sqlite3/prebuilds/linux*.node"
+    ],
+    "npmRebuild": true,
+    "asarUnpack": [
+      "**/*.node"
     ],
     "extraResources": [
       {
@@ -64,6 +84,10 @@
             "x64"
           ]
         }
+      ],
+      "files": [
+        "package.json",
+        "!node_modules/better-sqlite3/prebuilds/darwin-*.node"
       ]
     },
     "mac": {
@@ -81,7 +105,11 @@
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
-      "entitlementsInherit": "build/entitlements.mac.plist"
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "files": [
+        "package.json",
+        "!node_modules/better-sqlite3/prebuilds/win32-*.node"
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -95,6 +123,6 @@
     }
   },
   "allowScripts": {
-    "electron@27.3.11": true
+    "better-sqlite3@13.2.0": true
   }
 }

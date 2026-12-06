@@ -1,19 +1,87 @@
 /**
  * Database Service
- * Provides direct SQLite database access for sermon data
- * Mirrors the Python API functionality but runs directly in Node.js
- * Uses sql.js for cross-platform compatibility
+ * The main process's connection to the library database: a live
+ * better-sqlite3 connection to the file (FTS5 available), the schema check,
+ * and the sermon edits that keep the full-text index in step. The queries the
+ * interface runs are in src/main/db/queries/, over this service. Writes are
+ * row-level, in short transactions.
+ *
+ * Only the driver section below (open/close/isConnected/statement/queryAll/
+ * queryOne/run/transaction) touches better-sqlite3; everything else goes
+ * through it.
  */
 
-const initSqlJs = require('sql.js');
+const Database = require('better-sqlite3');
 const fs = require('fs');
 const path = require('path');
+const { createParser } = require('../main/db/scripture');
+const fts = require('../main/db/fts');
+
+// Schema version this app's queries are written for. Must equal the Python
+// indexer's migrations.CURRENT_VERSION (tests/python/test_schema_version_sync.py
+// checks this). The app never migrates: an older database is upgraded by
+// running the indexer with migrateOnly.
+const REQUIRED_SCHEMA_VERSION = 8;
+
+// Sermon fields a user can edit. Edits are stored in sermon_overrides (never
+// written by the indexer) and read back through the v_sermons view.
+const OVERRIDABLE_FIELDS = ['title', 'summary', 'preached_date', 'preached_location'];
+
+// Same text, treating NULL and '' alike (an unanalysed sermon has '' fields)
+function sameText(a, b) {
+    return (a ?? '') === (b ?? '');
+}
+
+// sql.js bound these silently; better-sqlite3 throws on them
+function toBindable(value) {
+    if (value === undefined) return null;
+    if (typeof value === 'boolean') return value ? 1 : 0;
+    return value;
+}
+
+/**
+ * Which file a path names right now (device and inode), or null if it is
+ * missing. A sync client (OneDrive) can replace the database file with a new
+ * one: a connection still on the old file reads stale data and every write
+ * fails with SQLITE_READONLY_DBMOVED ("attempt to write a readonly database").
+ */
+function fileIdentity(file) {
+    try {
+        const stat = fs.statSync(file);
+        return `${stat.dev}:${stat.ino}`;
+    } catch {
+        return null;
+    }
+}
+
+/** A read-write connection with the app's settings */
+function connect(dbPath) {
+    const db = new Database(dbPath, { fileMustExist: true, timeout: 5000 });
+    try {
+        // Never WAL: the database lives in OneDrive, which syncs the
+        // -wal/-shm sidecar files badly
+        db.pragma('journal_mode = DELETE');
+        db.pragma('busy_timeout = 5000');
+        db.pragma('foreign_keys = ON');
+    } catch (error) {
+        db.close();
+        throw error;
+    }
+    return db;
+}
+
+const MOVED_MESSAGE = 'The library database file was replaced while it was open (a sync client such as OneDrive may still be updating it). Try again in a moment.';
 
 class DatabaseService {
     constructor(dbPath = null, rootFolder = null) {
         this.dbPath = dbPath;
         this.db = null;
-        this.SQL = null;
+        // Prepared statements for the current connection, keyed by SQL
+        this.statements = new Map();
+        // Scripture parser for the open database (undefined = not built yet)
+        this.scriptureParser = undefined;
+        // Whether the open database has the v5 search index (undefined = not checked yet)
+        this.searchIndexPresent = undefined;
         // Sermon folder that stored document paths are relative to
         this.rootFolder = rootFolder;
     }
@@ -51,36 +119,76 @@ class DatabaseService {
         return path.join(this.rootFolder, ...storedPath.split('/'));
     }
 
-    /**
-     * Initialize sql.js
-     */
-    async initSQL() {
-        if (!this.SQL) {
-            this.SQL = await initSqlJs();
-        }
-    }
+    // ===== Driver (better-sqlite3) =====
 
     /**
-     * Open database connection
+     * Open the database file, replacing any connection already open.
+     * The previous connection is kept if the new one can't be opened.
      */
     async open(dbPath = null) {
+        const previousPath = this.dbPath;
         if (dbPath) {
             this.dbPath = dbPath;
         }
-        
+
         if (!this.dbPath) {
             throw new Error('Database path not specified');
         }
 
+        let db = null;
+        let identity = null;
         try {
-            await this.initSQL();
-            
-            // Read database file
-            const buffer = fs.readFileSync(this.dbPath);
-            this.db = new this.SQL.Database(buffer);
-            return true;
+            console.log(`[db] Loading database: opening connection to ${this.dbPath}`);
+            identity = fileIdentity(this.dbPath);
+            db = connect(this.dbPath);
         } catch (error) {
+            // Still connected to the previous file: keep reporting that path
+            if (this.isConnected()) {
+                this.dbPath = previousPath;
+            }
             throw new Error(`Failed to open database: ${error.message}`);
+        }
+
+        this.close();
+        this.db = db;
+        this.fileIdentity = identity;
+        return true;
+    }
+
+    /**
+     * Reconnect when the file at the database path is no longer the one this
+     * connection opened (a sync client replaced it), so reads see the current
+     * file and writes don't fail. Never inside a transaction. Main calls it at
+     * the start of each IPC call; writes also retry through it. True when it
+     * reconnected.
+     */
+    refreshIfReplaced() {
+        if (!this.isConnected() || !this.dbPath || this.db.inTransaction) return false;
+        const identity = fileIdentity(this.dbPath);
+        // Missing for a moment while it is being swapped: keep the connection
+        if (!identity || identity === this.fileIdentity) return false;
+        let db;
+        try {
+            db = connect(this.dbPath);
+        } catch (error) {
+            console.error(`[db] The database file was replaced but couldn't be reopened yet: ${error.message}`);
+            return false;
+        }
+        console.log('[db] The database file was replaced (a sync client may have swapped it): reconnected');
+        this.close();
+        this.db = db;
+        this.fileIdentity = identity;
+        return true;
+    }
+
+    /** Run a write; if the file was replaced under the connection, reconnect and run it once more (it was rolled back) */
+    _retryIfMoved(write) {
+        try {
+            return write();
+        } catch (error) {
+            if (error.code !== 'SQLITE_READONLY_DBMOVED') throw error;
+            if (this.refreshIfReplaced()) return write();
+            throw new Error(MOVED_MESSAGE);
         }
     }
 
@@ -88,6 +196,9 @@ class DatabaseService {
      * Close database connection
      */
     close() {
+        this.statements.clear();
+        this.scriptureParser = undefined;
+        this.searchIndexPresent = undefined;
         if (this.db) {
             this.db.close();
             this.db = null;
@@ -98,115 +209,91 @@ class DatabaseService {
      * Check if database is connected
      */
     isConnected() {
-        return this.db !== null;
+        return this.db !== null && this.db.open;
     }
 
     /**
-     * Execute a query and return all rows as objects
+     * Prepare (or reuse) a statement on the current connection
+     */
+    statement(sql) {
+        if (!this.isConnected()) {
+            throw new Error('Database not connected');
+        }
+
+        let stmt = this.statements.get(sql);
+        if (!stmt) {
+            stmt = this.db.prepare(sql);
+            this.statements.set(sql, stmt);
+        }
+        return stmt;
+    }
+
+    /**
+     * Execute a query and return all rows as plain objects
      */
     queryAll(sql, params = []) {
-        if (!this.isConnected()) {
-            throw new Error('Database not connected');
-        }
-
-        const stmt = this.db.prepare(sql);
-        stmt.bind(params);
-        
-        const results = [];
-        while (stmt.step()) {
-            const row = stmt.getAsObject();
-            results.push(row);
-        }
-        stmt.free();
-        
-        return results;
+        return this.statement(sql).all(params.map(toBindable));
     }
 
     /**
-     * Execute a query and return first row as object
+     * Execute a query and return the first row as a plain object, or null
      */
     queryOne(sql, params = []) {
+        return this.statement(sql).get(params.map(toBindable)) ?? null;
+    }
+
+    /**
+     * Execute a write statement
+     * @returns {{changes: number, lastInsertRowid: number}}
+     */
+    run(sql, params = []) {
+        const bound = params.map(toBindable);
+        if (this.isConnected() && this.db.inTransaction) return this.statement(sql).run(bound);
+        return this._retryIfMoved(() => this.statement(sql).run(bound));
+    }
+
+    /**
+     * Run fn in a short write transaction. BEGIN IMMEDIATE takes the write
+     * lock up front (waiting up to busy_timeout) instead of failing midway.
+     */
+    transaction(fn) {
         if (!this.isConnected()) {
             throw new Error('Database not connected');
         }
+        // Nested: part of the outer transaction (which handles a moved file)
+        if (this.db.inTransaction) return this.db.transaction(fn).immediate();
+        this.refreshIfReplaced();
+        return this._retryIfMoved(() => this.db.transaction(fn).immediate());
+    }
 
-        const stmt = this.db.prepare(sql);
-        stmt.bind(params);
-        
-        let result = null;
-        if (stmt.step()) {
-            result = stmt.getAsObject();
+    // ===== Queries =====
+
+    /**
+     * Schema version of the open database: MAX(version) in schema_version,
+     * or 0 for a database built before migrations existed (no such table)
+     */
+    getSchemaVersion() {
+        const table = this.queryOne(
+            "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'"
+        );
+        if (!table) {
+            return 0;
         }
-        stmt.free();
-        
-        return result;
+        const row = this.queryOne('SELECT MAX(version) AS version FROM schema_version');
+        return (row && row.version) || 0;
     }
 
     /**
-     * Health check
+     * Compare the open database's schema with the version this app requires
+     * @returns {{version: number, required: number, needsUpgrade: boolean, newerThanApp: boolean}}
      */
-    healthCheck() {
-        if (!this.isConnected()) {
-            return { status: 'disconnected', database: this.dbPath };
-        }
-        return { status: 'ok', database: this.dbPath };
-    }
-
-    /**
-     * Get database statistics
-     */
-    getStatistics() {
-        // Get counts (excluding archived sermons)
-        const totalSermons = this.queryOne('SELECT COUNT(*) as count FROM sermons WHERE archived = 0').count;
-        const totalSeries = this.queryOne('SELECT COUNT(DISTINCT s.id) as count FROM series s INNER JOIN sermons ser ON s.id = ser.series_id WHERE ser.archived = 0').count;
-        const totalThemes = this.queryOne('SELECT COUNT(*) as count FROM themes').count;
-        const totalCategories = this.queryOne('SELECT COUNT(*) as count FROM categories').count;
-        const totalScriptures = this.queryOne('SELECT COUNT(*) as count FROM scriptures').count;
-
-        // Get last updated
-        const lastUpdatedRow = this.queryOne("SELECT value FROM index_metadata WHERE key = 'last_updated'");
-        const lastUpdated = lastUpdatedRow ? lastUpdatedRow.value : null;
-
-        // Get top themes
-        const topThemes = this.queryAll(`
-            SELECT t.theme_name as theme, COUNT(*) as count
-            FROM themes t
-            JOIN sermon_themes st ON t.id = st.theme_id
-            GROUP BY t.theme_name
-            ORDER BY count DESC, t.theme_name
-            LIMIT 5
-        `);
-
-        // Get top categories
-        const topCategories = this.queryAll(`
-            SELECT c.category_name as category, COUNT(*) as count
-            FROM categories c
-            JOIN sermon_categories sc ON c.id = sc.category_id
-            GROUP BY c.category_name
-            ORDER BY count DESC, c.category_name
-            LIMIT 5
-        `);
-
-        // Get most cited scriptures
-        const mostCitedScriptures = this.queryAll(`
-            SELECT sc.reference as scripture, COUNT(*) as count
-            FROM scriptures sc
-            JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-            GROUP BY sc.reference
-            ORDER BY count DESC, sc.reference
-            LIMIT 5
-        `);
-
+    getSchemaStatus() {
+        const version = this.getSchemaVersion();
         return {
-            total_documents: totalSermons,
-            total_series: totalSeries,
-            total_themes: totalThemes,
-            total_categories: totalCategories,
-            total_scriptures: totalScriptures,
-            last_updated: lastUpdated,
-            top_themes: topThemes,
-            top_categories: topCategories,
-            most_cited_scriptures: mostCitedScriptures
+            version,
+            required: REQUIRED_SCHEMA_VERSION,
+            needsUpgrade: version < REQUIRED_SCHEMA_VERSION,
+            newerThanApp: version > REQUIRED_SCHEMA_VERSION
         };
     }
 
@@ -223,665 +310,238 @@ class DatabaseService {
     }
 
     /**
-     * Get sermons for a specific category
+     * Where a sermon's document is: the stored path (relative to the sermon
+     * folder) and the absolute path it resolves to on this machine
+     * @param {number} sermonId
+     * @returns {{filepath: string, absolutePath: string|null}}
      */
-    searchByCategory(category) {
-        const catRow = this.queryOne('SELECT id FROM categories WHERE category_name = ? COLLATE NOCASE', [category]);
-        
-        if (!catRow) {
-            throw new Error('Category not found');
-        }
-
-        const categoryId = catRow.id;
-
-        const sermons = this.queryAll(`
-            SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
-                   s.preached_date, s.preached_location, ser.name as series_name
-            FROM sermons s
-            LEFT JOIN series ser ON s.series_id = ser.id
-            JOIN sermon_categories sc ON s.id = sc.sermon_id
-            WHERE sc.category_id = ?
-              AND s.archived = 0
-            ORDER BY date(s.preached_date) DESC, s.title
-        `, [categoryId]);
-
-        const results = sermons.map(sermon => {
-            // Get all themes for this sermon
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            // Get all categories for this sermon
-            const categories = this.queryAll(`
-                SELECT c.category_name
-                FROM categories c
-                JOIN sermon_categories sc ON c.id = sc.category_id
-                WHERE sc.sermon_id = ?
-            `, [sermon.id]).map(r => r.category_name);
-
-            // Get scriptures with primary flag
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
-
-            return {
-                id: sermon.id,
-                filename: sermon.filename,
-                title: sermon.title,
-                summary: sermon.summary,
-                series: sermon.series_name,
-                series_order: sermon.series_order,
-                preached_date: sermon.preached_date,
-                preached_location: sermon.preached_location,
-                matched_category: category,
-                themes: themes,
-                categories: categories,
-                scriptures: scriptures
-            };
-        });
-
-        return results;
-    }
-
-    /**
-     * Search sermons by theme
-     */
-    searchByTheme(theme) {
-        const sermons = this.queryAll(`
-            SELECT DISTINCT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
-                   s.preached_date, s.preached_location, ser.name as series_name
-            FROM sermons s
-            LEFT JOIN series ser ON s.series_id = ser.id
-            JOIN sermon_themes st ON s.id = st.sermon_id
-            JOIN themes t ON st.theme_id = t.id
-            WHERE t.theme_name LIKE ?
-              AND s.archived = 0
-            ORDER BY date(s.preached_date) DESC, s.title
-        `, [`%${theme}%`]);
-
-        const results = sermons.map(sermon => {
-            // Get all themes for this sermon
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            // Get all categories for this sermon
-            const categories = this.queryAll(`
-                SELECT c.category_name
-                FROM categories c
-                JOIN sermon_categories sc ON c.id = sc.category_id
-                WHERE sc.sermon_id = ?
-            `, [sermon.id]).map(r => r.category_name);
-
-            // Get scriptures with primary flag
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
-
-            return {
-                id: sermon.id,
-                filename: sermon.filename,
-                title: sermon.title,
-                summary: sermon.summary,
-                series: sermon.series_name,
-                series_order: sermon.series_order,
-                preached_date: sermon.preached_date,
-                preached_location: sermon.preached_location,
-                matched_theme: theme,
-                themes: themes,
-                categories: categories,
-                scriptures: scriptures
-            };
-        });
-
-        return results;
-    }
-
-    /**
-     * Search sermons by scripture reference
-     */
-    searchByScripture(reference) {
-        const sermons = this.queryAll(`
-            SELECT DISTINCT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
-                   s.preached_date, s.preached_location, ser.name as series_name,
-                   ss.context, sc.reference
-            FROM sermons s
-            LEFT JOIN series ser ON s.series_id = ser.id
-            JOIN sermon_scriptures ss ON s.id = ss.sermon_id
-            JOIN scriptures sc ON ss.scripture_id = sc.id
-            WHERE sc.reference LIKE ?
-              AND s.archived = 0
-            ORDER BY date(s.preached_date) DESC, s.title
-        `, [`%${reference}%`]);
-
-        const results = sermons.map(sermon => {
-            // Get all themes for this sermon
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            // Get all categories for this sermon
-            const categories = this.queryAll(`
-                SELECT c.category_name
-                FROM categories c
-                JOIN sermon_categories sc ON c.id = sc.category_id
-                WHERE sc.sermon_id = ?
-            `, [sermon.id]).map(r => r.category_name);
-
-            // Get all scriptures for this sermon with primary flag
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
-
-            return {
-                id: sermon.id,
-                filename: sermon.filename,
-                title: sermon.title,
-                summary: sermon.summary,
-                series: sermon.series_name,
-                series_order: sermon.series_order,
-                preached_date: sermon.preached_date,
-                preached_location: sermon.preached_location,
-                matched_scripture: sermon.reference,
-                context: sermon.context,
-                themes: themes,
-                categories: categories,
-                scriptures: scriptures
-            };
-        });
-
-        return results;
-    }
-
-    /**
-     * Search sermons by book of the Bible
-     */
-    searchByBook(book) {
-        const sermons = this.queryAll(`
-            SELECT DISTINCT s.id, s.filename, s.title, s.summary
-            FROM sermons s
-            JOIN sermon_scriptures ss ON s.id = ss.sermon_id
-            JOIN scriptures sc ON ss.scripture_id = sc.id
-            WHERE sc.book LIKE ?
-              AND s.archived = 0
-            ORDER BY date(s.preached_date) DESC, s.title
-        `, [`${book}%`]);
-
-        const seen = new Set();
-        const results = [];
-
-        sermons.forEach(sermon => {
-            if (seen.has(sermon.id)) {
-                return;
-            }
-            seen.add(sermon.id);
-
-            // Get themes
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            // Get scriptures from this book with primary flag
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ? AND sc.book LIKE ?
-            `, [sermon.id, `${book}%`]);
-
-            results.push({
-                id: sermon.id,
-                filename: sermon.filename,
-                title: sermon.title,
-                summary: sermon.summary,
-                all_themes: themes,
-                scriptures: scriptures
-            });
-        });
-
-        return results;
-    }
-
-    /**
-     * Full-text search across sermon content
-     */
-    fulltextSearch(query) {
-        const sermons = this.queryAll(`
-            SELECT s.id, s.filename, s.title, s.summary
-            FROM sermons s
-            JOIN sermons_fts fts ON s.id = fts.rowid
-            WHERE sermons_fts MATCH ?
-              AND s.archived = 0
-            ORDER BY rank
-            LIMIT 50
-        `, [query]);
-
-        const results = sermons.map(sermon => {
-            // Get themes
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            // Get scriptures with primary flag
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
-
-            return {
-                id: sermon.id,
-                filename: sermon.filename,
-                title: sermon.title,
-                summary: sermon.summary,
-                all_themes: themes,
-                scriptures: scriptures
-            };
-        });
-
-        return results;
-    }
-
-    /**
-     * Get all themes with counts
-     */
-    getAllThemes() {
-        return this.queryAll(`
-            SELECT t.theme_name as theme, COUNT(*) as count
-            FROM themes t
-            JOIN sermon_themes st ON t.id = st.theme_id
-            GROUP BY t.theme_name
-            ORDER BY count DESC, t.theme_name
-        `);
-    }
-
-    /**
-     * Get all categories with counts
-     */
-    getAllCategories() {
-        return this.queryAll(`
-            SELECT c.category_name as category, COUNT(*) as count
-            FROM categories c
-            JOIN sermon_categories sc ON c.id = sc.category_id
-            GROUP BY c.category_name
-            ORDER BY count DESC, c.category_name
-        `);
-    }
-
-    /**
-     * Get all scripture references organized by testament and book
-     */
-    getAllScriptures() {
-        const scriptures = this.queryAll(`
-            SELECT sc.reference, sc.book, sc.testament, sc.chapter, sc.verse_start, sc.verse_end, bb.sort_order, COUNT(*) as count
-            FROM scriptures sc
-            JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-            LEFT JOIN bible_books bb ON LOWER(sc.book) = LOWER(bb.book_name)
-            GROUP BY sc.reference, sc.book, sc.testament, sc.chapter, sc.verse_start, sc.verse_end, bb.sort_order
-            ORDER BY 
-                sc.testament,
-                COALESCE(bb.sort_order, 9999),
-                sc.reference
-        `);
-
-        const organized = {};
-        
-        scriptures.forEach(row => {
-            const testament = row.testament || 'Unknown Testament';
-            const book = row.book || 'Unknown Book';
-
-            if (!organized[testament]) {
-                organized[testament] = {};
-            }
-            if (!organized[testament][book]) {
-                organized[testament][book] = [];
-            }
-
-            organized[testament][book].push({
-                reference: row.reference,
-                count: row.count,
-                sort_order: row.sort_order,
-                chapter: row.chapter,
-                verse_start: row.verse_start,
-                verse_end: row.verse_end
-            });
-        });
-
-        return organized;
-    }
-
-    /**
-     * Get all sermon series with sermon counts
-     */
-    getAllSeries() {
-        return this.queryAll(`
-            SELECT s.id, s.name, s.folder_path, s.description, s.created_at,
-                   COUNT(ser.id) as sermon_count
-            FROM series s
-            INNER JOIN sermons ser ON s.id = ser.series_id
-            GROUP BY s.id
-            ORDER BY s.name
-        `).map(series => ({
-            ...series,
-            absolute_path: this.resolveDocumentPath(series.folder_path)
-        }));
-    }
-
-    /**
-     * Get all sermons in a specific series
-     */
-    getSeriesSermons(seriesId) {
-        return this.queryAll(`
-            SELECT id, filename, title, summary, series_order, preached_date, preached_location
-            FROM sermons
-            WHERE series_id = ?
-              AND archived = 0
-            ORDER BY series_order, filename
-        `, [seriesId]);
-    }
-
-    /**
-     * Get paginated sermons (for 'all' mode with infinite scroll)
-     * @param {number} limit - Number of sermons to fetch
-     * @param {number} offset - Starting position
-     */
-    getSermonsPage(limit = 25, offset = 0) {
-        const sermons = this.queryAll(`
-            SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
-                   s.preached_date, s.preached_location,
-                   ser.name as series_name
-            FROM sermons s
-            LEFT JOIN series ser ON s.series_id = ser.id
-            WHERE s.archived = 0
-            ORDER BY date(s.preached_date) DESC, s.title
-            LIMIT ? OFFSET ?
-        `, [limit, offset]);
-
-        // Enrich with themes, categories, and scriptures
-        return sermons.map(sermon => {
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            const categories = this.queryAll(`
-                SELECT c.category_name
-                FROM categories c
-                JOIN sermon_categories sc ON c.id = sc.category_id
-                WHERE sc.sermon_id = ?
-            `, [sermon.id]).map(r => r.category_name);
-
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
-
-            return {
-                id: sermon.id,
-                filename: sermon.filename,
-                title: sermon.title,
-                summary: sermon.summary,
-                series: sermon.series_name,
-                series_order: sermon.series_order,
-                preached_date: sermon.preached_date,
-                preached_location: sermon.preached_location,
-                themes: themes,
-                categories: categories,
-                scriptures: scriptures
-            };
-        });
-    }
-
-    /**
-     * Get all series metadata (without loading all sermons)
-     */
-    getSeriesMetadata() {
-        return this.queryAll(`
-            SELECT s.id, s.name, s.description, s.folder_path,
-                   COUNT(ser.id) as sermon_count
-            FROM series s
-            INNER JOIN sermons ser ON s.id = ser.series_id
-            GROUP BY s.id, s.name, s.description, s.folder_path
-            ORDER BY s.name
-        `).map(series => ({
-            ...series,
-            absolute_path: this.resolveDocumentPath(series.folder_path)
-        }));
-    }
-
-    /**
-     * Get sermons for a specific series with full metadata
-     * @param {number} seriesId - The series ID to load sermons for
-     */
-    getSermonsBySeries(seriesId) {
-        const sermons = this.queryAll(`
-            SELECT s.id, s.filename, s.title, s.summary, s.series_id, s.series_order,
-                   s.preached_date, s.preached_location,
-                   ser.name as series_name
-            FROM sermons s
-            INNER JOIN series ser ON s.series_id = ser.id
-            WHERE s.series_id = ?
-              AND s.archived = 0
-            ORDER BY 
-                CASE WHEN s.series_order IS NOT NULL THEN 0 ELSE 1 END,
-                s.series_order,
-                date(s.preached_date)
-        `, [seriesId]);
-
-        // Enrich with themes, categories, and scriptures
-        return sermons.map(sermon => {
-            const themes = this.queryAll(`
-                SELECT t.theme_name
-                FROM themes t
-                JOIN sermon_themes st ON t.id = st.theme_id
-                WHERE st.sermon_id = ?
-            `, [sermon.id]).map(r => r.theme_name);
-
-            const categories = this.queryAll(`
-                SELECT c.category_name
-                FROM categories c
-                JOIN sermon_categories sc ON c.id = sc.category_id
-                WHERE sc.sermon_id = ?
-            `, [sermon.id]).map(r => r.category_name);
-
-            const scriptures = this.queryAll(`
-                SELECT sc.reference, ss.primary_scripture
-                FROM scriptures sc
-                JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-                WHERE ss.sermon_id = ?
-            `, [sermon.id]);
-
-            return {
-                id: sermon.id,
-                filename: sermon.filename,
-                title: sermon.title,
-                summary: sermon.summary,
-                series: sermon.series_name,
-                series_order: sermon.series_order,
-                preached_date: sermon.preached_date,
-                preached_location: sermon.preached_location,
-                themes: themes,
-                categories: categories,
-                scriptures: scriptures
-            };
-        });
-    }
-
-    /**
-     * Get comprehensive sermon details for the detail view
-     * Includes all metadata, scriptures with context, series information, and indexed timestamp
-     * @param {number} sermonId - The sermon ID
-     * @returns {object} Comprehensive sermon details
-     */
-    getSermonDetails(sermonId) {
-        // Get main sermon data
-        const sermon = this.queryOne(`
-            SELECT s.id, s.filename, s.filepath, s.title, s.summary, s.series_id, s.series_order,
-                   s.preached_date, s.preached_location, s.indexed_at, s.last_modified, s.archived,
-                   s.additional_metadata,
-                   ser.name as series_name
-            FROM sermons s
-            LEFT JOIN series ser ON s.series_id = ser.id
-            WHERE s.id = ?
-        `, [sermonId]);
-
-        if (!sermon) {
+    documentPath(sermonId) {
+        const row = this.queryOne('SELECT filepath FROM sermons WHERE id = ?', [sermonId]);
+        if (!row) {
             throw new Error('Sermon not found');
         }
+        return { filepath: row.filepath, absolutePath: this.resolveDocumentPath(row.filepath) };
+    }
 
-        // Get themes
-        const themes = this.queryAll(`
-            SELECT t.theme_name
-            FROM themes t
-            JOIN sermon_themes st ON t.id = st.theme_id
-            WHERE st.sermon_id = ?
-            ORDER BY t.theme_name
-        `, [sermon.id]).map(r => r.theme_name);
+    // ===== Scripture (source of truth: scripture_refs) =====
 
-        // Get categories
-        const categories = this.queryAll(`
-            SELECT c.category_name
-            FROM categories c
-            JOIN sermon_categories sc ON c.id = sc.category_id
-            WHERE sc.sermon_id = ?
-            ORDER BY c.category_name
-        `, [sermon.id]).map(r => r.category_name);
-
-        // Get scriptures with context and primary flag
-        const scriptures = this.queryAll(`
-            SELECT sc.id, sc.reference, sc.book, sc.chapter, sc.verse_start, sc.verse_end,
-                   ss.context, ss.primary_scripture
-            FROM scriptures sc
-            JOIN sermon_scriptures ss ON sc.id = ss.scripture_id
-            WHERE ss.sermon_id = ?
-            ORDER BY ss.primary_scripture DESC, sc.reference
-        `, [sermon.id]);
-
-        // Get other sermons in the same series (if sermon is part of a series)
-        let seriesSermons = [];
-        if (sermon.series_id) {
-            seriesSermons = this.queryAll(`
-                SELECT s.id, s.filename, s.title, s.series_order, s.preached_date
-                FROM sermons s
-                WHERE s.series_id = ? AND s.id != ?
-                  AND s.archived = 0
-                ORDER BY 
-                    CASE WHEN s.series_order IS NOT NULL THEN 0 ELSE 1 END,
-                    s.series_order,
-                    date(s.preached_date),
-                    s.filename
-            `, [sermon.series_id, sermon.id]);
+    /**
+     * Scripture parser built from this database's bible_books + book_aliases,
+     * once per open connection. null when the database predates them.
+     * @returns {import('../main/db/scripture').ScriptureParser|null}
+     */
+    getScriptureParser() {
+        if (this.scriptureParser === undefined) {
+            try {
+                this.scriptureParser = createParser({
+                    books: this.queryAll('SELECT * FROM bible_books ORDER BY id'),
+                    aliases: this.queryAll('SELECT alias, book_id FROM book_aliases'),
+                });
+            } catch (error) {
+                console.warn(`[db] Scripture parser unavailable: ${error.message}`);
+                this.scriptureParser = null;
+            }
         }
+        return this.scriptureParser;
+    }
 
-        return {
-            id: sermon.id,
-            filename: sermon.filename,
-            filepath: sermon.filepath,
-            absolute_path: this.resolveDocumentPath(sermon.filepath),
-            title: sermon.title,
-            summary: sermon.summary,
-            series: sermon.series_name,
-            series_id: sermon.series_id,
-            series_order: sermon.series_order,
-            preached_date: sermon.preached_date,
-            preached_location: sermon.preached_location,
-            indexed_at: sermon.indexed_at,
-            last_modified: sermon.last_modified,
-            archived: sermon.archived || 0,
-            additional_metadata: sermon.additional_metadata,
-            themes: themes,
-            categories: categories,
-            scriptures: scriptures,
-            series_sermons: seriesSermons
-        };
+    // ===== Full-text search (sermons_fts over v_search_docs, schema v5) =====
+
+    /**
+     * Whether the open database has the full-text index over v_search_docs
+     * (schema v5+). Older databases still open; they just can't be searched.
+     */
+    hasSearchIndex() {
+        if (this.searchIndexPresent === undefined) {
+            this.searchIndexPresent = !!this.queryOne(
+                "SELECT 1 AS present FROM sqlite_master WHERE type = 'view' AND name = 'v_search_docs'"
+            );
+        }
+        return this.searchIndexPresent;
     }
 
     /**
-     * Update sermon details (for edit functionality)
+     * Remove a sermon's index entry using its current v_search_docs values.
+     * sermons_fts is external content: call this before changing anything the
+     * view reads (an override, ...) and searchIndexAdd after, in the same
+     * transaction.
+     */
+    searchIndexRemove(sermonId) {
+        if (!this.hasSearchIndex()) return;
+        const cols = fts.FTS_COLUMNS.join(', ');
+        this.run(`
+            INSERT INTO sermons_fts (sermons_fts, rowid, ${cols})
+            SELECT 'delete', id, ${cols} FROM v_search_docs WHERE id = ?
+        `, [sermonId]);
+    }
+
+    /** Index a sermon's current v_search_docs values (see searchIndexRemove). */
+    searchIndexAdd(sermonId) {
+        if (!this.hasSearchIndex()) return;
+        const cols = fts.FTS_COLUMNS.join(', ');
+        this.run(`
+            INSERT INTO sermons_fts (rowid, ${cols})
+            SELECT id, ${cols} FROM v_search_docs WHERE id = ?
+        `, [sermonId]);
+    }
+
+    // ===== Writes =====
+
+    /**
+     * Save a user's edits to a sermon.
+     *
+     * title, summary, preached_date and preached_location are stored as
+     * overrides (sermon_overrides), so re-indexing never overwrites them:
+     * - an empty string clears the field (stored as a NULL override);
+     * - a value equal to what the indexer found (NULL and '' alike) removes
+     *   the override instead, so the field follows the document again.
+     * archived is written to sermons directly. Other keys are ignored.
      * @param {number} sermonId - The sermon ID
-     * @param {object} updates - Object containing fields to update
+     * @param {object} updates - Field values to save
      */
     updateSermon(sermonId, updates) {
         if (!this.isConnected()) {
             throw new Error('Database not connected');
         }
 
-        const allowedFields = ['summary', 'preached_date', 'preached_location', 'title', 'archived'];
-        const updateFields = [];
-        const params = [];
+        const overrides = OVERRIDABLE_FIELDS
+            .filter(field => updates[field] !== undefined)
+            .map(field => {
+                const raw = updates[field];
+                if (raw !== null && typeof raw !== 'string') {
+                    throw new Error(`Invalid value for ${field}`);
+                }
+                const value = raw === '' ? null : raw;
+                if (field === 'preached_date' && value !== null && !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                    throw new Error('Preached date must be YYYY-MM-DD');
+                }
+                return { field, value };
+            });
+        const archived = updates.archived !== undefined ? (updates.archived ? 1 : 0) : undefined;
 
-        Object.keys(updates).forEach(key => {
-            if (allowedFields.includes(key) && updates[key] !== undefined) {
-                updateFields.push(`${key} = ?`);
-                params.push(updates[key]);
-            }
-        });
-
-        if (updateFields.length === 0) {
+        if (overrides.length === 0 && archived === undefined) {
             return;
         }
 
-        params.push(sermonId);
-        const sql = `UPDATE sermons SET ${updateFields.join(', ')} WHERE id = ?`;
-        
-        this.db.run(sql, params);
-        
-        // Save changes back to file
-        const data = this.db.export();
-        const buffer = Buffer.from(data);
-        fs.writeFileSync(this.dbPath, buffer);
+        this.transaction(() => {
+            const indexed = this.queryOne(
+                'SELECT title, summary, preached_date, preached_location FROM sermons WHERE id = ?',
+                [sermonId]
+            );
+            if (!indexed) {
+                throw new Error('Sermon not found');
+            }
+
+            // Title and summary are indexed for search (v_search_docs): take
+            // the old entry out before the edit, put the new one in after
+            if (overrides.length > 0) {
+                this.searchIndexRemove(sermonId);
+            }
+
+            const now = new Date().toISOString();
+            for (const { field, value } of overrides) {
+                if (sameText(value, indexed[field])) {
+                    this.run('DELETE FROM sermon_overrides WHERE sermon_id = ? AND field = ?', [sermonId, field]);
+                } else {
+                    this.run(`
+                        INSERT INTO sermon_overrides (sermon_id, field, value, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(sermon_id, field) DO UPDATE SET
+                            value = excluded.value,
+                            updated_at = excluded.updated_at
+                    `, [sermonId, field, value, now]);
+                }
+            }
+
+            if (overrides.length > 0) {
+                this.searchIndexAdd(sermonId);
+            }
+
+            if (archived !== undefined) {
+                this.run('UPDATE sermons SET archived = ? WHERE id = ?', [archived, sermonId]);
+            }
+        });
     }
 
     /**
-     * Toggle archive status for a sermon
+     * Drop a user's edit of one field, so it shows the indexed value again
      * @param {number} sermonId - The sermon ID
-     * @returns {boolean} New archived status
+     * @param {string} field - title, summary, preached_date or preached_location
+     * @returns {boolean} Whether there was an edit to drop
      */
-    toggleArchive(sermonId) {
+    revertSermonField(sermonId, field) {
         if (!this.isConnected()) {
             throw new Error('Database not connected');
         }
-
-        // Get current status
-        const sermon = this.queryOne('SELECT archived FROM sermons WHERE id = ?', [sermonId]);
-        if (!sermon) {
-            throw new Error('Sermon not found');
+        if (!OVERRIDABLE_FIELDS.includes(field)) {
+            throw new Error(`Not an editable field: ${field}`);
         }
+        return this.transaction(() => {
+            this.searchIndexRemove(sermonId);
+            const reverted = this.run(
+                'DELETE FROM sermon_overrides WHERE sermon_id = ? AND field = ?',
+                [sermonId, field]
+            ).changes > 0;
+            this.searchIndexAdd(sermonId);
+            return reverted;
+        });
+    }
 
-        const newStatus = sermon.archived ? 0 : 1;
-        this.updateSermon(sermonId, { archived: newStatus });
-        
-        return newStatus === 1;
+    /**
+     * Delete a sermon from the library: its row and everything hanging off
+     * it (analysis, scripture references, topics, body text, the user's
+     * edits; all ON DELETE CASCADE) and its full-text entry. The document on
+     * disk is left alone, so if it still exists the next indexing run adds
+     * it back as a new sermon.
+     * @param {number} sermonId - The sermon ID
+     */
+    deleteSermon(sermonId) {
+        if (!this.isConnected()) {
+            throw new Error('Database not connected');
+        }
+        this.transaction(() => {
+            if (!this.queryOne('SELECT 1 AS present FROM sermons WHERE id = ?', [sermonId])) {
+                throw new Error('Sermon not found');
+            }
+            this.searchIndexRemove(sermonId);
+            this.run('DELETE FROM sermons WHERE id = ?', [sermonId]);
+        });
     }
 }
 
+/**
+ * Whether a file is a Preach It library database, opened read-only (nothing
+ * is written, not even a journal mode): {valid, schemaVersion, sermons,
+ * newerThanApp, needsUpgrade, error?}. A database from before migrations
+ * (version 0) counts when it has a sermons table.
+ */
+DatabaseService.inspect = function inspect(file) {
+    let db = null;
+    try {
+        db = new Database(file, { readonly: true, fileMustExist: true, timeout: 5000 });
+        const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
+        if (!tables.has('sermons')) {
+            return { valid: false, error: 'This file isn’t a Preach It library database' };
+        }
+        const version = tables.has('schema_version')
+            ? (db.prepare('SELECT MAX(version) AS v FROM schema_version').get().v || 0)
+            : 0;
+        const sermons = db.prepare('SELECT COUNT(*) AS n FROM sermons').get().n;
+        return {
+            valid: true,
+            schemaVersion: version,
+            sermons,
+            needsUpgrade: version < REQUIRED_SCHEMA_VERSION,
+            newerThanApp: version > REQUIRED_SCHEMA_VERSION
+        };
+    } catch (error) {
+        return { valid: false, error: /not a database|file is not a database/i.test(error.message)
+            ? 'This file isn’t a database' : error.message };
+    } finally {
+        if (db) db.close();
+    }
+};
+
 module.exports = DatabaseService;
+module.exports.REQUIRED_SCHEMA_VERSION = REQUIRED_SCHEMA_VERSION;
+module.exports.OVERRIDABLE_FIELDS = OVERRIDABLE_FIELDS;

@@ -1,0 +1,208 @@
+// Typed access to window.electronAPI (src/main/preload.js), the renderer's
+// only way to reach the main process. Query calls unwrap the
+// {success, data|error} envelope: they resolve with data or throw.
+
+import type {
+  AppConfig,
+  AppInfo,
+  BookStat,
+  ChapterStats,
+  ClaudeModel,
+  ConfigChanges,
+  DatabaseInfo,
+  EditableField,
+  Filters,
+  FolderEntry,
+  IndexerComplete,
+  IndexerOptions,
+  IpcResult,
+  LibraryChanges,
+  ListSort,
+  LocationCount,
+  LocationVocabulary,
+  OverviewStats,
+  ParsedScripture,
+  PassageParams,
+  PassageResult,
+  ProposalFile,
+  SchemaStatus,
+  SearchParams,
+  SearchResult,
+  SermonChanges,
+  SermonDetail,
+  SermonFolderInfo,
+  SermonRow,
+  SeriesSummary,
+  TopicBrowseParams,
+  TopicBrowseResult,
+  TopicSuggestion,
+  TopicVocabulary,
+  VerseStats,
+} from './types';
+
+type Ok = { success: boolean; error?: string };
+type Unsubscribe = () => void;
+
+interface ElectronAPI {
+  getConfig(): Promise<AppConfig>;
+  updateConfig(changes: ConfigChanges): Promise<IpcResult<AppConfig>>;
+  getAppInfo(): Promise<AppInfo>;
+  selectFolder(title: string): Promise<string | null>;
+  selectFile(title: string, filters?: Array<{ name: string; extensions: string[] }>): Promise<string | null>;
+  listClaudeModels(apiKey?: string): Promise<{ success: boolean; models?: ClaudeModel[]; error?: string }>;
+  getPromptTemplate(): Promise<string | null>;
+  getDefaultPromptTemplate(): Promise<string | null>;
+  savePromptTemplate(text: string): Promise<boolean>;
+  resetPromptTemplate(): Promise<boolean>;
+  getSubfolders(basePath: string): Promise<FolderEntry[]>;
+  libraryChanges(): Promise<IpcResult<LibraryChanges | null>>;
+  inspectSermonFolder(folder: string): Promise<IpcResult<SermonFolderInfo>>;
+  inspectDatabase(file: string): Promise<IpcResult<DatabaseInfo>>;
+  chooseNewDatabase(defaultFolder?: string): Promise<string | null>;
+  updateLibraryMarkers(options: { toAdd: string[]; toRemove: string[] }): Promise<Ok>;
+  openDocument(sermonId: number): Promise<Ok>;
+  revealDocument(sermonId: number): Promise<Ok>;
+  startIndexer(options: IndexerOptions): Promise<Ok>;
+  stopIndexer(): Promise<Ok>;
+  getIndexerStatus(): Promise<{ running: boolean; migrateOnly: boolean; topicStep?: 'propose' | 'apply' | null }>;
+  upgradeDatabase(): Promise<Ok>;
+  onIndexerOutput(callback: (data: string) => void): Unsubscribe;
+  onIndexerError(callback: (data: string) => void): Unsubscribe;
+  onIndexerComplete(callback: (data: IndexerComplete) => void): Unsubscribe;
+  onDatabaseChanged(callback: (data: { reason: string; connected: boolean }) => void): Unsubscribe;
+  onNavigateHistory(callback: (direction: 'back' | 'forward') => void): Unsubscribe;
+  database: {
+    isConnected(): Promise<boolean>;
+    schemaStatus(): Promise<IpcResult<SchemaStatus | null>>;
+    lastIndexed(): Promise<IpcResult<string | null>>;
+  };
+  v2: {
+    search(params: SearchParams): Promise<IpcResult<SearchResult>>;
+    scripturePassage(params: PassageParams): Promise<IpcResult<PassageResult>>;
+    scriptureBooks(options?: { filters?: Filters }): Promise<IpcResult<BookStat[]>>;
+    scriptureChapters(bookId: number, options?: { filters?: Filters }): Promise<IpcResult<ChapterStats>>;
+    scriptureVerses(bookId: number, chapter: number, options?: { filters?: Filters }): Promise<IpcResult<VerseStats>>;
+    scriptureParse(text: string, options?: { prefix?: boolean }): Promise<IpcResult<ParsedScripture>>;
+    listSermons(options?: { filters?: Filters; sort?: ListSort }): Promise<IpcResult<SermonRow[]>>;
+    sermonDetail(sermonId: number): Promise<IpcResult<SermonDetail | null>>;
+    listSeries(options?: { filters?: Filters }): Promise<IpcResult<SeriesSummary[]>>;
+    listLocations(options?: { filters?: Filters }): Promise<IpcResult<LocationCount[]>>;
+    locationVocabulary(): Promise<IpcResult<LocationVocabulary>>;
+    mergeLocations(names: string[], into: string): Promise<IpcResult<{ into: string }>>;
+    separateLocation(alias: string): Promise<IpcResult<null>>;
+    dismissLocationSuggestion(names: string[]): Promise<IpcResult<null>>;
+    overviewStats(options?: { today?: string; includeArchived?: boolean }): Promise<IpcResult<OverviewStats>>;
+    updateSermon(sermonId: number, changes: SermonChanges): Promise<IpcResult<SermonDetail | null>>;
+    revertSermonField(sermonId: number, field: EditableField): Promise<IpcResult<SermonDetail | null>>;
+    setArchived(sermonId: number, archived: boolean): Promise<IpcResult<SermonDetail | null>>;
+    deleteSermon(sermonId: number): Promise<IpcResult<null>>;
+    listTopics(options?: { filters?: Filters }): Promise<IpcResult<TopicVocabulary>>;
+    browseTopics(params: TopicBrowseParams): Promise<IpcResult<TopicBrowseResult>>;
+    topicSuggestions(): Promise<IpcResult<{ pending: TopicSuggestion[]; rejected: string[] }>>;
+    setSermonTopics(sermonId: number, topicIds: number[]): Promise<IpcResult<SermonDetail | null>>;
+    revertSermonTopics(sermonId: number): Promise<IpcResult<SermonDetail | null>>;
+    createTopic(fields: { name: string; groupId?: number | null; description?: string | null }): Promise<IpcResult<{ id: number }>>;
+    updateTopic(id: number, changes: { name?: string; groupId?: number | null; description?: string | null }): Promise<IpcResult<null>>;
+    mergeTopics(sourceId: number, targetId: number): Promise<IpcResult<null>>;
+    deleteTopic(id: number): Promise<IpcResult<null>>;
+    addTopicAlias(id: number, alias: string): Promise<IpcResult<null>>;
+    removeTopicAlias(id: number, alias: string): Promise<IpcResult<null>>;
+    createGroup(fields: { name: string; description?: string | null }): Promise<IpcResult<{ id: number }>>;
+    updateGroup(id: number, changes: { name?: string; description?: string | null }): Promise<IpcResult<null>>;
+    reorderGroups(ids: number[]): Promise<IpcResult<null>>;
+    deleteGroup(id: number): Promise<IpcResult<null>>;
+    approveSuggestion(name: string, options?: { topicName?: string; groupId?: number | null }): Promise<IpcResult<{ id: number }>>;
+    mapSuggestion(name: string, topicId: number): Promise<IpcResult<null>>;
+    rejectSuggestion(name: string): Promise<IpcResult<null>>;
+    unrejectSuggestion(name: string): Promise<IpcResult<null>>;
+  };
+  topicsProposal: {
+    get(): Promise<IpcResult<ProposalFile>>;
+    reveal(): Promise<Ok>;
+    discard(): Promise<Ok>;
+  };
+}
+
+declare global {
+  interface Window {
+    electronAPI: ElectronAPI;
+  }
+}
+
+/** The raw bridge (event subscriptions, dialogs, config, indexer control) */
+export const bridge = (): ElectronAPI => window.electronAPI;
+
+/** Resolve with the data of an IPC envelope, or throw its error */
+export async function unwrap<T>(call: Promise<IpcResult<T>>): Promise<T> {
+  const result = await call;
+  if (!result.success) throw new Error(result.error);
+  return result.data;
+}
+
+/** Same for the bridge's plain {success, error} results */
+export async function check(call: Promise<Ok>): Promise<void> {
+  const result = await call;
+  if (!result.success) throw new Error(result.error || 'Failed');
+}
+
+/** Topic vocabulary admin and the review queue (writes), unwrapped */
+export const topicAdmin = {
+  createTopic: (fields: { name: string; groupId?: number | null; description?: string | null }) =>
+    unwrap(bridge().v2.createTopic(fields)),
+  updateTopic: (id: number, changes: { name?: string; groupId?: number | null; description?: string | null }) =>
+    unwrap(bridge().v2.updateTopic(id, changes)),
+  mergeTopics: (sourceId: number, targetId: number) => unwrap(bridge().v2.mergeTopics(sourceId, targetId)),
+  deleteTopic: (id: number) => unwrap(bridge().v2.deleteTopic(id)),
+  addAlias: (id: number, alias: string) => unwrap(bridge().v2.addTopicAlias(id, alias)),
+  removeAlias: (id: number, alias: string) => unwrap(bridge().v2.removeTopicAlias(id, alias)),
+  createGroup: (fields: { name: string; description?: string | null }) => unwrap(bridge().v2.createGroup(fields)),
+  updateGroup: (id: number, changes: { name?: string; description?: string | null }) =>
+    unwrap(bridge().v2.updateGroup(id, changes)),
+  reorderGroups: (ids: number[]) => unwrap(bridge().v2.reorderGroups(ids)),
+  deleteGroup: (id: number) => unwrap(bridge().v2.deleteGroup(id)),
+  approve: (name: string, options?: { topicName?: string; groupId?: number | null }) =>
+    unwrap(bridge().v2.approveSuggestion(name, options)),
+  map: (name: string, topicId: number) => unwrap(bridge().v2.mapSuggestion(name, topicId)),
+  reject: (name: string) => unwrap(bridge().v2.rejectSuggestion(name)),
+  unreject: (name: string) => unwrap(bridge().v2.unrejectSuggestion(name)),
+  revealProposal: () => check(bridge().topicsProposal.reveal()),
+  discardProposal: () => check(bridge().topicsProposal.discard()),
+};
+
+/** Query layer (read) and sermon writes, unwrapped */
+export const db = {
+  search: (params: SearchParams) => unwrap(bridge().v2.search(params)),
+  scripturePassage: (params: PassageParams) => unwrap(bridge().v2.scripturePassage(params)),
+  scriptureBooks: (filters?: Filters) => unwrap(bridge().v2.scriptureBooks({ filters })),
+  scriptureChapters: (bookId: number, filters?: Filters) =>
+    unwrap(bridge().v2.scriptureChapters(bookId, { filters })),
+  scriptureVerses: (bookId: number, chapter: number, filters?: Filters) =>
+    unwrap(bridge().v2.scriptureVerses(bookId, chapter, { filters })),
+  scriptureParse: (text: string, prefix = false) => unwrap(bridge().v2.scriptureParse(text, { prefix })),
+  listSermons: (filters?: Filters, sort?: ListSort) => unwrap(bridge().v2.listSermons({ filters, sort })),
+  sermonDetail: (id: number) => unwrap(bridge().v2.sermonDetail(id)),
+  listSeries: (filters?: Filters) => unwrap(bridge().v2.listSeries({ filters })),
+  listLocations: (filters?: Filters) => unwrap(bridge().v2.listLocations({ filters })),
+  locationVocabulary: () => unwrap(bridge().v2.locationVocabulary()),
+  // copies: IPC can't clone a $state proxy (a suggestion's names)
+  mergeLocations: (names: string[], into: string) => unwrap(bridge().v2.mergeLocations([...names], into)),
+  separateLocation: (alias: string) => unwrap(bridge().v2.separateLocation(alias)),
+  dismissLocationSuggestion: (names: string[]) => unwrap(bridge().v2.dismissLocationSuggestion([...names])),
+  libraryChanges: () => unwrap(bridge().libraryChanges()),
+  inspectSermonFolder: (folder: string) => unwrap(bridge().inspectSermonFolder(folder)),
+  inspectDatabase: (file: string) => unwrap(bridge().inspectDatabase(file)),
+  overviewStats: (options?: { today?: string; includeArchived?: boolean }) =>
+    unwrap(bridge().v2.overviewStats(options)),
+  updateSermon: (id: number, changes: SermonChanges) => unwrap(bridge().v2.updateSermon(id, changes)),
+  revertSermonField: (id: number, field: EditableField) => unwrap(bridge().v2.revertSermonField(id, field)),
+  setArchived: (id: number, archived: boolean) => unwrap(bridge().v2.setArchived(id, archived)),
+  deleteSermon: (id: number) => unwrap(bridge().v2.deleteSermon(id)),
+  listTopics: (filters?: Filters) => unwrap(bridge().v2.listTopics({ filters })),
+  browseTopics: (params: TopicBrowseParams) => unwrap(bridge().v2.browseTopics(params)),
+  topicSuggestions: () => unwrap(bridge().v2.topicSuggestions()),
+  setSermonTopics: (id: number, topicIds: number[]) => unwrap(bridge().v2.setSermonTopics(id, topicIds)),
+  revertSermonTopics: (id: number) => unwrap(bridge().v2.revertSermonTopics(id)),
+  proposal: () => unwrap(bridge().topicsProposal.get()),
+  schemaStatus: () => unwrap(bridge().database.schemaStatus()),
+  lastIndexed: () => unwrap(bridge().database.lastIndexed()),
+};

@@ -44,7 +44,7 @@ Write-Host "Installation complete!" -ForegroundColor Green
 Write-Host ""
 Write-Host "Next steps:" -ForegroundColor Cyan
 Write-Host "  1. Development: npm run dev"
-Write-Host "  2. Build: npm run build:win"
-Write-Host "  3. More info: Get-Content QUICKSTART.md"
+Write-Host "  2. Build: npm run setup-python, then npm run build:win"
+Write-Host "  3. More info: Get-Content BUILD_INSTRUCTIONS.md"
 Write-Host ""
 # Write-Host "Happy coding!" -ForegroundColor Green

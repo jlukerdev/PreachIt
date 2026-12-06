@@ -1,0 +1,211 @@
+/*
+ * Design tokens (§4.1 of docs/ui-refresh-plan.md). Components use only the
+ * semantic tokens (--bg-*, --text-*, --accent*, …), never raw colours.
+ *
+ * The theme comes from <html data-theme="dark|light">, set by theme.svelte.ts
+ * from prefers-color-scheme, which main controls through
+ * nativeTheme.themeSource (Settings → Appearance: Dark / Light / System).
+ * The media query below only covers the moment before that script runs.
+ *
+ * Colour pairs used for text are checked for WCAG AA (4.5:1; 3:1 for control
+ * borders and the focus ring) by tests/renderer/contrast.test.ts, which reads
+ * this file: keep one value per token per theme, as hex.
+ */
+
+:root {
+  /* Type */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --text-11: 11px;
+  --text-12: 12px;
+  --text-13: 13px;
+  --text-14: 14px;
+  --text-16: 16px;
+  --text-18: 18px;
+  --text-22: 22px;
+  --text-28: 28px;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  --leading-tight: 1.25;
+  --leading-normal: 1.45;
+  --leading-relaxed: 1.65;
+
+  /* Space: 4px grid */
+  --space-0: 0;
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Radius */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-full: 999px;
+
+  /* Motion (zeroed for prefers-reduced-motion below) */
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Layout */
+  --sidebar-w: 232px;
+  --sidebar-w-collapsed: 56px;
+  --header-h: 52px;
+  --detail-pane-w: 440px;
+  --content-max: 1200px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+  }
+}
+
+/* ------------------------------------------------------------------ dark */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-app: #0F1115;
+  --bg-surface: #161A20;
+  --bg-raised: #1D222A;
+  --bg-sunken: #0B0D10;
+  --bg-field: #0B0D10;
+  --bg-hover: #232934;
+  --bg-selected: #2C2519;
+  --scrim: rgba(5, 6, 8, 0.6);
+
+  --border-subtle: #20262E;
+  --border-default: #2A313B;
+  --border-strong: #3A4350;
+  --border-control: #66707E;
+
+  --text-primary: #E7E9EC;
+  --text-secondary: #A7AFBA;
+  --text-tertiary: #8A93A0;
+  --text-disabled: #5A626D;
+  --text-on-accent: #1A1206;
+
+  --accent: #D9A86C;
+  --accent-hover: #E4B884;
+  --accent-subtle: #2C2519;
+  /* Heat cells mix the accent into the surface up to this much, where
+     text-primary on them still passes AA (tests/renderer/contrast.test.ts) */
+  --heat-max: 50%;
+  --accent-fg: #E2B57D;
+  --focus-ring: #E4B884;
+
+  --success: #4FB37B;
+  --success-fg: #7FD3A2;
+  --success-bg: #14261C;
+  --success-border: #23452F;
+  --warning: #E0A43A;
+  --warning-fg: #F0C36B;
+  --warning-bg: #2A2112;
+  --warning-border: #4A3818;
+  --danger: #E0605A;
+  --danger-fg: #F28B85;
+  --danger-bg: #2C1615;
+  --danger-border: #522624;
+  --info: #5B9BF0;
+  --info-fg: #8DB8F5;
+  --info-bg: #142033;
+  --info-border: #22385A;
+
+  --scripture: #7FA7F5;
+  --scripture-bg: #18233A;
+  --topic: #5FC4B0;
+  --topic-bg: #132A27;
+  --series: #B49AF0;
+  --series-bg: #231D38;
+  --location: #E3A27A;
+  --location-bg: #2E1F17;
+
+  --shadow-1: none;
+  --shadow-2: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* ----------------------------------------------------------------- light */
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-app: #F6F5F2;
+  --bg-surface: #FFFFFF;
+  --bg-raised: #FFFFFF;
+  --bg-sunken: #EFEDE8;
+  --bg-field: #FFFFFF;
+  --bg-hover: #F0EEE9;
+  --bg-selected: #F5EBDD;
+  --scrim: rgba(27, 31, 36, 0.35);
+
+  --border-subtle: #ECE9E3;
+  --border-default: #E2DED6;
+  --border-strong: #C9C3B8;
+  --border-control: #8C857A;
+
+  --text-primary: #1B1F24;
+  --text-secondary: #4E5662;
+  --text-tertiary: #5F6773;
+  --text-disabled: #A3A9B1;
+  --text-on-accent: #FFFFFF;
+
+  --accent: #8F5F24;
+  --accent-hover: #7A5020;
+  --accent-subtle: #F5EBDD;
+  --heat-max: 76%;
+  --accent-fg: #8A5A20;
+  --focus-ring: #A8722F;
+
+  --success: #1E7A47;
+  --success-fg: #1E6B40;
+  --success-bg: #E8F5EE;
+  --success-border: #B9DEC8;
+  --warning: #B07400;
+  --warning-fg: #7A5000;
+  --warning-bg: #FBF1DC;
+  --warning-border: #EED7A6;
+  --danger: #B3261E;
+  --danger-fg: #A3231C;
+  --danger-bg: #FCEBEA;
+  --danger-border: #F0C2BF;
+  --info: #1F5FAD;
+  --info-fg: #1F5FAD;
+  --info-bg: #E8F0FB;
+  --info-border: #BCD3F2;
+
+  --scripture: #2F5FB8;
+  --scripture-bg: #E9EFFA;
+  --topic: #1C7264;
+  --topic-bg: #E5F3F0;
+  --series: #6A4BB5;
+  --series-bg: #EFEAFA;
+  --location: #A04E1E;
+  --location-bg: #F8EBE2;
+
+  --shadow-1: 0 1px 2px rgba(27, 31, 36, 0.06);
+  --shadow-2: 0 12px 32px rgba(27, 31, 36, 0.16);
+}
+
+/* Before theme.svelte.ts has set data-theme: just the page colours */
+html:not([data-theme]) {
+  background: #0F1115;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  html:not([data-theme]) {
+    background: #F6F5F2;
+    color-scheme: light;
+  }
+}
