@@ -13,7 +13,7 @@ nothing here guesses.
 value (an edit, else the indexed one) looked up first as an alias, then as a
 location name (both case-insensitive, trimmed), else left as written. The
 value before that lookup is `preached_location_written`. Everything reading
-the view (lists, filters, counts, the legacy UI) sees merged names, so a
+the view (lists, filters, counts, the classic UI then) sees merged names, so a
 count and its click always agree. The full-text index has no location
 column, so it needs no rebuild.
 """

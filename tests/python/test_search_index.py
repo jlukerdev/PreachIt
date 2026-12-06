@@ -12,7 +12,6 @@ import pytest
 
 import migrations
 import search_index
-import topics
 from migrations import CURRENT_VERSION, MIGRATIONS, get_schema_version, run_migrations
 
 docx = pytest.importorskip("docx")
@@ -159,10 +158,8 @@ def test_view_values_are_stable_however_rows_were_inserted(tmp_path):
     make_search_db.build(path)
     conn = connect(path)
     # Themes and refs inserted out of order, after other sermons' rows
-    for name in ("Zeal", "Assurance 2", "Mercy"):
-        theme_id = conn.execute("INSERT INTO themes (theme_name) VALUES (?)", (name,)).lastrowid
-        conn.execute("INSERT INTO sermon_themes (sermon_id, theme_id) VALUES (3, ?)", (theme_id,))
-    topics.import_legacy_terms(conn)
+    make_search_db.add_raw_terms(conn, "theme", {3: ["Zeal", "Assurance 2", "Mercy"]})
+    make_search_db.derive_all(conn)
     search_index.rebuild(conn)
     conn.commit()
 

@@ -799,29 +799,3 @@ def run_apply(conn: sqlite3.Connection, db_path: Union[str, Path], path: Optiona
         conn.rollback()
         raise
     return summary
-
-
-def import_legacy_terms(conn: sqlite3.Connection) -> None:
-    """
-    Rebuild every sermon's raw themes from the old themes/categories tables
-    and derive its topics again (no commit; the caller rebuilds the
-    full-text index). The v6 migration did this once; test fixtures that
-    write the old tables use it to bring the topic tables in step.
-    """
-    conn.execute("DELETE FROM sermon_raw_themes")
-    for kind, sql in (
-        ("theme", "SELECT st.sermon_id, t.theme_name FROM sermon_themes st JOIN themes t ON t.id = st.theme_id "
-                  "ORDER BY st.sermon_id, st.rowid"),
-        ("category", "SELECT sc.sermon_id, c.category_name FROM sermon_categories sc "
-                     "JOIN categories c ON c.id = sc.category_id ORDER BY sc.sermon_id, sc.rowid"),
-    ):
-        ordinals: Dict[int, int] = {}
-        for sermon_id, raw in conn.execute(sql).fetchall():
-            name = clean_name(raw)
-            if not name:
-                continue
-            conn.execute("INSERT INTO sermon_raw_themes (sermon_id, kind, ordinal, raw) VALUES (?, ?, ?, ?)",
-                         (sermon_id, kind, ordinals.get(sermon_id, 0), name))
-            ordinals[sermon_id] = ordinals.get(sermon_id, 0) + 1
-    for (sermon_id,) in conn.execute("SELECT id FROM sermons ORDER BY id").fetchall():
-        derive_sermon_topics(conn, sermon_id)

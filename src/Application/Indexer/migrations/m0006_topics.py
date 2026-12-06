@@ -30,7 +30,7 @@ in index_metadata ('topics_applied').
 
 `v_search_docs.topics` (the full-text index's topics column) now reads the
 sermon's topics by rank, so the view is re-created and the index rebuilt.
-The old tables stay, still written by the indexer, for one release.
+The old tables stayed, still written by the indexer, until v8 dropped them.
 """
 
 import re

@@ -8,8 +8,7 @@ const isBoolean = (v) => typeof v === 'boolean';
 // A relative path would resolve against the process's working directory
 const isAbsolutePath = (v) => isString(v) && path.isAbsolute(v);
 
-// Settings the renderer may change through update(), with their checks.
-// uiVersion is not here: main changes it through switch-ui, which reloads.
+// Settings the renderer may change through update(), with their checks
 const UPDATABLE_KEYS = {
   apiKey: isString,
   sermonFolder: isAbsolutePath,
@@ -24,6 +23,10 @@ const UPDATABLE_KEYS = {
 // Keys the renderer never sees (publicConfig): the API key, and its
 // encrypted form on disk
 const SECRET_KEYS = ['apiKey', 'apiKeyEncrypted'];
+
+// Settings of the classic interface (removed in 2.3): dropped when the
+// config is read, so the next save leaves them out
+const RETIRED_KEYS = ['uiVersion', 'uiVersionChosen'];
 
 class ConfigManager {
   constructor() {
@@ -56,10 +59,6 @@ class ConfigManager {
       libraryFolders: [],
       // 'dark' | 'light' | 'system'
       theme: 'dark',
-      // 'v2' (the Svelte renderer, the default from 2.0) | 'legacy' (the
-      // original renderer, kept for one release). --legacy-ui / --new-ui
-      // override this per launch.
-      uiVersion: 'v2',
       // Set once the first-run setup is done (or a library was already open)
       setupComplete: false
     };
@@ -85,10 +84,7 @@ class ConfigManager {
         const data = fs.readFileSync(this.configFile, 'utf-8');
         const saved = JSON.parse(data);
         const config = { ...this.defaultConfig, ...saved };
-        // Before 2.0 every save wrote the then-default uiVersion 'legacy', so
-        // a saved value only counts when the user picked it (switch-ui sets
-        // uiVersionChosen); otherwise 2.0 moves everyone to the new UI once
-        if (!saved.uiVersionChosen) config.uiVersion = this.defaultConfig.uiVersion;
+        for (const key of RETIRED_KEYS) delete config[key];
         if (config.apiKeyEncrypted) {
           config.apiKey = this.decryptKey(config.apiKeyEncrypted);
         }

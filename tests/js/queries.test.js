@@ -502,10 +502,26 @@ test('IPC: every channel has a handler, a preload v2 method, and main.js registe
   // Through handleDatabase, which reconnects first if OneDrive replaced the file
   assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(IPC_HANDLERS\)\) \{\s*handleDatabase\(channel/);
   assert.match(main, /for \(const \[channel, handler\] of Object\.entries\(WRITE_HANDLERS\)\) \{\s*handleDatabase\(channel/);
-  // Legacy channels: every db-* the preload calls is still handled, the same way
+  // The database status channels go through handleDatabase too
   for (const [, channel] of preload.matchAll(/ipcRenderer\.invoke\('(db-[a-z-]+)'/g)) {
     assert.ok(main.includes(`handleDatabase('${channel}'`), channel);
   }
+});
+
+test('IPC: no dead channels: everything main handles is in the preload, and the reverse', { skip }, () => {
+  const preload = fs.readFileSync(path.join(APP, 'src/main/preload.js'), 'utf8');
+  const main = fs.readFileSync(path.join(APP, 'src/main/main.js'), 'utf8');
+  const invoked = new Set([...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]));
+  const handled = new Set([
+    ...[...main.matchAll(/(?:ipcMain\.handle|handleDatabase)\('([^']+)'/g)].map((m) => m[1]),
+    ...CHANNELS, ...WRITE_CHANNELS,
+  ]);
+  assert.deepEqual([...invoked].filter((c) => !handled.has(c)), []);
+  assert.deepEqual([...handled].filter((c) => !invoked.has(c)), []);
+  // ...and every bridge function the preload exposes is declared in the renderer's typed view
+  const api = fs.readFileSync(path.join(APP, 'src/renderer/lib/api.ts'), 'utf8');
+  const exposed = [...preload.matchAll(/^\s+([a-zA-Z0-9]+): \(/gm)].map((m) => m[1]);
+  assert.deepEqual(exposed.filter((name) => !new RegExp(`\\b${name}\\(`).test(api)), []);
 });
 
 test('IPC handlers take renderer arguments as sent', { skip }, () => {
@@ -570,10 +586,4 @@ test('write handlers edit, revert and archive, returning the fresh detail', { sk
     for (const field of ['title', 'summary', 'preached_date', 'preached_location']) db.revertSermonField(2, field);
   }
   assert.deepEqual(Q.getSermonDetail(db, 2), before);
-});
-
-test('legacy scripture search still ranks through the moved overlap query', { skip }, () => {
-  assert.deepEqual(ids(db.searchByScripture('Rom 8:30')), [1, 2, 9, 3, 8]);
-  const [row] = db.searchByScripture('Rom 8:30');
-  assert.deepEqual([row.series, row.role, row.matched_scripture], ['Romans Road', 'main', 'Romans 8:28-30']);
 });

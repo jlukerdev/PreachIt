@@ -30,6 +30,11 @@ V1_TABLES = {
     "sermon_themes", "sermon_categories", "sermon_scriptures",
     "index_metadata", "bible_books", "sermons_fts",
 }
+# Dropped by v8 (only the classic interface read them)
+DROPPED_TABLES = {
+    "themes", "categories", "scriptures",
+    "sermon_themes", "sermon_categories", "sermon_scriptures",
+}
 
 
 # ---------------------------------------------------------------- helpers
@@ -115,7 +120,8 @@ def test_fresh_database_reaches_current_version(db_path):
 
     assert result == (0, CURRENT_VERSION)
     assert get_schema_version(conn) == CURRENT_VERSION
-    assert V1_TABLES <= tables(conn)
+    assert V1_TABLES - DROPPED_TABLES <= tables(conn)
+    assert not DROPPED_TABLES & tables(conn)
     assert [v for v, _ in version_rows(conn)] == list(range(1, CURRENT_VERSION + 1))
     assert not conn.in_transaction
     conn.close()
@@ -171,9 +177,13 @@ def test_legacy_database_upgrades_to_current_with_data_intact(db_path):
     assert run_migrations(conn, db_path) == (0, CURRENT_VERSION)
 
     assert get_schema_version(conn) == CURRENT_VERSION
-    after = data_snapshot(conn)
-    assert after["sermons"] == before["sermons"]
-    assert after["sermon_themes"] == before["sermon_themes"]
+    assert conn.execute("SELECT * FROM sermons ORDER BY id").fetchall() == before["sermons"]
+    # The theme lives on as a raw term and a topic; the old tables are gone
+    assert conn.execute("SELECT sermon_id, kind, raw FROM sermon_raw_themes").fetchall() == [(7, "theme", "Grace")]
+    assert conn.execute(
+        "SELECT st.sermon_id, t.name FROM sermon_topics st JOIN topics t ON t.id = st.topic_id"
+    ).fetchall() == [(7, "Grace")]
+    assert not DROPPED_TABLES & tables(conn)
     # The legacy bible_books rows were not reseeded by the baseline
     assert conn.execute("SELECT COUNT(*) FROM bible_books").fetchone()[0] >= 2
     conn.close()
@@ -333,6 +343,84 @@ def test_migration_modules_are_well_formed():
     assert MIGRATIONS[0].name == "baseline"
 
 
+# ---------------------------------------------------------------- v8: the old tables go
+
+def test_v8_drops_the_old_tables_and_reports_data_only_they_held(db_path):
+    conn = connect(db_path)
+    run_migrations(conn, None, migrations=MIGRATIONS[:7])
+    conn.executemany(
+        "INSERT INTO sermons (id, filename, filepath, file_hash, title) VALUES (?, ?, ?, 'h', ?)",
+        [(1, "a.docx", "a.docx", "A"), (2, "b.docx", "b.docx", "B")],
+    )
+    # Sermon 1 has its theme and reference in the new tables too; sermon 2
+    # only in the old ones
+    conn.execute("INSERT INTO themes (id, theme_name) VALUES (1, 'Hope')")
+    conn.executemany("INSERT INTO sermon_themes (sermon_id, theme_id) VALUES (?, 1)", [(1,), (2,)])
+    conn.execute("INSERT INTO sermon_raw_themes (sermon_id, kind, ordinal, raw) VALUES (1, 'theme', 0, 'Hope')")
+    conn.execute("INSERT INTO scriptures (id, reference, book) VALUES (1, 'John 3:16', 'John')")
+    conn.executemany(
+        "INSERT INTO sermon_scriptures (sermon_id, scripture_id, context, primary_scripture) VALUES (?, 1, '', 1)",
+        [(1,), (2,)],
+    )
+    conn.execute("INSERT INTO scripture_refs (sermon_id, role, raw, ordinal) VALUES (1, 'main', 'John 3:16', 0)")
+    conn.commit()
+    messages = []
+
+    assert run_migrations(conn, db_path, output=lambda m, level="info": messages.append((level, m))) == (7, 8)
+
+    assert not DROPPED_TABLES & tables(conn)
+    assert not conn.execute(
+        "SELECT 1 FROM sqlite_sequence WHERE name IN ('themes', 'categories', 'scriptures')"
+    ).fetchone()
+    warnings = [m for level, m in messages if level == "warning"]
+    assert any(m.startswith("1 sermon(s) had themes only in the old tables") for m in warnings), warnings
+    assert any(m.startswith("1 sermon(s) had scripture references only in the old tables") for m in warnings)
+    assert len(warnings) == 2
+    # The backup still has them
+    backup = sqlite3.connect(str(backup_path_for(db_path, 8)))
+    assert backup.execute("SELECT COUNT(*) FROM sermon_themes").fetchone() == (2,)
+    backup.close()
+    conn.close()
+
+
+def test_v8_checks_what_it_can_when_some_old_tables_are_gone(db_path):
+    conn = connect(db_path)
+    run_migrations(conn, None, migrations=MIGRATIONS[:7])
+    conn.execute("INSERT INTO sermons (id, filename, filepath, file_hash) VALUES (1, 'a.docx', 'a.docx', 'h')")
+    conn.execute("DROP TABLE sermon_themes")
+    conn.execute("DROP TABLE themes")
+    conn.executemany("INSERT INTO scriptures (id, reference) VALUES (?, ?)", [(1, "John 3:16"), (2, "  ")])
+    conn.executemany("INSERT INTO sermon_scriptures (sermon_id, scripture_id) VALUES (1, ?)", [(1,), (2,)])
+    conn.commit()
+    messages = []
+    run_migrations(conn, None, output=lambda m, level="info": messages.append((level, m)))
+    warnings = [m for level, m in messages if level == "warning"]
+    assert len(warnings) == 1 and warnings[0].startswith("1 sermon(s) had scripture references"), warnings
+    assert not DROPPED_TABLES & tables(conn)
+    conn.close()
+
+
+def test_v8_ignores_empty_references_the_backfill_skipped(db_path):
+    conn = connect(db_path)
+    run_migrations(conn, None, migrations=MIGRATIONS[:7])
+    conn.execute("INSERT INTO sermons (id, filename, filepath, file_hash) VALUES (1, 'a.docx', 'a.docx', 'h')")
+    conn.execute("INSERT INTO scriptures (id, reference) VALUES (1, '')")
+    conn.execute("INSERT INTO sermon_scriptures (sermon_id, scripture_id) VALUES (1, 1)")
+    conn.commit()
+    messages = []
+    run_migrations(conn, None, output=lambda m, level="info": messages.append((level, m)))
+    assert not [m for level, m in messages if level == "warning"]
+    conn.close()
+
+
+def test_v8_without_orphans_is_quiet(db_path):
+    conn = connect(db_path)
+    messages = []
+    run_migrations(conn, None, output=lambda m, level="info": messages.append((level, m)))
+    assert not [m for level, m in messages if level == "warning"]
+    conn.close()
+
+
 # ---------------------------------------------------------------- the indexer CLI
 
 def run_indexer(*args):
@@ -406,7 +494,7 @@ def test_cli_index_run_creates_current_schema(db_path, tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     conn = connect(db_path)
     assert get_schema_version(conn) == CURRENT_VERSION
-    assert V1_TABLES <= tables(conn)
+    assert V1_TABLES - DROPPED_TABLES <= tables(conn)
     conn.close()
 
 

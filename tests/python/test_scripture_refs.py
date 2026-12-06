@@ -320,8 +320,6 @@ def test_indexer_writes_scripture_refs(tmp_path, capsys):
         (1, "John 3:16", "supporting", "Loved"),
         (2, None, "supporting", "Nope"),
     ]
-    # The old tables are still written for one release
-    assert conn.execute("SELECT COUNT(*) FROM sermon_scriptures").fetchone() == (3,)
     conn.close()
     out = capsys.readouterr().out
     assert 'Could not parse scripture reference "Hezekiah 1:1" in A.docx' in out

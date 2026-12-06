@@ -3,8 +3,6 @@
 // database, indexing, an upgrade, an edit): views re-query when it does.
 
 import { bridge, db } from '../api';
-import { confirmLeave } from '../router.svelte';
-import { toast } from './toasts.svelte';
 import type { AppConfig, AppInfo, ConfigChanges, SchemaStatus } from '../types';
 
 export const app = $state({
@@ -81,11 +79,4 @@ export async function updateConfig(changes: ConfigChanges): Promise<AppConfig> {
   if (!result.success) throw new Error(result.error);
   app.config = result.data;
   return result.data;
-}
-
-/** Back to the legacy interface (the window reloads), after asking about unsaved edits */
-export async function switchToClassic(): Promise<void> {
-  if (!(await confirmLeave(null))) return;
-  const result = await bridge().switchUi('legacy');
-  if (!result.success) toast.error(`Couldn’t switch: ${result.error}`);
 }

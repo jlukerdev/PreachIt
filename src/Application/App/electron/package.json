@@ -1,6 +1,6 @@
 {
   "name": "preach-it",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Sermon library and management application",
   "main": "src/main/main.js",
   "homepage": "./",
@@ -9,7 +9,6 @@
   "license": "MIT",
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "dev:legacy": "electron . --dev --legacy-ui",
     "start": "npm run build:renderer && electron .",
     "build:renderer": "vite build",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
@@ -54,7 +53,6 @@
     "files": [
       "src/main/**/*",
       "src/utils/**/*",
-      "src/renderer-legacy/**/*",
       "renderer-dist/**/*",
       "package.json",
       "resources/**/*",

@@ -1,6 +1,5 @@
 // `npm run dev`: serve the Svelte renderer with Vite (hot reload) and start
-// Electron pointed at it, showing the new UI whatever the saved setting.
-// Extra arguments go to Electron (`npm run dev -- --legacy-ui` for the old UI).
+// Electron pointed at it. Extra arguments go to Electron.
 import { createServer } from 'vite';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -14,7 +13,6 @@ const url = server.resolvedUrls.local[0];
 console.log(`[dev] renderer served at ${url}`);
 
 const args = process.argv.slice(2);
-if (!args.includes('--legacy-ui')) args.push('--new-ui');
 const child = spawn(electronPath, ['.', '--dev', ...args], {
   cwd: root,
   stdio: 'inherit',
