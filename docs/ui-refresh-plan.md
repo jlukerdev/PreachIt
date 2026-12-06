@@ -1,6 +1,6 @@
 # Preach It: UI Refresh & Findability Plan
 
-**Branch:** `ui-refresh-plan` · **Date:** 2026-12-05 · **Status:** Proposed
+**Branch:** `ui-refresh-plan` · **Date:** 2026-12-05 · **Status:** Done: Phases 0–6 are built (2.3.0, schema v8) and go to `main` in PR #7; progress, decisions and acceptance results are in [ui-refresh-progress.md](ui-refresh-progress.md). The task checkboxes below were left as planned. Section 10 (backlog) is still open
 
 This plan covers three things: what needs improving, a modern dark-first retheme, and a rebuild of Search, Scriptures and Categories/Themes so they can actually be used to find existing sermons. It is split into phases. Each phase leaves the app in a working state that could ship.
 

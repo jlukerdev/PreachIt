@@ -14,7 +14,7 @@ Do this once. The UI refresh is finished: this guide takes a 1.x library to the 
 ## 2. Build and install
 From `src/Application/App/electron`:
 ```bash
-git checkout main && git pull       # or whichever branch holds the finished build
+git checkout main && git pull       # 2.3.0 is on main
 ./setup.sh                          # installs dependencies and checks Node/Python
 npm test                            # should pass before you build
 npm run build:mac                   # creates dist/Preach It-<version>-arm64.dmg
