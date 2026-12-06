@@ -13,6 +13,7 @@
     "build:renderer": "vite build",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "postinstall": "electron-builder install-app-deps",
+    "icons": "electron build/make-icons.js",
     "setup-python": "powershell -ExecutionPolicy Bypass -File setup-python.ps1",
     "setup-python:mac": "bash setup-python-mac.sh",
     "prebuild": "npm run setup-python && npm run build:renderer",
@@ -77,6 +78,7 @@
       }
     ],
     "win": {
+      "icon": "build/app-icon.ico",
       "target": [
         {
           "target": "nsis",

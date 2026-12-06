@@ -1,40 +1,60 @@
-<svg width="256" height="256" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
-  <!-- Background circle -->
-  <circle cx="128" cy="128" r="120" fill="#d4a574"/>
-  
-  <!-- Open Bible -->
-  <g transform="translate(128, 128)">
-    <!-- Left page -->
-    <path d="M -70,-45 L -70,55 Q -70,60 -65,60 L -5,60 L -5,-50 Q -5,-45 -10,-45 Z" 
-          fill="#f8f6f2" stroke="#2a2a2a" stroke-width="2.5"/>
-    
-    <!-- Right page -->
-    <path d="M 70,-45 L 70,55 Q 70,60 65,60 L 5,60 L 5,-50 Q 5,-45 10,-45 Z" 
-          fill="#ffffff" stroke="#2a2a2a" stroke-width="2.5"/>
-    
-    <!-- Center binding/spine shadow -->
-    <rect x="-5" y="-50" width="10" height="110" fill="#d4a574" opacity="0.3"/>
-    
-    <!-- Page lines (left) -->
-    <line x1="-60" y1="-25" x2="-15" y2="-25" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    <line x1="-60" y1="-15" x2="-15" y2="-15" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    <line x1="-60" y1="-5" x2="-15" y2="-5" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    <line x1="-60" y1="5" x2="-15" y2="5" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    <line x1="-60" y1="15" x2="-15" y2="15" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    <line x1="-60" y1="25" x2="-15" y2="25" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    
-    <!-- Page lines (right) -->
-    <line x1="15" y1="-25" x2="60" y2="-25" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    <line x1="15" y1="-15" x2="60" y2="-15" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    <line x1="15" y1="-5" x2="60" y2="-5" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    <line x1="15" y1="5" x2="60" y2="5" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    <line x1="15" y1="15" x2="60" y2="15" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    <line x1="15" y1="25" x2="60" y2="25" stroke="#2a2a2a" stroke-width="1.5" opacity="0.2"/>
-    
-    <!-- Cross bookmark -->
-    <g transform="translate(0, -50)">
-      <rect x="-3" y="0" width="6" height="25" fill="#e8724c"/>
-      <rect x="-8" y="6" width="16" height="6" fill="#e8724c"/>
+<!--
+  Preach It — app icon master.
+
+  One source for every icon asset; `npm run icons` (build/make-icons.js)
+  rasterises it into build/app-icon.png (window / Linux), build/app-icon.ico
+  (Windows) and build/app-icon-mac.png (macOS, inset onto Apple's grid).
+  Edit this file, re-run the script, and commit what it writes.
+
+  Colours come from the renderer's design tokens
+  (src/renderer/styles/tokens.css): the dark shell (--bg-app #0F1115) with the
+  warm accent (--accent #D9A86C) along the page edges.
+
+  The artwork is drawn in a 100x100 unit box, scaled up by 10.24; the plate's
+  corner radius is 22.5% of its width, which matches Apple's icon grid once
+  make-icons.js insets the whole thing for macOS.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#262E39"/>
+      <stop offset="0.55" stop-color="#151A21"/>
+      <stop offset="1" stop-color="#0F1115"/>
+    </linearGradient>
+    <linearGradient id="pageLeft" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#F3ECDE"/>
+      <stop offset="1" stop-color="#E2D6C0"/>
+    </linearGradient>
+    <linearGradient id="pageRight" x1="1" y1="0" x2="0.7" y2="1">
+      <stop offset="0" stop-color="#FFFDF8"/>
+      <stop offset="1" stop-color="#F4EDE0"/>
+    </linearGradient>
+    <linearGradient id="pageEdge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#EFC68F"/>
+      <stop offset="1" stop-color="#A3732F"/>
+    </linearGradient>
+    <linearGradient id="spine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6E5B3C" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#6E5B3C" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#6E5B3C" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="230.4" ry="230.4" fill="url(#plate)"/>
+
+  <g transform="scale(10.24)">
+    <g transform="translate(50 53) scale(1.06) translate(-50 -53)">
+      <!-- page block: the amber sliver of paper edges under the open pages -->
+      <g transform="translate(0 4.2)" fill="url(#pageEdge)">
+        <path d="M 50 41 C 43 32.4 32 27.4 15.4 27.4 Q 13 27.4 13 29.8 L 13 63.6 Q 13 66 15.4 66 C 32 66 43 71 50 79.6 Z"/>
+        <path d="M 50 41 C 57 32.4 68 27.4 84.6 27.4 Q 87 27.4 87 29.8 L 87 63.6 Q 87 66 84.6 66 C 68 66 57 71 50 79.6 Z"/>
+      </g>
+      <!-- left page -->
+      <path d="M 50 41 C 43 32.4 32 27.4 15.4 27.4 Q 13 27.4 13 29.8 L 13 63.6 Q 13 66 15.4 66 C 32 66 43 71 50 79.6 Z" fill="url(#pageLeft)"/>
+      <!-- right page -->
+      <path d="M 50 41 C 57 32.4 68 27.4 84.6 27.4 Q 87 27.4 87 29.8 L 87 63.6 Q 87 66 84.6 66 C 68 66 57 71 50 79.6 Z" fill="url(#pageRight)"/>
+      <!-- gutter -->
+      <rect x="46.4" y="40" width="7.2" height="40" fill="url(#spine)"/>
     </g>
   </g>
 </svg>
