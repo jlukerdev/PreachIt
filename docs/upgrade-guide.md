@@ -2,7 +2,7 @@
 
 Do this once. The UI refresh is finished: this guide takes a 1.x library to the current release.
 
-**Current state:** complete (Phases 0–6), app version 2.3.0, database schema v8. Phase 4 added the topic tables, Phase 5 the location names, and Phase 6 removed the classic interface and the tables only it read. [Release notes](release-notes-2.md) has what each database version changes, every backup file, and the optional Claude passes.
+**Current state:** complete (Phases 0–6), app version 2.3.1, database schema v8. Phase 4 added the topic tables, Phase 5 the location names, and Phase 6 removed the classic interface and the tables only it read. [Release notes](release-notes-2.md) has what each database version changes, every backup file, and the optional Claude passes.
 
 ## 1. Before you start
 1. Quit Preach It.
@@ -14,7 +14,7 @@ Do this once. The UI refresh is finished: this guide takes a 1.x library to the 
 ## 2. Build and install
 From `src/Application/App/electron`:
 ```bash
-git checkout main && git pull       # 2.3.0 is on main
+git checkout main && git pull       # 2.3.1 is on main
 ./setup.sh                          # installs dependencies and checks Node/Python
 npm test                            # should pass before you build
 npm run build:mac                   # creates dist/Preach It-<version>-arm64.dmg

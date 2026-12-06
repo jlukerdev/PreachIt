@@ -26,6 +26,11 @@ npm run build:mac   # macOS arm64 .dmg; runs setup-python-mac.sh first to bundle
 npm run build:win   # Windows x64 installer; does NOT bundle Python: run `npm run setup-python` first
                     # (or use `npm run build`, whose prebuild runs setup-python.ps1, Windows only)
 npm run pack        # package without an installer (uses python-embedded/ as it is)
+
+# App icons: rasterise build/icon.svg (the master) into every icon asset
+npm run icons       # -> build/app-icon.png (window/Linux), app-icon.ico (Windows),
+                    #    app-icon-mac.png (1024, inset to 824 on Apple's grid).
+                    #    Uses Electron to render, so it needs no extra tooling.
 ```
 
 Python side (indexer), from the repo root:

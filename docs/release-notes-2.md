@@ -2,7 +2,7 @@
 
 Version 2 rebuilds Preach It around a new interface and a new database format. This page covers what the move from 1.x does to your library: which database changes happen, where the backups go, and which optional passes cost Claude calls. For the click-by-click steps, see the [upgrade guide](upgrade-guide.md).
 
-**Current release: 2.3.0, database format (schema) v8.**
+**Current release: 2.3.1, database format (schema) v8.**
 
 ## Your data, from 1.x to 2.3
 
@@ -66,6 +66,10 @@ Command-line passes run as `python src/Application/Indexer/sermon_indexer.py <se
 **Your prompt template.** A custom template from 1.x (`~/.sermon-index/prompt_template.txt`) keeps working. It still asks for the old "primary" flag and for themes and a category, and the app reads both. To get roles and topics from new analyses, use Settings → AI → **Reset to Default**, then merge back any wording of your own.
 
 ## What changed in each release
+
+**2.3.1**
+- A new app icon: an open book on the same dark shell and warm accent as the interface, replacing the one drawn before the 2.3 refresh. Windows gets it at every size the taskbar, Explorer and the installer ask for, and macOS on Apple's icon grid.
+- No database change: nothing to upgrade.
 
 **2.3.0**
 - The classic interface is gone, along with the **Use classic interface** setting and the `--legacy-ui` / `--new-ui` launch options.
