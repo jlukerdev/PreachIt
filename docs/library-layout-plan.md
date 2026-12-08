@@ -92,7 +92,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
   - add `sermons.preached_year INTEGER`, backfilled from `substr(preached_date, 1, 4)` where that is a valid year;
   - recreate `v_sermons` with `preached_year` (the year of the overridden date when an override exists, otherwise `COALESCE(year of preached_date, preached_year)`) and `indexed_preached_year`;
   - bump `REQUIRED_SCHEMA_VERSION` in `databaseService.js`. The fixture builders in `tests/fixtures/make_*_db.py` run the migrations, so they pick this up.
-- [ ] **2.2 Layout storage:** `get_layout(conn)` / `set_layout(conn, layout)` in `library_layout.py`, validated on both read and write. Add `library_layout` to the keys `--reindex` keeps (`sermon_indexer.py`, the `DELETE FROM index_metadata WHERE key NOT IN (…)` near line 304).
+- [x] **2.2 Layout storage:** `get_layout(conn)` / `set_layout(conn, layout)` in `library_layout.py`, validated on both read and write. Add `library_layout` to the keys `--reindex` keeps (`sermon_indexer.py`, the `DELETE FROM index_metadata WHERE key NOT IN (…)` near line 304).
 - [ ] **2.3 Query layer.** Use `preached_year` wherever the year is computed today:
   - `common.js`: the `f_years` filter, and `yearOf(row.preached_date)` becomes the row's `preached_year`;
   - the year facet in `search.js`;

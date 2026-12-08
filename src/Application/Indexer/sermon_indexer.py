@@ -31,6 +31,7 @@ from scripture_refs import (  # noqa: E402
     citations_from_analysis, merge_roles, parser_from_db, promote_heading_reference, reparse_all,
     stored_citations, write_citations,
 )
+import library_layout  # noqa: E402
 import search_index  # noqa: E402
 import topics  # noqa: E402
 
@@ -298,11 +299,11 @@ class EnhancedSermonIndexer:
         cursor.execute("DELETE FROM sermon_overrides")
         cursor.execute("DELETE FROM sermons")
         cursor.execute("DELETE FROM series")
-        # (keeps the record that a curated topic vocabulary is in use, and the
-        # location merges the user dismissed; locations themselves aren't
-        # tied to sermons and stay)
-        cursor.execute("DELETE FROM index_metadata WHERE key NOT IN (?, ?)",
-                       (topics.APPLIED_KEY, LOCATION_MERGES_DISMISSED_KEY))
+        # (keeps the record that a curated topic vocabulary is in use, the
+        # location merges the user dismissed and the library's folder layout;
+        # locations themselves aren't tied to sermons and stay)
+        cursor.execute("DELETE FROM index_metadata WHERE key NOT IN (?, ?, ?)",
+                       (topics.APPLIED_KEY, LOCATION_MERGES_DISMISSED_KEY, library_layout.METADATA_KEY))
         
         # Reset autoincrement counters
         cursor.execute("DELETE FROM sqlite_sequence WHERE name IN ('series', 'sermons')")

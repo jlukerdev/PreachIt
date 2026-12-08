@@ -610,3 +610,19 @@ def test_sqlite_version_problem():
     assert sermon_indexer.sqlite_version_problem((3, 44, 0), "3.44.0") is None
     assert sermon_indexer.sqlite_version_problem((3, 54, 0), "3.54.0") is None
     assert "3.43.2" in sermon_indexer.sqlite_version_problem((3, 43, 2), "3.43.2")
+
+
+# ---------------------------------------------------------------- the library layout survives --reindex
+
+def test_reindex_keeps_the_library_layout(library):
+    import library_layout
+    docs, db_path = library
+    index(docs, db_path, analysis_for)
+    conn = connect(db_path)
+    saved = library_layout.set_layout(conn, {"version": 1, "mode": "levels", "levels": ["group", "series"]})
+    conn.commit()
+    conn.close()
+    index(docs, db_path, analysis_for, reindex=True)
+    conn = connect(db_path)
+    assert library_layout.get_layout(conn) == saved
+    conn.close()
