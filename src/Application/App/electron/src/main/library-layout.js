@@ -1,0 +1,416 @@
+'use strict';
+
+/**
+ * How a sermon folder is organised, and what that says about each document:
+ * the same rules as the indexer's library_layout.py (docs/library-layout-plan.md
+ * §1), for the setup preview and for library-scan.js, which must agree with
+ * the indexer about which documents are in the library.
+ * tests/fixtures/layout_cases.json keeps the two in step: a change here
+ * needs the same change there.
+ *
+ * - markers mode: series are the folders holding a .library file, named from
+ *   the last two parts of their path; documents in the sermon folder too.
+ * - levels mode: each folder level below the sermon folder has a role
+ *   (location, year, series or group); every Word document is indexed.
+ * Either mode can read a date and a title from the file name.
+ */
+
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+
+const VERSION = 1;
+const MODES = ['markers', 'levels'];
+const ROLES = ['location', 'year', 'series', 'group'];
+const UNIQUE_ROLES = ['location', 'year', 'series'];
+const SERIES_NAMES = ['folder', 'folderWithYear', 'folderWithLocation'];
+const DATE_ORDERS = ['YMD', 'MDY', 'DMY', 'MD', 'DM'];
+
+/** The layout of a library that has none saved: today's behaviour. */
+const DEFAULT_LAYOUT = Object.freeze({
+  version: VERSION,
+  mode: 'markers',
+  levels: [],
+  notSeries: [],
+  seriesName: 'folder',
+  filename: { date: null, title: false },
+});
+
+const YEAR_MISMATCH = 'yearMismatch';
+const YEAR_FOLDER_UNMATCHED = 'yearFolderUnmatched';
+const TWO_DIGIT_YEAR_PIVOT = 70;
+
+class LayoutError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'LayoutError';
+  }
+}
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const cleanFolder = (p) => p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+
+/**
+ * The layout with every key filled in; throws LayoutError. Unknown keys and
+ * values are refused rather than ignored.
+ */
+function validate(layout) {
+  if (!isObject(layout)) throw new LayoutError('A layout must be an object');
+  const unknown = Object.keys(layout).filter((k) => !(k in DEFAULT_LAYOUT));
+  if (unknown.length) throw new LayoutError(`Unknown layout key(s): ${unknown.sort().join(', ')}`);
+  if (layout.version !== VERSION) {
+    throw new LayoutError(`Unsupported layout version ${JSON.stringify(layout.version)} (expected ${VERSION})`);
+  }
+  const mode = layout.mode ?? DEFAULT_LAYOUT.mode;
+  if (!MODES.includes(mode)) throw new LayoutError(`Unknown layout mode ${JSON.stringify(mode)}`);
+
+  const levels = layout.levels ?? [];
+  if (!Array.isArray(levels)) throw new LayoutError('levels must be a list of folder roles');
+  for (const role of levels) {
+    if (!ROLES.includes(role)) {
+      throw new LayoutError(`Unknown folder role ${JSON.stringify(role)} (roles: ${ROLES.join(', ')})`);
+    }
+  }
+  for (const role of UNIQUE_ROLES) {
+    if (levels.filter((r) => r === role).length > 1) throw new LayoutError(`Only one folder level can be '${role}'`);
+  }
+
+  const notSeries = layout.notSeries ?? [];
+  if (!Array.isArray(notSeries) || !notSeries.every((p) => typeof p === 'string')) {
+    throw new LayoutError('notSeries must be a list of folder paths');
+  }
+  const seriesName = layout.seriesName ?? DEFAULT_LAYOUT.seriesName;
+  if (!SERIES_NAMES.includes(seriesName)) throw new LayoutError(`Unknown seriesName ${JSON.stringify(seriesName)}`);
+
+  const filename = layout.filename ?? {};
+  if (!isObject(filename)) throw new LayoutError('filename must be an object');
+  const unknownFilename = Object.keys(filename).filter((k) => !(k in DEFAULT_LAYOUT.filename));
+  if (unknownFilename.length) throw new LayoutError(`Unknown filename key(s): ${unknownFilename.sort().join(', ')}`);
+  const date = filename.date ?? null;
+  if (date !== null && !DATE_ORDERS.includes(date)) {
+    throw new LayoutError(`Unknown date order ${JSON.stringify(date)} (orders: ${DATE_ORDERS.join(', ')})`);
+  }
+  const title = filename.title ?? false;
+  if (typeof title !== 'boolean') throw new LayoutError('filename.title must be true or false');
+
+  return {
+    version: VERSION,
+    mode,
+    levels: [...levels],
+    notSeries: notSeries.map(cleanFolder),
+    seriesName,
+    filename: { date, title },
+  };
+}
+
+// ---------------------------------------------------------------- dates in file names
+
+// A month name (group mn), not the start of a longer word ("Marriage")
+const MONTH = '(?<![a-z])(?<mn>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?'
+  + '|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])\\.?';
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const ORDINAL = '(?:st|nd|rd|th)?';
+
+const NUMERIC = {
+  YMD: [
+    '(?<!\\d)(?<y>\\d{4})(?<s>[-._ ])(?<m>\\d{1,2})\\k<s>(?<d>\\d{1,2})(?!\\d)',
+    '(?<!\\d)(?<y>\\d{4})(?<m>\\d{2})(?<d>\\d{2})(?!\\d)',
+  ],
+  MDY: [
+    '(?<!\\d)(?<m>\\d{1,2})(?<s>[-._ ])(?<d>\\d{1,2})\\k<s>(?:(?<y>\\d{4})|(?<y2>\\d{2}))(?!\\d)',
+    '(?<!\\d)(?<m>\\d{2})(?<d>\\d{2})(?<y>\\d{4})(?!\\d)',
+  ],
+  DMY: [
+    '(?<!\\d)(?<d>\\d{1,2})(?<s>[-._ ])(?<m>\\d{1,2})\\k<s>(?:(?<y>\\d{4})|(?<y2>\\d{2}))(?!\\d)',
+    '(?<!\\d)(?<d>\\d{2})(?<m>\\d{2})(?<y>\\d{4})(?!\\d)',
+  ],
+  // No year: not next to another separated number, so a full date isn't half-read
+  MD: ['(?<!\\d)(?<!\\d[-._])(?<m>\\d{1,2})[-._](?<d>\\d{1,2})(?!\\d)(?![-._]\\d)'],
+  DM: ['(?<!\\d)(?<!\\d[-._])(?<d>\\d{1,2})[-._](?<m>\\d{1,2})(?!\\d)(?![-._]\\d)'],
+};
+
+// Month names are unambiguous, so they are read whatever the order; the year is optional
+const NAMED = [
+  // March 4, 2019 · Mar 4 · Mar. 4th 2019
+  `${MONTH}[ ._-]*(?<d>\\d{1,2})${ORDINAL}(?![a-z\\d])(?:,?[ ._-]*(?<y>\\d{4}))?(?!\\d)`,
+  // 4 March 2019 · 4-Mar-2019 · 4th of March
+  `(?<!\\d)(?<d>\\d{1,2})${ORDINAL}[ ._-]*(?:of[ ._-]+)?${MONTH}(?:,?[ ._-]*(?<y>\\d{4}))?(?!\\d)`,
+  // 2019 March 4 · 2019-Sep-08
+  `(?<!\\d)(?<y>\\d{4})[ ._-]+${MONTH}[ ._-]*(?<d>\\d{1,2})${ORDINAL}(?!\\d)`,
+];
+
+const COMPILED = Object.fromEntries(
+  DATE_ORDERS.map((order) => [order, [...NUMERIC[order], ...NAMED].map((p) => new RegExp(p, 'gi'))]),
+);
+
+const daysIn = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+const isValid = (year, month, day) => month >= 1 && month <= 12 && day >= 1 && day <= daysIn(year, month);
+
+/**
+ * The first date in a file name (without its extension) for this date
+ * order, or null: {start, end, year (null when the name has none), month, day}.
+ */
+function findDate(stem, order) {
+  if (order == null) return null;
+  const found = [];
+  for (const pattern of COMPILED[order]) {
+    pattern.lastIndex = 0;
+    for (const m of stem.matchAll(pattern)) {
+      const g = m.groups;
+      const month = g.mn ? MONTHS.indexOf(g.mn.slice(0, 3).toLowerCase()) + 1 : Number(g.m);
+      const day = Number(g.d);
+      let year = null;
+      if (g.y) {
+        year = Number(g.y);
+        if (year < 1900 || year > 2100) continue;
+      } else if (g.y2) {
+        const yy = Number(g.y2);
+        year = (yy < TWO_DIGIT_YEAR_PIVOT ? 2000 : 1900) + yy;
+      }
+      if (!isValid(year ?? 2000, month, day)) continue;
+      found.push({ start: m.index, end: m.index + m[0].length, year, month, day });
+    }
+  }
+  if (!found.length) return null;
+  // The earliest in the name; at the same place, the longest
+  found.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+  return found[0];
+}
+
+// ---------------------------------------------------------------- titles and order
+
+const SEPARATORS = ' \t-–—_.,;:';
+const lstrip = (s, chars = SEPARATORS) => {
+  let i = 0;
+  while (i < s.length && chars.includes(s[i])) i += 1;
+  return s.slice(i);
+};
+const rstrip = (s, chars = SEPARATORS) => {
+  let i = s.length;
+  while (i > 0 && chars.includes(s[i - 1])) i -= 1;
+  return s.slice(0, i);
+};
+const strip = (s, chars = SEPARATORS) => lstrip(rstrip(s, chars), chars);
+
+const YEAR_IN_NAME = /(?<!\d)(19\d\d|20\d\d|2100)(?!\d)/;
+const LEADING_NUMBER = /^\s*(?:\d{1,3}\s*[-_.)]+|0\d{0,2}(?=\s))\s*/;
+
+/** The first year (1900-2100) in a folder name: "2019", "2019-2020 season", "FY2021". */
+function yearInName(name) {
+  const m = YEAR_IN_NAME.exec(name);
+  return m ? Number(m[1]) : null;
+}
+
+/** The name with the date (and the separators and brackets around it) taken out. */
+function withoutDate(stem, match, joiner) {
+  if (!match) return stem;
+  let left = stem.slice(0, match.start).trimEnd();
+  let right = stem.slice(match.end).trimStart();
+  if ((left.endsWith('(') || left.endsWith('[')) && (right.startsWith(')') || right.startsWith(']'))) {
+    left = left.slice(0, -1);
+    right = right.slice(1);
+  }
+  left = rstrip(left);
+  right = lstrip(right);
+  return [left, right].filter(Boolean).join(joiner);
+}
+
+/**
+ * A title from the file name: without the date, the separators around it and
+ * a leading order number ("01_", "1. "); underscores become spaces. "Part 3"
+ * and a book number ("1 Corinthians") are kept. null if nothing is left.
+ */
+function titleFromName(stem, match) {
+  let text = withoutDate(stem, match, ' - ');
+  const stripped = text.replace(LEADING_NUMBER, '');
+  if (strip(stripped)) text = stripped;
+  text = strip(text.replace(/_/g, ' ').replace(/\s+/g, ' '));
+  return text || null;
+}
+
+/** A document's place in its series from its name: "Part N", "Week N"/"Session N", "01_", "Message N". */
+function orderFromName(stem) {
+  for (const pattern of [/part\s*(\d+)/i, /(?:week|session)\s*(\d+)/i, /^(\d+)/, /message\s*(\d+)/i]) {
+    const m = pattern.exec(stem);
+    if (m) return Number(m[1]);
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- one document
+
+const splitPath = (relativePath) => relativePath.replace(/\\/g, '/').split('/').filter(Boolean);
+
+/** A Word document an index run reads: .docx, not a "~$" lock file or a hidden file. */
+function isDocumentName(name) {
+  if (name.startsWith('~$') || name.startsWith('.')) return false;
+  return process.platform === 'win32' ? /\.docx$/i.test(name) : name.endsWith('.docx');
+}
+
+const empty = (indexed) => ({
+  indexed, series: null, location: null, year: null, date: null, title: null, order: null, warnings: [],
+});
+
+/**
+ * What the file system says about one document (path relative to the sermon
+ * folder, either separator). The layout must already be validated.
+ * @param {string} relativePath
+ * @param {object} layout
+ * @param {{marked?: Iterable<string>}} [options] marked: in markers mode, the
+ *   folders (relative, "/") holding a .library file
+ */
+function resolve(relativePath, layout, { marked } = {}) {
+  const parts = splitPath(relativePath);
+  if (!parts.length || !isDocumentName(parts[parts.length - 1])) return empty(false);
+  const folders = parts.slice(0, -1);
+  const name = parts[parts.length - 1];
+  const stem = name.slice(0, -'.docx'.length);
+  const result = empty(true);
+
+  let series = null;
+  let location = null;
+  let folderYear = null;
+  if (layout.mode === 'markers') {
+    if (folders.length) {
+      const folder = folders.join('/');
+      const markedSet = marked instanceof Set ? marked : new Set(marked ?? []);
+      if (!markedSet.has(folder)) return empty(false);
+      series = { folder, name: folders.slice(-2).join(': ') };
+    }
+  } else {
+    if (folders.some((f) => f.startsWith('.'))) return empty(false);
+    const roles = Object.fromEntries(layout.levels.map((role, i) => [role, i]));
+    if ('location' in roles && roles.location < folders.length) {
+      location = folders[roles.location].trim() || null;
+    }
+    if ('year' in roles && roles.year < folders.length) {
+      folderYear = yearInName(folders[roles.year]);
+      if (folderYear === null) result.warnings.push(YEAR_FOLDER_UNMATCHED);
+    }
+    if ('series' in roles && roles.series < folders.length) {
+      const index = roles.series;
+      const folder = folders.slice(0, index + 1).join('/');
+      const excluded = new Set(layout.notSeries.map((p) => p.toLowerCase()));
+      if (!excluded.has(folder.toLowerCase())) {
+        let seriesName = folders[index].trim();
+        let extra = null;
+        if (layout.seriesName === 'folderWithYear' && (roles.year ?? index) < index) {
+          extra = yearInName(folders[roles.year]);
+        } else if (layout.seriesName === 'folderWithLocation' && (roles.location ?? index) < index) {
+          extra = folders[roles.location].trim() || null;
+        }
+        if (extra !== null) seriesName = `${seriesName} (${extra})`;
+        series = { folder, name: seriesName };
+      }
+    }
+  }
+
+  const match = findDate(stem, layout.filename.date);
+  let date = null;
+  if (match) {
+    const year = match.year ?? folderYear;
+    if (year !== null && isValid(year, match.month, match.day)) {
+      const pad = (n) => String(n).padStart(2, '0');
+      date = `${String(year).padStart(4, '0')}-${pad(match.month)}-${pad(match.day)}`;
+      if (match.year !== null && folderYear !== null && match.year !== folderYear) {
+        result.warnings.push(YEAR_MISMATCH);
+      }
+    }
+  }
+
+  return {
+    ...result,
+    series,
+    location,
+    date,
+    year: date ? Number(date.slice(0, 4)) : folderYear,
+    title: layout.filename.title ? titleFromName(stem, match) : null,
+    order: series ? orderFromName(withoutDate(stem, match, ' ')) : null,
+  };
+}
+
+// ---------------------------------------------------------------- every document
+
+async function readDir(dir) {
+  try {
+    return await fsp.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+}
+
+const byName = (a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0);
+
+/**
+ * Every folder under root (root included, first): whether it holds a
+ * .library file, and its Word documents (sorted by name).
+ * @param {string} root
+ * @param {{skipHidden?: boolean}} [options] skipHidden: don't go into folders whose name starts with "."
+ * @returns {Promise<Array<{dir: string, relative: string, marked: boolean, documents: string[]}>>}
+ */
+async function walk(root, { skipHidden = false } = {}) {
+  const out = [];
+  const pending = [root];
+  while (pending.length) {
+    const dir = pending.shift();
+    const entries = await readDir(dir);
+    const names = entries.filter((e) => e.isFile()).map((e) => e.name);
+    out.push({
+      dir,
+      relative: dir === root ? '' : path.relative(root, dir).split(path.sep).join('/'),
+      marked: dir !== root && names.some((name) => name.endsWith('.library')),
+      documents: names.filter(isDocumentName).sort(byName),
+    });
+    const subfolders = entries
+      .filter((e) => e.isDirectory() && !(skipHidden && e.name.startsWith('.')))
+      .map((e) => e.name)
+      .sort(byName);
+    for (const name of subfolders) pending.push(path.join(dir, name));
+  }
+  return out;
+}
+
+/**
+ * Every document an index run reads, with what the layout says about it.
+ * @param {string} root the sermon folder
+ * @param {object} layout a validated layout
+ * @param {Awaited<ReturnType<typeof walk>>} [folders] walk()'s result, if already read
+ * @returns {Promise<Array<{path: string, relative: string, folder: string, resolution: object}>>}
+ */
+async function collect(root, layout, folders) {
+  const markers = layout.mode === 'markers';
+  const tree = folders ?? (await walk(root, { skipHidden: !markers }));
+  const marked = new Set(tree.filter((f) => f.marked).map((f) => f.relative));
+  const documents = [];
+  for (const folder of tree) {
+    if (markers && folder.relative && !marked.has(folder.relative)) continue;
+    for (const name of folder.documents) {
+      const relative = folder.relative ? `${folder.relative}/${name}` : name;
+      const resolution = resolve(relative, layout, { marked });
+      if (resolution.indexed) {
+        documents.push({ path: path.join(folder.dir, name), relative, folder: folder.dir, resolution });
+      }
+    }
+  }
+  return documents;
+}
+
+module.exports = {
+  VERSION,
+  MODES,
+  ROLES,
+  SERIES_NAMES,
+  DATE_ORDERS,
+  DEFAULT_LAYOUT,
+  YEAR_MISMATCH,
+  YEAR_FOLDER_UNMATCHED,
+  LayoutError,
+  validate,
+  findDate,
+  yearInName,
+  titleFromName,
+  orderFromName,
+  isDocumentName,
+  resolve,
+  walk,
+  collect,
+};
