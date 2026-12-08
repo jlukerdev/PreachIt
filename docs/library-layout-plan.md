@@ -71,7 +71,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
   - every date order and separator, `YYYYMMDD`, month names, two-digit years, `MD` with and without a year folder, and a year mismatch;
   - a date prefix combined with "Part N" and with `01_`;
   - spaces and letter case in folder names, and Windows separators in the input.
-- [ ] **1.2 `src/Application/Indexer/library_layout.py`.**
+- [x] **1.2 `src/Application/Indexer/library_layout.py`.**
   - Schema defaults and validation: `version`, known roles only, at most one `series`/`location`/`year` level each; unknown keys are refused.
   - `resolve(relative_path, layout)` resolves one document.
   - `collect(root, layout)` lists the documents to index: `.docx`, not `~$` lock files, the same order as `_collect_documents`.
