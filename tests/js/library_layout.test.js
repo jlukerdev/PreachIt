@@ -75,3 +75,92 @@ test('collect, levels mode: every folder but hidden ones', async () => {
   assert.deepEqual(new Set(found.slice(1).map((d) => d.resolution.series.folder)), new Set(['Grace/2019/Romans']));
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+// ---------------------------------------------------------------- suggest
+
+test('suggest: Location > Year > Series with year-first dates', () => {
+  const paths = [];
+  for (const location of ['Grace Church', 'Hope Chapel']) {
+    for (const year of ['2018', '2019']) {
+      for (const series of ['Romans', 'Acts']) {
+        for (const day of ['04', '11', '18']) paths.push(`${location}/${year}/${series}/${year}-03-${day} ${series}.docx`);
+      }
+    }
+  }
+  paths.push('Welcome.docx');
+  const s = L.suggest(paths);
+  assert.deepEqual(s.layout.levels, ['location', 'year', 'series']);
+  assert.deepEqual(s.confidence.levels, ['high', 'high', 'high']);
+  assert.equal(s.layout.mode, 'levels');
+  assert.equal(s.layout.filename.date, 'YMD');
+  assert.equal(s.layout.filename.title, true);
+  assert.equal(s.confidence.date, 'high');
+  assert.equal(s.dateAmbiguous, null);
+  // Romans comes back under each year and location: its name says which
+  assert.equal(s.layout.seriesName, 'folderWithYear');
+  assert.equal(s.documents, 25);
+});
+
+test('suggest: Year > Location > Series, location names repeated under every year', () => {
+  const paths = [];
+  for (const year of ['2019', '2020', '2021']) {
+    for (const location of ['Grace', 'Hope']) {
+      paths.push(`${year}/${location}/Series ${year}${location}/Sermon 1.docx`);
+      paths.push(`${year}/${location}/Series ${year}${location}/Sermon 2.docx`);
+    }
+  }
+  const s = L.suggest(paths);
+  assert.deepEqual(s.layout.levels, ['year', 'location', 'series']);
+  assert.deepEqual(s.confidence.levels, ['high', 'high', 'high']);
+  assert.equal(s.layout.filename.date, null);
+  assert.equal(s.confidence.date, null);
+  assert.equal(s.layout.seriesName, 'folder');
+});
+
+test('suggest: Year > Series with season folders, and series only', () => {
+  const seasons = L.suggest(['2019-2020 season/Advent/a.docx', '2020-2021 season/Advent/b.docx',
+    '2020-2021 season/Lent/c.docx']);
+  assert.deepEqual(seasons.layout.levels, ['year', 'series']);
+  assert.equal(seasons.confidence.levels[0], 'low'); // a year, but not only a year
+  assert.equal(seasons.layout.seriesName, 'folderWithYear');
+
+  const flat = L.suggest(['Romans/1.docx', 'Romans/2.docx', 'Acts/1.docx', 'Loose.docx']);
+  assert.deepEqual(flat.layout.levels, ['series']);
+  assert.equal(flat.confidence.levels[0], 'high');
+
+  const none = L.suggest(['a.docx', 'b.docx']);
+  assert.deepEqual(none.layout.levels, []);
+  assert.equal(L.suggest([]).documents, 0);
+});
+
+test('suggest: documents directly in year folders have no series', () => {
+  const s = L.suggest(['2019/a.docx', '2019/b.docx', '2020/c.docx']);
+  assert.deepEqual(s.layout.levels, ['year']);
+});
+
+test('suggest: an ambiguous date order is flagged; one day above 12 settles it', () => {
+  const ambiguous = L.suggest(['Romans/03-04-2019 A.docx', 'Romans/05-06-2019 B.docx', 'Romans/07-08-19 C.docx']);
+  assert.deepEqual(ambiguous.dateAmbiguous, ['MDY', 'DMY']);
+  assert.equal(ambiguous.confidence.date, 'low');
+
+  const dayFirst = L.suggest(['Romans/03-04-2019 A.docx', 'Romans/25-06-2019 B.docx']);
+  assert.equal(dayFirst.layout.filename.date, 'DMY');
+  assert.equal(dayFirst.dateAmbiguous, null);
+
+  const noYear = L.suggest(['2019/Romans/03-04 A.docx', '2019/Romans/05-06 B.docx']);
+  assert.deepEqual(noYear.dateAmbiguous, ['MD', 'DM']);
+
+  // The same month and day either way, or a month name: nothing to ask
+  assert.equal(L.suggest(['Romans/03-03-2019 A.docx']).dateAmbiguous, null);
+  const named = L.suggest(['Romans/March 4, 2019 A.docx', 'Romans/4 March 2019 B.docx']);
+  assert.equal(named.dateAmbiguous, null);
+  assert.equal(named.layout.filename.date, 'YMD');
+});
+
+test('suggest: a library with .library markers keeps markers mode and today\'s file-name rules', () => {
+  const s = L.suggest(['2019/Romans/2019-03-04 A.docx'], { marked: 3 });
+  assert.equal(s.layout.mode, 'markers');
+  assert.deepEqual(s.layout.filename, { date: null, title: false });
+  assert.equal(s.dateOrder, 'YMD');
+  assert.deepEqual(s.layout.levels, ['year', 'series']);
+});

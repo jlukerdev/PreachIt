@@ -394,6 +394,151 @@ async function collect(root, layout, folders) {
   return documents;
 }
 
+// ---------------------------------------------------------------- suggesting a layout
+
+const SWAPPED = { MDY: 'DMY', DMY: 'MDY', MD: 'DM', DM: 'MD' };
+// When two orders read as many names, the earlier one is suggested
+const ORDER_PREFERENCE = ['YMD', 'MDY', 'DMY', 'MD', 'DM'];
+
+/** A folder name that is a year and little else: "2019", "FY2021", "2019-20". */
+function isPureYear(name) {
+  if (yearInName(name) === null) return false;
+  return name.replace(/\d/g, '').replace(/[^a-z]/gi, '').length <= 3;
+}
+
+const mostCommon = (counts) => {
+  let best = null;
+  for (const [value, n] of counts) {
+    if (best === null || n > best[1] || (n === best[1] && value > best[0])) best = [value, n];
+  }
+  return best;
+};
+
+/**
+ * The date order the file names use: the order that reads the most names,
+ * and whether the names can't tell month-first from day-first.
+ * @param {string[]} stems file names without their extension
+ */
+function suggestDateOrder(stems) {
+  const reads = Object.fromEntries(DATE_ORDERS.map((order) => [order, stems.map((s) => findDate(s, order))]));
+  const count = (order) => reads[order].filter(Boolean).length;
+  let best = null;
+  for (const order of ORDER_PREFERENCE) {
+    if (count(order) > 0 && (best === null || count(order) > count(best))) best = order;
+  }
+  if (best === null) return { order: null, matched: 0, ambiguous: null, confidence: null };
+  let ambiguous = null;
+  const swapped = SWAPPED[best];
+  if (swapped && count(swapped) === count(best)) {
+    // Both read the same names: ambiguous if they read some of them differently
+    const differ = stems.some((_, i) => {
+      const a = reads[best][i];
+      const b = reads[swapped][i];
+      return a && b && (a.month !== b.month || a.day !== b.day);
+    });
+    if (differ) ambiguous = best.startsWith('M') ? [best, swapped] : [swapped, best];
+  }
+  const share = count(best) / stems.length;
+  return {
+    order: best,
+    matched: count(best),
+    ambiguous,
+    confidence: share >= 0.5 && !ambiguous ? 'high' : 'low',
+  };
+}
+
+/**
+ * A layout for a sermon folder, from its documents' paths:
+ * - a level whose names are all years is `year`;
+ * - a level above the series with a few names repeated under many parents,
+ *   or directly above a year level, is `location`;
+ * - the most common depth of a document's folder gives the `series` level;
+ * - the date order is the one that reads the most file names.
+ * Every choice comes with a confidence ('high' or 'low'): low ones are for
+ * the user to check. dateAmbiguous names the two orders the names can't
+ * tell apart (e.g. every day is 12 or less), for the user to choose.
+ * @param {string[]} paths every Word document, relative to the sermon folder ("/" or "\\")
+ * @param {{marked?: number}} [options] marked: folders holding a .library
+ *   file; with any, markers mode is suggested (the library is set up that
+ *   way) with today's file-name rules; levels and dateOrder are still worked
+ *   out, for a switch to levels mode
+ */
+function suggest(paths, { marked = 0 } = {}) {
+  const documents = paths.map(splitPath).filter((parts) => parts.length && isDocumentName(parts[parts.length - 1]));
+  const stems = documents.map((parts) => parts[parts.length - 1].slice(0, -'.docx'.length));
+  const date = suggestDateOrder(stems);
+
+  // Depth of each document's folder: the most common one holds the series
+  const depths = new Map();
+  for (const parts of documents) depths.set(parts.length - 1, (depths.get(parts.length - 1) ?? 0) + 1);
+  const [depth, atDepth] = mostCommon(depths) ?? [0, 0];
+
+  // The folders at each level (as paths, so the same name under two parents counts twice)
+  const levelFolders = Array.from({ length: depth }, () => new Set());
+  for (const parts of documents) {
+    for (let i = 0; i < Math.min(depth, parts.length - 1); i += 1) levelFolders[i].add(parts.slice(0, i + 1).join('/'));
+  }
+  const namesAt = (i) => [...levelFolders[i]].map((p) => p.slice(p.lastIndexOf('/') + 1));
+
+  const levels = Array(depth).fill('group');
+  const confidence = Array(depth).fill('low');
+  for (let i = 0; i < depth; i += 1) {
+    const names = namesAt(i);
+    const pure = names.filter(isPureYear).length / names.length;
+    const withYear = names.filter((n) => yearInName(n) !== null).length / names.length;
+    if (!levels.includes('year') && (pure === 1 || (withYear === 1 && i < depth - 1) || pure >= 0.8)) {
+      levels[i] = 'year';
+      confidence[i] = pure === 1 ? 'high' : 'low';
+    }
+  }
+  const seriesLevel = depth - 1;
+  if (depth > 0 && levels[seriesLevel] === 'group') {
+    levels[seriesLevel] = 'series';
+    confidence[seriesLevel] = atDepth / documents.length >= 0.7 ? 'high' : 'low';
+  }
+  // Location: the best of the levels above the series that aren't years
+  let location = null;
+  for (let i = 0; i < seriesLevel; i += 1) {
+    if (levels[i] !== 'group') continue;
+    const names = namesAt(i);
+    const distinct = new Set(names.map((n) => n.trim().toLowerCase())).size;
+    const repeated = names.length >= 2 && distinct / names.length <= 0.5;
+    const besideYear = (levels[i + 1] === 'year' || levels[i - 1] === 'year') && distinct <= 12;
+    const score = repeated ? 2 : besideYear ? 1 : 0;
+    if (score && (location === null || score > location.score)) location = { index: i, score };
+  }
+  if (location) {
+    levels[location.index] = 'location';
+    confidence[location.index] = location.score === 2 || levels[location.index + 1] === 'year' ? 'high' : 'low';
+  }
+
+  // A series name that comes back in other years (Advent) gets its year, or else its location
+  let seriesName = 'folder';
+  if (levels[seriesLevel] === 'series') {
+    const names = namesAt(seriesLevel).map((n) => n.trim().toLowerCase());
+    if (new Set(names).size < names.length) {
+      if (levels.indexOf('year') !== -1 && levels.indexOf('year') < seriesLevel) seriesName = 'folderWithYear';
+      else if (levels.indexOf('location') !== -1) seriesName = 'folderWithLocation';
+    }
+  }
+
+  return {
+    layout: validate({
+      version: VERSION,
+      mode: marked > 0 ? 'markers' : 'levels',
+      levels,
+      seriesName,
+      // Markers mode is today's set-up: it keeps today's behaviour unless the user changes it
+      filename: marked > 0 ? { ...DEFAULT_LAYOUT.filename } : { date: date.order, title: true },
+    }),
+    confidence: { levels: confidence, date: date.confidence },
+    dateOrder: date.order,
+    dateAmbiguous: date.ambiguous,
+    dateMatched: date.matched,
+    documents: documents.length,
+  };
+}
+
 module.exports = {
   VERSION,
   MODES,
@@ -413,4 +558,5 @@ module.exports = {
   resolve,
   walk,
   collect,
+  suggest,
 };
