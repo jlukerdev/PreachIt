@@ -77,7 +77,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
   - `collect(root, layout)` lists the documents to index: `.docx`, not `~$` lock files, the same order as `_collect_documents`.
   - The `markers` mode wraps today's rules unchanged, so both modes go through one interface.
 - [x] **1.3 `src/Application/App/electron/src/main/library-layout.js`.** The same rules in JS: `validate`, `resolve`, `collect`.
-- [ ] **1.4 Tests over the shared fixture:** `tests/python/test_library_layout.py` and `tests/js/library_layout.test.js`, each running every case in `layout_cases.json`.
+- [x] **1.4 Tests over the shared fixture:** `tests/python/test_library_layout.py` and `tests/js/library_layout.test.js`, each running every case in `layout_cases.json`.
 - [ ] **1.5 Layout suggestion** (JS, in `library-layout.js`). `suggest(tree)` proposes levels and a date order from the folder tree:
   - a level whose names are all years is `year`;
   - a level with a few names repeated under many parents is `location`;
