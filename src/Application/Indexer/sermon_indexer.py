@@ -1077,6 +1077,9 @@ class EnhancedSermonIndexer:
                     done += 1
                     self._progress(done, total, filepath.name)
         
+        # Series whose names carry no numbers are put in date order
+        self._order_series_by_date(documents)
+
         # Put back edits and archived flags saved by --reindex (this run's or
         # an interrupted earlier one's)
         self._restore_preserved()
@@ -1122,6 +1125,44 @@ class EnhancedSermonIndexer:
                        mode="reindex" if self.settings.force_reindex else "index")
         self._send_summary(summary)
         return summary
+
+    def _order_series_by_date(self, documents: List[library_layout.Document]) -> int:
+        """
+        Levels mode: a series none of whose documents has a number in its name
+        ("Part 2", "01_") is ordered by date (a year-only sermon after its
+        year's dates), then by file name. Commits; returns the sermons whose
+        order changed.
+        """
+        if self.layout["mode"] != "levels":
+            return 0
+        numbered = {}
+        for doc in documents:
+            series = doc.resolution["series"]
+            if series:
+                numbered[series["folder"]] = numbered.get(series["folder"], False) or doc.resolution["order"] is not None
+        changed = 0
+        try:
+            for folder, has_numbers in numbered.items():
+                if has_numbers:
+                    continue
+                row = self.conn.execute("SELECT id FROM series WHERE folder_path = ?", (folder,)).fetchone()
+                if row is None:
+                    continue
+                members = self.conn.execute(
+                    "SELECT id, preached_date, preached_year, filename, series_order FROM v_sermons WHERE series_id = ?",
+                    (row[0],)).fetchall()
+                order = library_layout.date_ordered([(m[0], m[1], m[2], m[3]) for m in members])
+                for sermon_id, _, _, _, current in members:
+                    if current != order[sermon_id]:
+                        self.conn.execute("UPDATE sermons SET series_order = ? WHERE id = ?", (order[sermon_id], sermon_id))
+                        changed += 1
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+        if changed:
+            self.SendOutput(f"Put {changed} sermon(s) in date order in series with no part numbers", level="trace")
+        return changed
 
     def _send_summary(self, summary: Dict) -> None:
         """The end-of-run summary event: {"type": "summary", "payload", "data"}."""

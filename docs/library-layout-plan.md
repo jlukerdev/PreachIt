@@ -110,7 +110,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
 - [x] **3.2 Collecting documents.** `_find_sermon_folders` / `_collect_documents` go through `library_layout.collect`:
   - `markers` behaves exactly as today;
   - `levels` creates series with `_get_or_create_series(folder, name)` keyed by the series folder.
-- [ ] **3.3 Order.** In `_determine_series_order`, remove the file-name date before the number rules run. Then a per-series pass orders a series by date when none of its documents has a number (`levels` mode only).
+- [x] **3.3 Order.** In `_determine_series_order`, remove the file-name date before the number rules run. Then a per-series pass orders a series by date when none of its documents has a number (`levels` mode only).
 - [ ] **3.4 Merging values in `_write_document`:**
   - date = file name ?? Claude;
   - location = folder ?? Claude;

@@ -158,3 +158,32 @@ def test_levels_mode_indexes_every_folder_and_keys_series_by_folder(lys_library)
     for standalone in ("Welcome.docx", "Grace Church/2019/Easter.docx", "Grace Church/2019/Misc/2019-06-02 Guest Sunday.docx"):
         assert rows[standalone]["series_id"] is None and rows[standalone]["series_order"] is None
     assert rows["Hope Chapel/2020/Romans/Part 2 - Justified.docx"]["series_order"] == 2
+
+
+# ---------------------------------------------------------------- 3.3 order
+
+SERIES_ONLY = {"version": 1, "mode": "levels", "levels": ["series"], "filename": {"date": None, "title": True}}
+DATES = {"Grace.docx": "2019-05-01", "Faith.docx": "2019-03-01", "Hope.docx": None, "Love.docx": "2018-12-30"}
+
+
+def dated_analysis(filename):
+    return {"title": filename[:-5], "summary": "S", "scriptures": [], "themes": [],
+            "preached": {"date": DATES.get(filename), "location": None}}
+
+
+def test_a_series_without_numbers_is_in_date_order(tmp_path):
+    docs = tmp_path / "docs"
+    for name in DATES:
+        write(docs, f"Virtues/{name}")
+    write(docs, "Numbered/Part 2 - B.docx")
+    write(docs, "Numbered/A.docx")
+    db_path = tmp_path / "sermon_index.db"
+    run(docs, db_path, dated_analysis, layout=SERIES_ONLY)
+    rows = sermons(db_path)
+    order = {path.split("/")[-1]: r["series_order"] for path, r in rows.items() if path.startswith("Virtues/")}
+    assert order == {"Love.docx": 1, "Faith.docx": 2, "Grace.docx": 3, "Hope.docx": 4}    # undated last
+    # A series with any number keeps the numbers (and no number for the rest), as today
+    assert rows["Numbered/Part 2 - B.docx"]["series_order"] == 2 and rows["Numbered/A.docx"]["series_order"] is None
+
+    # Markers mode never orders by date
+    run(docs, tmp_path / "markers.db", dated_analysis)
