@@ -8,7 +8,10 @@
  * - Every channel answers `{success: true, data}` or `{success: false, error}`
  *   (IpcResult<T> below); `data` is the return value of the query function.
  * - Field names are camelCase (the legacy `db-*` channels keep snake_case).
- * - Dates are 'YYYY-MM-DD' strings or null (undated sermons).
+ * - Dates are 'YYYY-MM-DD' strings or null. A sermon with no date may still
+ *   have a year (`year`: from a year folder, docs/library-layout-plan.md); it
+ *   counts in that year, sorts after that year's dated sermons and shows as
+ *   the year. Undated means no date and no year.
  * - Archived sermons are left out everywhere unless `filters.includeArchived`
  *   is true. Every count a query returns equals the number of rows its click
  *   returns under the same filters (see each count's doc for "its click").
@@ -65,7 +68,7 @@
  * @typedef {Object} Filters
  * @property {boolean} [includeArchived]  default false
  * @property {number|number[]} [year]      preached in this year (any of these years)
- * @property {boolean} [undated]           only sermons with no preached date
+ * @property {boolean} [undated]           only sermons with no preached date and no year
  * @property {string} [dateFrom]           'YYYY', 'YYYY-MM' or 'YYYY-MM-DD', inclusive
  * @property {string} [dateTo]             same forms, inclusive ('2023' = to the end of 2023)
  * @property {string|string[]} [location]  exact effective location (as LocationCount.name)
@@ -89,7 +92,7 @@
  * @property {string|null} title             effective (an edit wins)
  * @property {string} filename
  * @property {string|null} preachedDate      effective
- * @property {number|null} year
+ * @property {number|null} year              the year preached: the date's, or without one the indexed year
  * @property {string|null} preachedLocation  effective, merged (Settings › Locations)
  * @property {number|null} seriesId
  * @property {string|null} seriesName
@@ -302,6 +305,7 @@
  * @property {string|null} title
  * @property {number|null} seriesOrder
  * @property {string|null} preachedDate
+ * @property {number|null} year
  * @property {boolean} archived
  * @property {boolean} current       the sermon this detail is for
  */
@@ -317,10 +321,10 @@
  * @property {string|null} title             effective values (an edit wins) ...
  * @property {string|null} summary
  * @property {string|null} preachedDate
- * @property {number|null} year
+ * @property {number|null} year      the date's year, or without a date the indexed year
  * @property {string|null} preachedLocation
  * @property {string|null} preachedLocationWritten  as the edit or the document writes it, before merging
- * @property {{title: string|null, summary: string|null, preachedDate: string|null, preachedLocation: string|null}} indexed
+ * @property {{title: string|null, summary: string|null, preachedDate: string|null, preachedYear: number|null, preachedLocation: string|null}} indexed
  *   ... and what the indexer found, for "Edited" / revert
  * @property {boolean} edited
  * @property {string[]} editedFields  'title'|'summary'|'preached_date'|'preached_location'
@@ -461,6 +465,8 @@
  * @property {number} sermonCount    = listSermons({filters: {...filters, seriesId: id}}).length
  * @property {string|null} firstDate
  * @property {string|null} lastDate
+ * @property {number|null} firstYear  the years its sermons were preached in, year-only sermons included
+ * @property {number|null} lastYear
  * @property {Array<{id: number, name: string, sermonCount: number}>} books
  *   books its sermons take a main text from, canonical order
  */

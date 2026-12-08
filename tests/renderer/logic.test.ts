@@ -8,6 +8,7 @@ import {
   filterOptions,
   filterSermons,
   sortSermons,
+  dateSortKey,
 } from '../../src/Application/App/electron/src/renderer/lib/sermon-filter';
 import { toggleFolder, markerChanges } from '../../src/Application/App/electron/src/renderer/lib/folders';
 import { LineBuffer, parseLine, describeSummary } from '../../src/Application/App/electron/src/renderer/lib/indexer-output';
@@ -100,6 +101,15 @@ describe('sermon filtering', () => {
     expect(ids(sortSermons(ROWS, 'series', 'asc')).slice(0, 2)).toEqual([2, 1]);
     expect(ids(sortSermons(ROWS, 'location', 'desc')).slice(0, 3)).toEqual([2, 1, 3]);
     expect(ids(sortSermons(ROWS, 'title', 'asc'))[0]).toBe(3);
+  });
+
+  it('sorts a sermon with only a year after that year\'s dated sermons', () => {
+    const withYear = [...ROWS, row({ id: 6, title: 'Year only', year: 2023 })];
+    expect(ids(sortSermons(withYear, 'date', 'asc'))).toEqual([3, 5, 1, 6, 2, 4]);
+    expect(ids(sortSermons(withYear, 'date', 'desc'))).toEqual([2, 6, 1, 5, 3, 4]);
+    expect(dateSortKey({ preachedDate: null, year: 2023 })).toBe('2023-99');
+    expect(dateSortKey({ preachedDate: null, year: null })).toBeNull();
+    expect(filterSermons(withYear, { ...EMPTY_FILTER, year: 2023 }).map((r) => r.id)).toEqual([1, 6]);
   });
 
   it('lists filter options with counts, archived per the switch', () => {

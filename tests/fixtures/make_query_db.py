@@ -59,7 +59,8 @@ def build(path):
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executemany("UPDATE sermons SET preached_location = ? WHERE id = ?",
                      [(loc, sid) for sid, loc in LOCATIONS.items()])
-    conn.executemany("UPDATE sermons SET preached_date = NULL WHERE id = ?", [(sid,) for sid in UNDATED])
+    conn.executemany("UPDATE sermons SET preached_date = NULL, preached_year = NULL WHERE id = ?",
+                     [(sid,) for sid in UNDATED])
     conn.executemany("UPDATE sermons SET series_order = ? WHERE id = ?",
                      [(order, sid) for sid, order in SERIES_ORDER.items()])
     conn.executemany(

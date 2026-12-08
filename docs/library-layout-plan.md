@@ -93,14 +93,14 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
   - recreate `v_sermons` with `preached_year` (the year of the overridden date when an override exists, otherwise `COALESCE(year of preached_date, preached_year)`) and `indexed_preached_year`;
   - bump `REQUIRED_SCHEMA_VERSION` in `databaseService.js`. The fixture builders in `tests/fixtures/make_*_db.py` run the migrations, so they pick this up.
 - [x] **2.2 Layout storage:** `get_layout(conn)` / `set_layout(conn, layout)` in `library_layout.py`, validated on both read and write. Add `library_layout` to the keys `--reindex` keeps (`sermon_indexer.py`, the `DELETE FROM index_metadata WHERE key NOT IN (…)` near line 304).
-- [ ] **2.3 Query layer.** Use `preached_year` wherever the year is computed today:
+- [x] **2.3 Query layer.** Use `preached_year` wherever the year is computed today:
   - `common.js`: the `f_years` filter, and `yearOf(row.preached_date)` becomes the row's `preached_year`;
   - the year facet in `search.js`;
   - `library.js`: sermon detail and series stats (a series' years include year-only sermons);
   - check `passage.js`.
 
   "Undated" becomes *no date and no year*. Add `preachedYear` to the payloads in `types.js`.
-- [ ] **2.4 Sorting.** When sorting by date, a year-only sermon sorts after the dated sermons of its year (sort key `COALESCE(preached_date, preached_year || '-99')`), in every list that sorts by date.
+- [x] **2.4 Sorting.** When sorting by date, a year-only sermon sorts after the dated sermons of its year (sort key `COALESCE(preached_date, preached_year || '-99')`), in every list that sorts by date.
 - [ ] **2.5 Display.** Show "2019" where a date would go when only the year is known: the date formatter, `SermonHit`, `Sermons`, `Series`, `CommandPalette`. `SermonDetail` says "2019 (no exact date)". `YearBars` and the Overview count year-only sermons.
 - [ ] **2.6 Tests.** `tests/js/queries.test.js`: year-only rows in the year filter, the facet, "undated", sort order and series stats. `tests/python`: the migration backfill and the view with and without an override. Renderer: the date formatter and `SermonDetail`.
 
