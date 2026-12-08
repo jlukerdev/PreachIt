@@ -128,7 +128,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
   5. Report a summary: sermons changed per field, series created and removed.
 
   It is refused while another run is in progress, like the other modes.
-- [ ] **3.8 Indexer tests.** Build small libraries on disk in a temporary folder, with python-docx, for:
+- [ ] **3.8 Indexer tests.** Build small libraries on disk in a temporary folder, with the `make_doc` helper in `tests/python/test_indexer_runs.py`, for:
   - a Location › Year › Series run with Claude off;
   - a run with a stubbed Claude analysis, checking that the file system wins and that Claude fills the gaps;
   - `markers` mode, which must give the same results as today (the existing tests stay green unchanged);
