@@ -49,4 +49,4 @@ function buildDatabase(args) {
   return { dbPath, reason: null, cleanup };
 }
 
-module.exports = { ROOT, INDEXER_DIR, buildDatabase };
+module.exports = { ROOT, INDEXER_DIR, buildDatabase, findPython };

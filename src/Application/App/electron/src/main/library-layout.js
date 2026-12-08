@@ -400,8 +400,9 @@ async function classify(dir, entries) {
 const byName = (a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0);
 
 /**
- * Every folder under root (root included, first): whether it holds a
- * .library file, and its Word documents (sorted by name).
+ * Every folder under root (root included, first; then each subfolder
+ * and everything in it, by name, as the indexer's os.walk goes): whether
+ * it holds a .library file, and its Word documents (sorted by name).
  * @param {string} root
  * @param {{skipHidden?: boolean}} [options] skipHidden: don't go into folders whose name starts with "."
  * @returns {Promise<Array<{dir: string, relative: string, marked: boolean, documents: string[]}>>}
@@ -410,7 +411,7 @@ async function walk(root, { skipHidden = false } = {}) {
   const out = [];
   const pending = [root];
   while (pending.length) {
-    const dir = pending.shift();
+    const dir = pending.pop();
     const entries = await classify(dir, await readDir(dir));
     const names = entries.filter((e) => e.file).map((e) => e.name);
     out.push({
@@ -423,7 +424,7 @@ async function walk(root, { skipHidden = false } = {}) {
       .filter((e) => e.directory && !(skipHidden && e.name.startsWith('.')))
       .map((e) => e.name)
       .sort(byName);
-    for (const name of subfolders) pending.push(path.join(dir, name));
+    for (const name of subfolders.reverse()) pending.push(path.join(dir, name));
   }
   return out;
 }

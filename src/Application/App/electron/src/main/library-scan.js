@@ -2,9 +2,12 @@
 
 /**
  * What changed in the sermon folder since it was last indexed, found the way
- * the indexer looks (sermon_indexer.py _collect_documents / _sermon_exists):
- * the .docx files directly in the sermon folder and in every folder marked
- * with a file ending in .library (not "~$" lock files). A document is
+ * the indexer looks: the documents the library's layout reads
+ * (library-layout.js collect(), which matches the indexer's
+ * library_layout.collect): in markers mode the .docx files directly in the
+ * sermon folder and in every folder marked with a file ending in .library;
+ * in levels mode those in every folder (not hidden ones) the layout places;
+ * never "~$" lock files or hidden files. A document is
  * - new: its path isn't a sermon's (a renamed or moved one counts here too;
  *   the next run adopts it),
  * - changed: not archived, and both its modification time and its contents
@@ -23,60 +26,33 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const layoutRules = require('./library-layout');
 
 const LIST_LIMIT = 50;
 const DATABASE_NAME = 'sermon_index.db';
 
-// As Python's glob("*.docx"): case-insensitive on Windows only
-const DOCX = process.platform === 'win32' ? /\.docx$/i : /\.docx$/;
-const isDocument = (name) => DOCX.test(name) && !name.startsWith('~$');
-const toPosix = (relative) => relative.split(path.sep).join('/');
-
-async function readDir(dir) {
-  try {
-    return await fsp.readdir(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-}
+const isHidden = (relative) => relative.split('/').some((part) => part.startsWith('.'));
 
 /**
- * Every folder under root (root included) with what the indexer needs to
- * know: whether it is marked as a series and its .docx files.
- * @returns {Promise<Array<{dir: string, marked: boolean, documents: string[]}>>}
+ * The documents an indexing run would read under this layout, from walk()'s
+ * result (read with hidden folders, which levels mode leaves out).
  */
-async function walk(root) {
-  const out = [];
-  const pending = [root];
-  while (pending.length) {
-    const dir = pending.shift();
-    const entries = await readDir(dir);
-    const names = entries.filter((e) => e.isFile()).map((e) => e.name);
-    out.push({
-      dir,
-      marked: dir !== root && names.some((name) => name.endsWith('.library')),
-      documents: names.filter(isDocument).sort((a, b) => a.localeCompare(b)),
-    });
-    for (const e of entries) {
-      if (e.isDirectory()) pending.push(path.join(dir, e.name));
-    }
-  }
-  return out;
+function documentsIn(root, tree, layout) {
+  const folders = layout.mode === 'markers' ? tree : tree.filter((f) => !isHidden(f.relative));
+  return layoutRules.collect(root, layout, folders);
 }
 
 /**
  * The documents an indexing run would read, as stored paths (relative to
  * root, forward slashes) → absolute paths.
+ * @param {string} root
+ * @param {object} [layout] the library's layout (default: markers)
  * @returns {Promise<Map<string, string>>}
  */
-async function indexedDocuments(root) {
+async function indexedDocuments(root, layout = layoutRules.DEFAULT_LAYOUT) {
   const documents = new Map();
-  for (const folder of await walk(root)) {
-    if (folder.dir !== root && !folder.marked) continue;
-    for (const name of folder.documents) {
-      const absolute = path.join(folder.dir, name);
-      documents.set(toPosix(path.relative(root, absolute)), absolute);
-    }
+  for (const document of await layoutRules.collect(root, layoutRules.validate(layout))) {
+    documents.set(document.relative, document.path);
   }
   return documents;
 }
@@ -104,10 +80,11 @@ function md5(file) {
  * @param {string} root the sermon folder
  * @param {Array<{filepath: string, file_hash: string|null, last_modified: string|null, archived: number|boolean}>} sermons
  * @param {(stored: string) => string|null} resolve stored path → absolute (DatabaseService.resolveDocumentPath)
- * @param {{claude?: boolean}} [options] claude: the next run analyses with Claude
+ * @param {{claude?: boolean, layout?: object}} [options] claude: the next run
+ *   analyses with Claude; layout: the library's stored layout (default: markers)
  */
-async function compareWithIndex(root, sermons, resolve, { claude = false } = {}) {
-  const documents = await indexedDocuments(root);
+async function compareWithIndex(root, sermons, resolve, { claude = false, layout } = {}) {
+  const documents = await indexedDocuments(root, layout);
   const byPath = new Map(sermons.map((s) => [s.filepath, s]));
   const newFiles = [];
   const changedFiles = [];
@@ -160,26 +137,44 @@ async function compareWithIndex(root, sermons, resolve, { claude = false } = {})
 
 /**
  * A folder someone is about to choose as the sermon folder: does it exist,
- * how many Word documents are in it (all, and those a run would index with
- * the current series markers), and is there a library database in it.
+ * how many Word documents are in it (all, and those a run would index under
+ * the layout), the series a run would make, the folders marked with a
+ * .library file, and is there a library database in it.
+ * @param {string} folder
+ * @param {object} [layout] default: markers, today's behaviour
  */
-async function inspectSermonFolder(folder) {
+async function inspectSermonFolder(folder, layout = layoutRules.DEFAULT_LAYOUT) {
+  layout = layoutRules.validate(layout);
   let exists = false;
   try {
     exists = (await fsp.stat(folder)).isDirectory();
   } catch {
     exists = false;
   }
-  if (!exists) return { exists, documents: 0, indexable: 0, folders: 0, seriesFolders: 0, databaseFile: null };
-  const folders = await walk(folder);
+  if (!exists) return { exists, documents: 0, indexable: 0, folders: 0, series: 0, seriesFolders: 0, databaseFile: null };
+  const tree = await layoutRules.walk(folder);
+  const indexable = await documentsIn(folder, tree, layout);
   const databaseFile = path.join(folder, DATABASE_NAME);
   return {
     exists,
-    documents: folders.reduce((n, f) => n + f.documents.length, 0),
-    indexable: folders.filter((f) => f.dir === folder || f.marked).reduce((n, f) => n + f.documents.length, 0),
-    folders: folders.length - 1,
-    seriesFolders: folders.filter((f) => f.marked).length,
+    documents: tree.reduce((n, f) => n + f.documents.length, 0),
+    indexable: indexable.length,
+    folders: tree.length - 1,
+    series: new Set(indexable.filter((d) => d.resolution.series).map((d) => d.resolution.series.folder)).size,
+    seriesFolders: tree.filter((f) => f.marked).length,
     databaseFile: fs.existsSync(databaseFile) ? databaseFile : null,
+  };
+}
+
+/**
+ * Every Word document under the folder (relative, "/"), and how many folders
+ * are marked with a .library file: what layout:suggest works from.
+ */
+async function documentPaths(folder) {
+  const tree = await layoutRules.walk(folder);
+  return {
+    paths: tree.flatMap((f) => f.documents.map((name) => (f.relative ? `${f.relative}/${name}` : name))),
+    marked: tree.filter((f) => f.marked).length,
   };
 }
 
@@ -188,5 +183,7 @@ module.exports = {
   indexedDocuments,
   compareWithIndex,
   inspectSermonFolder,
+  documentPaths,
+  documentsIn,
   storedMicros,
 };

@@ -138,7 +138,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
 
 ### Phase 4: App plumbing
 
-- [ ] **4.1 `library-scan.js`.**
+- [x] **4.1 `library-scan.js`.**
   - `inspectSermonFolder(folder, layout?)` counts documents by layout, for setup before a database exists.
   - `compareWithIndex` reads the stored layout from the database.
   - Extend `tests/js/library_scan.test.js` so the scan and the indexer agree in both modes.

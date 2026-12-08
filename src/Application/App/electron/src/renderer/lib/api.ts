@@ -17,6 +17,7 @@ import type {
   IndexerOptions,
   IpcResult,
   LibraryChanges,
+  LibraryLayout,
   ListSort,
   LocationCount,
   LocationVocabulary,
@@ -56,7 +57,7 @@ interface ElectronAPI {
   resetPromptTemplate(): Promise<boolean>;
   getSubfolders(basePath: string): Promise<FolderEntry[]>;
   libraryChanges(): Promise<IpcResult<LibraryChanges | null>>;
-  inspectSermonFolder(folder: string): Promise<IpcResult<SermonFolderInfo>>;
+  inspectSermonFolder(folder: string, layout?: LibraryLayout): Promise<IpcResult<SermonFolderInfo>>;
   inspectDatabase(file: string): Promise<IpcResult<DatabaseInfo>>;
   chooseNewDatabase(defaultFolder?: string): Promise<string | null>;
   updateLibraryMarkers(options: { toAdd: string[]; toRemove: string[] }): Promise<Ok>;
@@ -139,6 +140,9 @@ export async function unwrap<T>(call: Promise<IpcResult<T>>): Promise<T> {
   return result.data;
 }
 
+/** A plain copy of JSON data: IPC can't clone a $state proxy */
+const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
 /** Same for the bridge's plain {success, error} results */
 export async function check(call: Promise<Ok>): Promise<void> {
   const result = await call;
@@ -189,7 +193,9 @@ export const db = {
   separateLocation: (alias: string) => unwrap(bridge().v2.separateLocation(alias)),
   dismissLocationSuggestion: (names: string[]) => unwrap(bridge().v2.dismissLocationSuggestion([...names])),
   libraryChanges: () => unwrap(bridge().libraryChanges()),
-  inspectSermonFolder: (folder: string) => unwrap(bridge().inspectSermonFolder(folder)),
+  // a copy: IPC can't clone a $state proxy
+  inspectSermonFolder: (folder: string, layout?: LibraryLayout) =>
+    unwrap(bridge().inspectSermonFolder(folder, layout ? plain(layout) : undefined)),
   inspectDatabase: (file: string) => unwrap(bridge().inspectDatabase(file)),
   overviewStats: (options?: { today?: string; includeArchived?: boolean }) =>
     unwrap(bridge().v2.overviewStats(options)),

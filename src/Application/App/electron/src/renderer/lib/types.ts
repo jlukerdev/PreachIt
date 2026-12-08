@@ -171,14 +171,34 @@ export interface LibraryChanges {
   checkedAt: string;
 }
 
+/** What each folder level means (src/main/library-layout.js, docs/library-layout-plan.md) */
+export type LayoutRole = 'location' | 'year' | 'series' | 'group';
+export type LayoutDateOrder = 'YMD' | 'MDY' | 'DMY' | 'MD' | 'DM';
+export type LayoutSeriesName = 'folder' | 'folderWithYear' | 'folderWithLocation';
+
+/** The library's layout: how folders and file names say where, when and in which series */
+export interface LibraryLayout {
+  version: 1;
+  /** markers: series are folders holding a .library file; levels: each folder level has a role */
+  mode: 'markers' | 'levels';
+  levels: LayoutRole[];
+  /** series-level folders (relative, "/") that aren't series */
+  notSeries: string[];
+  seriesName: LayoutSeriesName;
+  filename: { date: LayoutDateOrder | null; title: boolean };
+}
+
 /** inspect-sermon-folder */
 export interface SermonFolderInfo {
   exists: boolean;
   /** every .docx under it */
   documents: number;
-  /** those a run indexes with the current series markers */
+  /** those a run indexes under the layout given (default: the series markers) */
   indexable: number;
   folders: number;
+  /** the series a run under that layout makes */
+  series: number;
+  /** folders marked with a .library file */
   seriesFolders: number;
   /** a sermon_index.db in the folder, if there is one */
   databaseFile: string | null;

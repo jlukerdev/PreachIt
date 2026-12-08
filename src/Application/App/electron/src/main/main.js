@@ -5,6 +5,7 @@ const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
 const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries');
 const { compareWithIndex, inspectSermonFolder } = require('./library-scan');
+const { getStoredLayout } = require('./db/layout-store');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer =====
@@ -724,8 +725,11 @@ handleDatabase('library-changes', async () => {
     }
     if (isIndexerRunning()) return { success: false, error: 'The indexer is running: check again when it finishes' };
     const sermons = databaseService.queryAll('SELECT filepath, file_hash, last_modified, archived FROM sermons');
+    // The documents the next run reads are the ones the library's layout places
+    const { layout } = getStoredLayout(databaseService);
     const result = await compareWithIndex(root, sermons, (stored) => databaseService.resolveDocumentPath(stored), {
       claude: !!configManager.get('enableClaudeIntegration'),
+      layout,
     });
     return { success: true, data: { ...result, checkedAt: new Date().toISOString() } };
   } catch (error) {
@@ -733,11 +737,12 @@ handleDatabase('library-changes', async () => {
   }
 });
 
-// A folder about to be chosen as the sermon folder (first-run setup)
-ipcMain.handle('inspect-sermon-folder', async (event, folder) => {
+// A folder about to be chosen as the sermon folder (first-run setup); with a
+// layout, what a run under it would index (default: markers)
+ipcMain.handle('inspect-sermon-folder', async (event, folder, layout) => {
   try {
     if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new Error('Not a full path');
-    return { success: true, data: await inspectSermonFolder(folder) };
+    return { success: true, data: await inspectSermonFolder(folder, layout ?? undefined) };
   } catch (error) {
     return { success: false, error: error.message };
   }

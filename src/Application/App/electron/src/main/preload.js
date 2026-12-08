@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // The sermon folder and database files ({success, data|error})
   libraryChanges: () => ipcRenderer.invoke('library-changes'),
-  inspectSermonFolder: (folder) => ipcRenderer.invoke('inspect-sermon-folder', folder),
+  inspectSermonFolder: (folder, layout) => ipcRenderer.invoke('inspect-sermon-folder', folder, layout),
   inspectDatabase: (file) => ipcRenderer.invoke('inspect-database', file),
   // Save dialog for a new database file: the chosen path, or null
   chooseNewDatabase: (defaultFolder) => ipcRenderer.invoke('choose-new-database', defaultFolder),
