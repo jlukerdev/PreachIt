@@ -208,6 +208,7 @@ class EnhancedSermonIndexer:
             self._backup_database()
 
         self.layout = None
+        self._marked = None    # markers mode's .library folders, read when first needed
         self._init_database()
         # Schema first: nothing may touch tables (or clear them) before this.
         # Raises MigrationError, leaving the database at its prior version.
@@ -859,16 +860,64 @@ class EnhancedSermonIndexer:
         except Exception as e:
             self.SendOutput(f"Warning: Could not migrate stored paths: {e}", level="warning")
     
+    def _stored_document_values(self, sermon_id: Optional[int]) -> Tuple[Dict, Dict]:
+        """
+        What the document (Claude's analysis) said about a stored sermon, as
+        ({"date", "location", "title"}, its additional_metadata object), so
+        the file system's values can be merged again without calling Claude.
+
+        additional_metadata.preached_document holds Claude's date and
+        location, and preached_source where each indexed value came from. A
+        sermon indexed before folder layouts has neither: its columns are
+        Claude's. The title is the document's only when it came from it.
+        """
+        empty = {"date": None, "location": None, "title": None}
+        if sermon_id is None:
+            return empty, {}
+        title, date, location, metadata = self.conn.execute(
+            "SELECT title, preached_date, preached_location, additional_metadata FROM sermons WHERE id = ?",
+            (sermon_id,)).fetchone()
+        try:
+            meta = json.loads(metadata) if metadata else {}
+        except ValueError:
+            meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
+        source = meta.get("preached_source")
+        stored = meta.get("preached_document")
+        if isinstance(stored, dict):
+            values = {"date": stored.get("date"), "location": stored.get("location")}
+        elif not isinstance(source, dict):
+            values = {"date": date, "location": location}
+        else:
+            values = {"date": None, "location": None}
+        from_document = source.get("title") == "document" if isinstance(source, dict) else bool(title)
+        values["title"] = title if from_document else None
+        return values, meta
+
+    @staticmethod
+    def _with_sources(meta: Dict, document_values: Dict, merged: Dict) -> str:
+        """additional_metadata as JSON, with Claude's own date and location and where each value came from."""
+        meta = dict(meta)
+        meta["preached_document"] = {"date": document_values.get("date"), "location": document_values.get("location")}
+        meta["preached_source"] = merged["source"]
+        return json.dumps(meta)
+
     def _write_document(self, filepath: Path, series_id: Optional[int], series_order: Optional[int],
-                        document: search_index.DocumentText, analysis: Optional[Dict]) -> Tuple[int, bool]:
+                        document: search_index.DocumentText, analysis: Optional[Dict],
+                        resolution: Dict) -> Tuple[int, bool]:
         """
         Upsert one document: its sermons row, and (with an analysis) its
         topics and scripture citations; its body text; and its
         search-index entry. No commit. Returns (sermon_id, whether the row is new).
 
-        Without an analysis (Claude off), previously analysed fields are left
-        as they are and no hash is recorded, so the file counts as changed and
-        is analysed once Claude integration is on.
+        Date, location, year and title merge what the file system says
+        (resolution, library_layout.resolve) with what the document says
+        (library_layout.merge): the file system wins, Claude fills the gaps.
+        Without an analysis (Claude off) the document's values are those
+        stored from an earlier analysis, the summary, topics and scriptures
+        are left as they are, and no hash is recorded, so the file counts as
+        changed and is analysed once Claude integration is on.
         """
         cursor = self.conn.cursor()
         relative_path = self._to_relative_path(filepath)
@@ -887,36 +936,52 @@ class EnhancedSermonIndexer:
             series_order,
         )
 
+        # What the document says: this analysis, or (Claude off) what an
+        # earlier one said
+        if analysis is None:
+            document_values, meta = self._stored_document_values(existing_id)
+        else:
+            preached_data = analysis.get('preached') or {}
+            document_values = {"date": preached_data.get('date'), "location": preached_data.get('location'),
+                               "title": analysis.get('title') or None}
+            metadata = analysis.get('additional_metadata')
+            meta = dict(metadata) if isinstance(metadata, dict) else {}
+        merged = library_layout.merge(resolution, document_values)
+        path_values = (merged["title"], merged["preached_date"], merged["preached_location"],
+                       merged["preached_year"], self._with_sources(meta, document_values, merged))
+        if merged["preached_date"] or merged["preached_location"]:
+            self.SendOutput(f"Preached: {merged['preached_date'] or merged['preached_year'] or 'no date'}"
+                            + (f" at {merged['preached_location']}" if merged["preached_location"] else "")
+                            + f" (date from the {merged['source']['date'] or '-'}, location from the "
+                            + f"{merged['source']['location'] or '-'})", level="trace")
+
         # Upsert keyed on filepath: an existing sermon keeps its id, its
         # archived flag and (unless re-analysed) its topics and scriptures.
         if analysis is None:
             cursor.execute("""
                 INSERT INTO sermons
                 (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
-                 title, summary)
-                VALUES (?, ?, ?, ?, ?, ?, ?, '', '')
+                 title, preached_date, preached_location, preached_year, additional_metadata, summary)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')
                 ON CONFLICT(filepath) DO UPDATE SET
                     filename = excluded.filename,
                     last_modified = excluded.last_modified,
                     indexed_at = excluded.indexed_at,
                     series_id = excluded.series_id,
-                    series_order = excluded.series_order
-            """, file_values)
+                    series_order = excluded.series_order,
+                    title = excluded.title,
+                    preached_date = excluded.preached_date,
+                    preached_location = excluded.preached_location,
+                    preached_year = excluded.preached_year,
+                    additional_metadata = excluded.additional_metadata
+            """, file_values + path_values)
             sermon_id = self._sermon_id(relative_path)
         else:
-            preached_data = analysis.get('preached', {})
-            preached_date = preached_data.get('date') if isinstance(preached_data, dict) else None
-            preached_location = preached_data.get('location') if isinstance(preached_data, dict) else None
-            if preached_date:
-                self.SendOutput(f"Preached: {preached_date}" + (f" at {preached_location}" if preached_location else ""), level="trace")
-
-            additional_metadata_json = json.dumps(analysis.get('additional_metadata', {})) if analysis.get('additional_metadata') else None
-
             cursor.execute("""
                 INSERT INTO sermons
                 (filename, filepath, file_hash, last_modified, indexed_at, series_id, series_order,
-                 title, summary, preached_date, preached_location, additional_metadata)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 title, preached_date, preached_location, preached_year, additional_metadata, summary)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(filepath) DO UPDATE SET
                     filename = excluded.filename,
                     file_hash = excluded.file_hash,
@@ -928,14 +993,9 @@ class EnhancedSermonIndexer:
                     summary = excluded.summary,
                     preached_date = excluded.preached_date,
                     preached_location = excluded.preached_location,
+                    preached_year = excluded.preached_year,
                     additional_metadata = excluded.additional_metadata
-            """, file_values + (
-                analysis.get('title', ''),
-                analysis.get('summary', ''),
-                preached_date,
-                preached_location,
-                additional_metadata_json,
-            ))
+            """, file_values + path_values + (analysis.get('summary', ''),))
 
             # lastrowid isn't reliable after an upsert that updated; look the id up
             sermon_id = self._sermon_id(relative_path)
@@ -1064,7 +1124,8 @@ class EnhancedSermonIndexer:
                     else:
                         self.SendOutput("Claude integration is off: recorded without analysis; it will be analysed once Claude is on", level="trace")
 
-                    _, created = self._write_document(filepath, series_id, series_order, document, analysis)
+                    _, created = self._write_document(filepath, series_id, series_order, document, analysis,
+                                                      resolution)
                     self.conn.commit()
                     counts["new" if created else "updated"] += 1
                 except Exception as e:
@@ -1278,7 +1339,7 @@ class EnhancedSermonIndexer:
         analysis = self._analyze_sermon_with_claude(text, filename)
         if analysis is None:
             return "errors"
-        self._write_document(path, series_id, series_order, document, analysis)
+        self._write_document(path, series_id, series_order, document, analysis, self._resolve_stored(stored_path))
         self.conn.commit()
         return "updated"
 
@@ -1447,6 +1508,19 @@ class EnhancedSermonIndexer:
         self.output_handler.send(topics.describe_apply(summary), output_type="topics-apply",
                                  level="warning" if summary["warnings"] else "info", data=summary)
         return summary
+
+    def _resolve_stored(self, stored_path: str) -> Dict:
+        """
+        What the layout says about a stored document path (resolve()). In
+        markers mode the .library folders are read from disk once per run. A
+        path the layout doesn't take in gives nothing (all None).
+        """
+        marked = None
+        if self.layout["mode"] == "markers":
+            if self._marked is None:
+                self._marked = library_layout.marked_folders(self.settings.documents_dir)
+            marked = self._marked
+        return library_layout.resolve(stored_path, self.layout, marked)
 
     def _save_layout(self) -> None:
         """Store the layout this run was given (settings.library_layout), once the run has succeeded."""

@@ -187,3 +187,96 @@ def test_a_series_without_numbers_is_in_date_order(tmp_path):
 
     # Markers mode never orders by date
     run(docs, tmp_path / "markers.db", dated_analysis)
+
+
+# ---------------------------------------------------------------- 3.4-3.5 the file system and Claude together
+
+def metadata(row):
+    return json.loads(row["additional_metadata"]) if row["additional_metadata"] else {}
+
+
+def test_claude_off_takes_date_location_year_and_title_from_the_path(lys_library):
+    docs, db_path = lys_library
+    run(docs, db_path, layout=LYS)
+    rows = sermons(db_path)
+    r = rows["Grace Church/2019/Romans/2019-03-04 Romans 1.docx"]
+    assert (r["title"], r["preached_date"], r["preached_location"], r["preached_year"]) == \
+        ("Romans 1", "2019-03-04", "Grace Church", 2019)
+    assert metadata(r)["preached_source"] == {"date": "filename", "location": "folder", "year": "filename",
+                                              "title": "filename"}
+    assert metadata(r)["preached_document"] == {"date": None, "location": None}
+    easter = rows["Grace Church/2019/Easter.docx"]
+    assert (easter["title"], easter["preached_date"], easter["preached_year"]) == ("Easter", None, 2019)
+    assert metadata(easter)["preached_source"]["year"] == "folder"
+    welcome = rows["Welcome.docx"]
+    assert (welcome["title"], welcome["preached_date"], welcome["preached_location"], welcome["preached_year"]) == \
+        ("Welcome", None, None, None)
+    # Unanalysed: no hash, so Claude analyses it later
+    assert r["file_hash"] == ""
+
+
+CLAUDE = {
+    "2019-03-04 Romans 1.docx": {"date": "2018-01-01", "location": "Elsewhere", "title": "Called to Belong"},
+    "Easter.docx": {"date": "2019-04-21", "location": "Grace Church Annex", "title": ""},
+    "Welcome.docx": {"date": "2017-09-10", "location": "Hope Chapel", "title": "Welcome Home"},
+}
+
+
+def claude(filename):
+    said = CLAUDE.get(filename, {"date": None, "location": None, "title": None})
+    return {"title": said["title"], "summary": "S", "scriptures": [], "themes": [],
+            "additional_metadata": {"application_points": ["Pray"]},
+            "preached": {"date": said["date"], "location": said["location"]}}
+
+
+def test_the_file_system_wins_and_claude_fills_the_gaps(lys_library):
+    docs, db_path = lys_library
+    run(docs, db_path, claude, layout=LYS)
+    rows = sermons(db_path)
+    r = rows["Grace Church/2019/Romans/2019-03-04 Romans 1.docx"]
+    # Date and location from the path; the analysed title beats the file name
+    assert (r["title"], r["preached_date"], r["preached_location"], r["preached_year"]) == \
+        ("Called to Belong", "2019-03-04", "Grace Church", 2019)
+    meta = metadata(r)
+    assert meta["preached_document"] == {"date": "2018-01-01", "location": "Elsewhere"}
+    assert meta["preached_source"] == {"date": "filename", "location": "folder", "year": "filename", "title": "document"}
+    assert meta["application_points"] == ["Pray"]
+    # No date in the name: Claude's date (and its year); the folder's location; no title from Claude
+    easter = rows["Grace Church/2019/Easter.docx"]
+    assert (easter["title"], easter["preached_date"], easter["preached_location"], easter["preached_year"]) == \
+        ("Easter", "2019-04-21", "Grace Church", 2019)
+    assert metadata(easter)["preached_source"] == {"date": "document", "location": "folder", "year": "document",
+                                                   "title": "filename"}
+    # Nothing in the path: all Claude's
+    welcome = rows["Welcome.docx"]
+    assert (welcome["title"], welcome["preached_date"], welcome["preached_location"], welcome["preached_year"]) == \
+        ("Welcome Home", "2017-09-10", "Hope Chapel", 2017)
+
+
+def test_claude_off_keeps_what_an_analysis_said(lys_library):
+    docs, db_path = lys_library
+    run(docs, db_path, claude, layout=LYS)
+    # The documents change; Claude is off now
+    write(docs, "Welcome.docx", "Changed")
+    write(docs, "Grace Church/2019/Romans/2019-03-04 Romans 1.docx", "Changed")
+    run(docs, db_path)
+    rows = sermons(db_path)
+    welcome = rows["Welcome.docx"]
+    assert (welcome["title"], welcome["preached_date"], welcome["preached_location"], welcome["summary"]) == \
+        ("Welcome Home", "2017-09-10", "Hope Chapel", "S")
+    r = rows["Grace Church/2019/Romans/2019-03-04 Romans 1.docx"]
+    assert (r["title"], r["preached_date"]) == ("Called to Belong", "2019-03-04")
+    assert metadata(r)["application_points"] == ["Pray"]
+
+
+def test_markers_mode_without_claude_is_as_before(tmp_path):
+    docs = tmp_path / "docs"
+    write(docs, "2019-03-04 Root.docx")
+    write(docs, "Series/Romans/Part 1 - Grace.docx")
+    (docs / "Series" / "Romans" / ".library").write_text("")
+    db_path = tmp_path / "sermon_index.db"
+    run(docs, db_path)
+    rows = sermons(db_path)
+    for r in rows.values():
+        assert (r["title"], r["preached_date"], r["preached_location"], r["preached_year"]) == ("", None, None, None)
+    assert rows["Series/Romans/Part 1 - Grace.docx"]["series_name"] == "Series: Romans"

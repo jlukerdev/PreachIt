@@ -111,14 +111,14 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
   - `markers` behaves exactly as today;
   - `levels` creates series with `_get_or_create_series(folder, name)` keyed by the series folder.
 - [x] **3.3 Order.** In `_determine_series_order`, remove the file-name date before the number rules run. Then a per-series pass orders a series by date when none of its documents has a number (`levels` mode only).
-- [ ] **3.4 Merging values in `_write_document`:**
+- [x] **3.4 Merging values in `_write_document`:**
   - date = file name ?? Claude;
   - location = folder ?? Claude;
   - `preached_year` follows §1;
   - store Claude's values in `additional_metadata.preached_document` and the source of each final value in `preached_source`.
 
   **The Claude-off branch now writes the path-derived date, location, year and title.** Today it leaves them empty.
-- [ ] **3.5 Title from the file name.** Use it when Claude is off or returns an empty title. A title from an earlier analysis is not replaced.
+- [x] **3.5 Title from the file name.** Use it when Claude is off or returns an empty title. A title from an earlier analysis is not replaced.
 - [ ] **3.6 Moved documents.** `_adopt_moved_document` recomputes the path-derived fields, because a move can change the location, year or series. The sermon keeps its id, edits and topics, as today.
 - [ ] **3.7 New run mode `--reapply-layout`** (JSON `reapplyLayout`). It doesn't call Claude.
   1. Back up the database to `<db>.pre-layout-<stamp>.backup`.
