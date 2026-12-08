@@ -54,10 +54,50 @@ def test_a_given_layout_is_stored_when_the_run_succeeds(tmp_path):
     assert library_layout.get_layout(conn) == library_layout.DEFAULT_LAYOUT
     conn.close()
 
+    # A database with no sermons yet takes a new layout
+    conn = connect(db_path)
+    conn.execute("DELETE FROM sermons")
+    conn.commit()
+    conn.close()
     run(docs, db_path, layout=LYS)
     conn = connect(db_path)
     assert library_layout.get_layout(conn) == library_layout.validate(LYS)
     conn.close()
+    # The same one again is fine
+    run(docs, db_path, layout=LYS)
+
+
+def test_a_new_layout_for_a_library_with_sermons_needs_reapply(tmp_path):
+    docs = tmp_path / "docs"
+    write(docs, "A.docx")
+    db_path = tmp_path / "sermon_index.db"
+    run(docs, db_path)
+    # Unchanged documents would be skipped and keep the old layout's values
+    with pytest.raises(sermon_indexer.LayoutConflict, match="reapplyLayout"):
+        run(docs, db_path, layout=LYS)
+    conn = connect(db_path)
+    assert library_layout.get_layout(conn) == library_layout.DEFAULT_LAYOUT
+    conn.close()
+    result = cli(json.dumps({"sermonFolder": str(docs), "databaseLocation": str(db_path), "libraryLayout": LYS}))
+    assert result.returncode == 1 and "already has sermons" in result.stdout
+    # --reindex rebuilds every row under it, and --reapply-layout applies it
+    run(docs, db_path, layout=LYS, reindex=True)
+    conn = connect(db_path)
+    assert library_layout.get_layout(conn) == library_layout.validate(LYS)
+    conn.close()
+
+
+@pytest.mark.parametrize("extra", [{"migrateOnly": True}, {"reparseScripture": True}, {"rebuildSearch": True},
+                                   {"reanalyze": True, "enableClaudeIntegration": True}])
+def test_a_layout_only_goes_with_a_run_or_reapply(tmp_path, extra):
+    options = dict({"sermonFolder": str(tmp_path), "databaseLocation": str(tmp_path / "x.db"),
+                    "libraryLayout": LYS}, **extra)
+    result = cli(json.dumps(options))
+    assert result.returncode == 1 and "libraryLayout is for an indexing run or reapplyLayout" in result.stdout
+    layout_file = tmp_path / "layout.json"
+    layout_file.write_text(json.dumps(LYS))
+    result = cli(str(tmp_path), "-d", str(tmp_path / "x.db"), "--layout", str(layout_file), "--migrate-only")
+    assert result.returncode == 2 and "--layout is for an indexing run" in result.stderr
 
 
 def test_an_invalid_layout_stops_the_run_before_anything_is_written(tmp_path):
@@ -398,6 +438,8 @@ def test_reapply_layout_creates_and_removes_series(lys_library):
 
 @pytest.mark.parametrize("extra, message", [
     ({"reapplyLayout": True, "reindex": True}, "reapplyLayout can't be combined with reindex"),
+    ({"reapplyLayout": True, "applyTopics": True}, "applyTopics can't be combined with reapplyLayout"),
+    ({"reapplyLayout": True, "proposeTopics": True}, "proposeTopics can't be combined with reapplyLayout"),
     ({"reapplyLayout": True, "reanalyze": True, "enableClaudeIntegration": True}, "can't be combined with reanalyze"),
 ])
 def test_reapply_layout_flag_validation(tmp_path, extra, message):
@@ -415,3 +457,90 @@ def test_reapply_layout_from_the_command_line(lys_library):
     result = cli(str(docs), "-d", str(db_path), "--reapply-layout")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Applied the library layout to 8 sermon(s): 0 changed" in result.stdout
+
+
+def test_reapply_layout_is_one_transaction(lys_library, monkeypatch):
+    docs, db_path = lys_library
+    plain = dict(LYS, seriesName="folder")
+    run(docs, db_path, layout=plain)
+    before = sermons(db_path)
+
+    def fail(conn):
+        raise RuntimeError("stopped")
+    monkeypatch.setattr(sermon_indexer.search_index, "rebuild", fail)
+    with pytest.raises(RuntimeError):
+        reapply(docs, db_path, layout=dict(LYS, seriesName="folderWithYear"))
+    # Nothing changed: no renamed series, no rows, and the stored layout is the old one
+    assert sermons(db_path) == before
+    conn = connect(db_path)
+    assert library_layout.get_layout(conn) == library_layout.validate(plain)
+    conn.execute("INSERT INTO sermons_fts (sermons_fts, rank) VALUES ('integrity-check', 1)")
+    conn.close()
+    monkeypatch.undo()
+    summary = reapply(docs, db_path, layout=dict(LYS, seriesName="folderWithYear"))
+    assert summary["seriesRenamed"] == 2
+    conn = connect(db_path)
+    conn.execute("INSERT INTO sermons_fts (sermons_fts, rank) VALUES ('integrity-check', 1)")
+    conn.close()
+
+
+def test_reapply_layout_leaves_absolute_paths_and_counts_only_what_it_emptied(lys_library):
+    docs, db_path = lys_library
+    run(docs, db_path, layout=LYS)
+    conn = connect(db_path)
+    # A path path_migration couldn't convert, and an empty series from before
+    conn.execute("UPDATE sermons SET filepath = '/Users/x/Elsewhere/2019/Old/Old.docx' WHERE filename = 'Easter.docx'")
+    conn.execute("INSERT INTO series (name, folder_path, created_at) VALUES ('Empty', 'Nowhere', 'x')")
+    conn.commit()
+    conn.close()
+    summary = reapply(docs, db_path)
+    assert summary["notInLayout"] == 1 and summary["seriesRemoved"] == 0 and summary["changed"] == 0
+    conn = connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM series WHERE name = 'Empty'").fetchone() == (0,)
+    conn.close()
+
+
+def test_reapply_layout_counts_null_and_empty_as_the_same(tmp_path):
+    docs = tmp_path / "docs"
+    write(docs, "A.docx")
+    db_path = tmp_path / "sermon_index.db"
+    run(docs, db_path)
+    conn = connect(db_path)
+    conn.execute("UPDATE sermons SET title = NULL, preached_location = ''")
+    conn.commit()
+    conn.close()
+    assert reapply(docs, db_path)["changed"] == 0
+
+
+def test_a_failed_first_document_does_not_lose_its_series(lys_library, monkeypatch):
+    docs, db_path = lys_library
+    original = sermon_indexer.EnhancedSermonIndexer._write_document
+    failed = []
+
+    def flaky(self, filepath, *args, **kwargs):
+        if filepath.name == "2019-03-04 Romans 1.docx" and not failed:
+            failed.append(filepath.name)
+            raise PermissionError("locked")
+        return original(self, filepath, *args, **kwargs)
+    monkeypatch.setattr(sermon_indexer.EnhancedSermonIndexer, "_write_document", flaky)
+    summary = run(docs, db_path, layout=LYS)
+    assert summary["errors"] == 1
+    rows = sermons(db_path)
+    assert rows["Grace Church/2019/Romans/2019-03-11 Romans 2.docx"]["series_name"] == "Romans"
+
+
+def test_metadata_that_is_not_an_object_is_kept(tmp_path):
+    docs = tmp_path / "docs"
+    write(docs, "A.docx")
+    db_path = tmp_path / "sermon_index.db"
+    run(docs, db_path)
+    conn = connect(db_path)
+    conn.execute("""UPDATE sermons SET additional_metadata = '["legacy", "list"]', file_hash = 'x'""")
+    conn.commit()
+    conn.close()
+    write(docs, "A.docx", "Changed text")
+    run(docs, db_path)
+    conn = connect(db_path)
+    [(metadata,)] = conn.execute("SELECT additional_metadata FROM sermons").fetchall()
+    conn.close()
+    assert json.loads(metadata)["legacy_metadata"] == ["legacy", "list"]

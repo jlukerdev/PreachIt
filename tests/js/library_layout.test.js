@@ -46,6 +46,18 @@ test('findDate takes the earliest match', () => {
   assert.equal(L.findDate('2019-03-04', null), null);
 });
 
+test('merge, storedDocumentValues and dateOrdered agree with the indexer', () => {
+  for (const c of DATA.merge) {
+    assert.deepEqual(L.merge({ ...DEFAULTS, ...c.resolution }, c.document), c.expect, c.note);
+  }
+  for (const c of DATA.storedValues) {
+    assert.deepEqual(L.storedDocumentValues(...c.row), c.expect, c.note);
+  }
+  for (const c of DATA.dateOrdered) {
+    assert.deepEqual(Object.fromEntries([...L.dateOrdered(c.members)].map(([id, n]) => [String(id), n])), c.expect, c.note);
+  }
+});
+
 function tree(files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-layout-'));
   for (const rel of files) {

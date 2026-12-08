@@ -51,6 +51,22 @@ def test_find_date_takes_the_earliest_match():
     assert L.find_date("2019-03-04", None) is None
 
 
+@pytest.mark.parametrize("case", DATA["merge"], ids=lambda c: c["note"])
+def test_merge(case):
+    assert L.merge(dict(DEFAULTS, **case["resolution"]), case["document"]) == case["expect"]
+
+
+@pytest.mark.parametrize("case", DATA["storedValues"], ids=lambda c: c["note"])
+def test_stored_document_values(case):
+    assert list(L.stored_document_values(*case["row"])) == case["expect"]
+
+
+@pytest.mark.parametrize("case", DATA["dateOrdered"], ids=lambda c: c["note"])
+def test_date_ordered(case):
+    members = [tuple(m) for m in case["members"]]
+    assert {str(k): v for k, v in L.date_ordered(members).items()} == case["expect"]
+
+
 def tree(root, files):
     for rel in files:
         path = root / rel

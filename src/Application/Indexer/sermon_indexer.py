@@ -47,6 +47,10 @@ LAYOUT_WARNINGS = {
 LOCATION_MERGES_DISMISSED_KEY = "location_merges_dismissed"
 
 
+class LayoutConflict(Exception):
+    """A layout given for a normal run on a library indexed under another one."""
+
+
 @dataclass
 class IndexerSettings:
     """Configuration settings for the sermon indexer."""
@@ -229,6 +233,18 @@ class EnhancedSermonIndexer:
         except library_layout.LayoutError:
             self.close()
             raise
+        # A new layout for sermons indexed under another one would only reach
+        # the documents that changed: those need --reapply-layout (or --reindex)
+        if settings.library_layout is not None and not (settings.force_reindex or settings.reapply_layout):
+            try:
+                stored = library_layout.get_layout(self.conn)
+            except library_layout.LayoutError:
+                stored = None
+            if self.layout != stored and self.conn.execute("SELECT EXISTS (SELECT 1 FROM sermons)").fetchone()[0]:
+                self.close()
+                raise LayoutConflict(
+                    "This library already has sermons, indexed under another layout: apply the new layout "
+                    "with reapplyLayout (--reapply-layout), which updates every sermon, or re-index")
 
         # Older databases (and databases indexed on another machine) store
         # absolute paths; rewrite them relative to the documents root. Also
@@ -876,37 +892,15 @@ class EnhancedSermonIndexer:
     def _stored_document_values(self, sermon_id: Optional[int]) -> Tuple[Dict, Dict]:
         """
         What the document (Claude's analysis) said about a stored sermon, as
-        ({"date", "location", "title"}, its additional_metadata object), so
-        the file system's values can be merged again without calling Claude.
-
-        additional_metadata.preached_document holds Claude's date and
-        location, and preached_source where each indexed value came from. A
-        sermon indexed before folder layouts has neither: its columns are
-        Claude's. The title is the document's only when it came from it.
+        ({"date", "location", "title"}, its additional_metadata object):
+        library_layout.stored_document_values over its row.
         """
-        empty = {"date": None, "location": None, "title": None}
         if sermon_id is None:
-            return empty, {}
-        title, date, location, metadata = self.conn.execute(
+            return {"date": None, "location": None, "title": None}, {}
+        row = self.conn.execute(
             "SELECT title, preached_date, preached_location, additional_metadata FROM sermons WHERE id = ?",
             (sermon_id,)).fetchone()
-        try:
-            meta = json.loads(metadata) if metadata else {}
-        except ValueError:
-            meta = {}
-        if not isinstance(meta, dict):
-            meta = {}
-        source = meta.get("preached_source")
-        stored = meta.get("preached_document")
-        if isinstance(stored, dict):
-            values = {"date": stored.get("date"), "location": stored.get("location")}
-        elif not isinstance(source, dict):
-            values = {"date": date, "location": location}
-        else:
-            values = {"date": None, "location": None}
-        from_document = source.get("title") == "document" if isinstance(source, dict) else bool(title)
-        values["title"] = title if from_document else None
-        return values, meta
+        return library_layout.stored_document_values(*row)
 
     @staticmethod
     def _with_sources(meta: Dict, document_values: Dict, merged: Dict) -> str:
@@ -1145,6 +1139,8 @@ class EnhancedSermonIndexer:
                     # One bad document (locked file, odd Claude output) must not
                     # stop the run: undo its partial writes and move on
                     self.conn.rollback()
+                    # A series created for this document was rolled back with it
+                    series_ids.clear()
                     self.SendOutput(f"Error indexing {filepath.name}: {e}", level="error")
                     counts["errors"] += 1
                 finally:
@@ -1200,12 +1196,12 @@ class EnhancedSermonIndexer:
         self._send_summary(summary)
         return summary
 
-    def _order_series_by_date(self, resolutions: Iterable[Dict]) -> int:
+    def _order_series_by_date(self, resolutions: Iterable[Dict], commit: bool = True) -> int:
         """
         Levels mode: a series none of whose documents has a number in its name
         ("Part 2", "01_") is ordered by date (a year-only sermon after its
-        year's dates), then by file name. Commits; returns the sermons whose
-        order changed.
+        year's dates), then by file name. Commits unless commit is False (then
+        in the caller's transaction); returns the sermons whose order changed.
         """
         if self.layout["mode"] != "levels":
             return 0
@@ -1230,9 +1226,11 @@ class EnhancedSermonIndexer:
                     if current != order[sermon_id]:
                         self.conn.execute("UPDATE sermons SET series_order = ? WHERE id = ?", (order[sermon_id], sermon_id))
                         changed += 1
-            self.conn.commit()
+            if commit:
+                self.conn.commit()
         except Exception:
-            self.conn.rollback()
+            if commit:
+                self.conn.rollback()
             raise
         if changed:
             self.SendOutput(f"Put {changed} sermon(s) in date order in series with no part numbers", level="trace")
@@ -1267,7 +1265,13 @@ class EnhancedSermonIndexer:
         resolutions = []
         series_ids = {}
         renamed = outside = 0
+        # One transaction: rows, series, order, search index and the stored
+        # layout change together or not at all (a stop or an error leaves the
+        # database as it was). The search index is rebuilt at the end, inside
+        # it, so rows aren't removed and re-added one by one.
         try:
+            occupied_before = {r[0] for r in self.conn.execute(
+                "SELECT DISTINCT series_id FROM sermons WHERE series_id IS NOT NULL")}
             series_before = {r[0] for r in self.conn.execute("SELECT id FROM series")}
             for done, row in enumerate(rows, 1):
                 resolution = self._resolve_stored(row["filepath"])
@@ -1293,31 +1297,36 @@ class EnhancedSermonIndexer:
                 merged = library_layout.merge(resolution, document_values)
                 after = (series_id, resolution["order"], merged["preached_date"], merged["preached_location"],
                          merged["preached_year"], merged["title"])
-                search_index.fts_remove(self.conn, row["id"])
                 self.conn.execute(f"""
                     UPDATE sermons SET {', '.join(f + ' = ?' for f in fields)}, additional_metadata = ?
                     WHERE id = ?""", after + (self._with_sources(meta, document_values, merged), row["id"]))
-                search_index.fts_add(self.conn, row["id"])
                 self._progress(done, total, row["filepath"])
-            removed = self.conn.execute(
-                "DELETE FROM series WHERE id NOT IN (SELECT series_id FROM sermons WHERE series_id IS NOT NULL)"
-            ).rowcount
+            # Series left with no sermons go; those this run emptied are counted
+            occupied = {r[0] for r in self.conn.execute(
+                "SELECT DISTINCT series_id FROM sermons WHERE series_id IS NOT NULL")}
+            emptied = [r[0] for r in self.conn.execute("SELECT id FROM series")
+                       if r[0] not in occupied and r[0] in occupied_before]
+            self.conn.execute(
+                "DELETE FROM series WHERE id NOT IN (SELECT series_id FROM sermons WHERE series_id IS NOT NULL)")
+            removed = len(emptied)
             # Created and then emptied within the run doesn't count either way
             remaining = {r[0] for r in self.conn.execute("SELECT id FROM series")}
             created = len(remaining - series_before)
+            self._order_series_by_date(resolutions, commit=False)
+            search_index.rebuild(self.conn)
+            self._save_layout(commit=False)
             self.conn.commit()
-        except Exception:
+        except BaseException:
             self.conn.rollback()
             raise
-        self._order_series_by_date(resolutions)
-        self._rebuild_search_index()
-        self._save_layout()
 
         changed = {name: 0 for name in self.REAPPLIED_FIELDS}
         sermons_changed = 0
         for r in self.conn.execute(f"SELECT id, {', '.join(fields)} FROM sermons"):
             now = tuple(r[f] for f in fields)
-            differs = [name for name, a, b in zip(self.REAPPLIED_FIELDS, before[r["id"]], now) if a != b]
+            # An empty value stored as NULL or "" is the same value
+            differs = [name for name, a, b in zip(self.REAPPLIED_FIELDS, before[r["id"]], now)
+                       if (None if a == "" else a) != (None if b == "" else b)]
             for name in differs:
                 changed[name] += 1
             sermons_changed += bool(differs)
@@ -1633,6 +1642,9 @@ class EnhancedSermonIndexer:
         markers mode the .library folders are read from disk once per run. A
         path the layout doesn't take in gives nothing (all None).
         """
+        if self._document_path(stored_path) is None:
+            # An absolute path path_migration couldn't convert: its folders aren't the library's
+            return library_layout.resolve("", self.layout)
         marked = None
         if self.layout["mode"] == "markers":
             if self._marked is None:
@@ -1640,12 +1652,13 @@ class EnhancedSermonIndexer:
             marked = self._marked
         return library_layout.resolve(stored_path, self.layout, marked)
 
-    def _save_layout(self) -> None:
+    def _save_layout(self, commit: bool = True) -> None:
         """Store the layout this run was given (settings.library_layout), once the run has succeeded."""
         if self.settings.library_layout is None:
             return
         library_layout.set_layout(self.conn, self.layout)
-        self.conn.commit()
+        if commit:
+            self.conn.commit()
         self.SendOutput(f"Saved the library layout ({self.layout['mode']})", level="trace")
 
     def close(self):
@@ -1693,7 +1706,7 @@ def main():
         if topic_modes:
             others = [name for name, on in (("migrateOnly", migrate_only), ("reparseScripture", options.get('reparseScripture')),
                                             ("rebuildSearch", options.get('rebuildSearch')), ("reindex", options.get('reindex')),
-                                            ("reanalyze", reanalyze)) if on] + topic_modes[1:]
+                                            ("reanalyze", reanalyze), ("reapplyLayout", reapply)) if on] + topic_modes[1:]
             if others:
                 problem = f"{topic_modes[0]} can't be combined with {', '.join(others)}"
             elif propose_topics and not enable_claude:
@@ -1705,6 +1718,10 @@ def main():
                 ("rebuildSearch", options.get('rebuildSearch')), ("reindex", options.get('reindex')),
                 ("reanalyze", reanalyze)) if on]):
             problem = f"reapplyLayout can't be combined with {', '.join(others)}"
+        elif options.get('libraryLayout') is not None and (others := [name for name, on in (
+                ("migrateOnly", migrate_only), ("reparseScripture", options.get('reparseScripture')),
+                ("rebuildSearch", options.get('rebuildSearch')), ("reanalyze", reanalyze)) if on]):
+            problem = (f"libraryLayout is for an indexing run or reapplyLayout, not {', '.join(others)}")
         elif reanalyze_only is not None and not reanalyze:
             problem = "reanalyzeOnly needs reanalyze"
         elif reanalyze:
@@ -1803,6 +1820,8 @@ def main():
                 parser.error(f"{flag} and --reindex can't be combined")
         if args.only is not None and not args.reanalyze:
             parser.error("--only needs --reanalyze")
+        if args.layout and modes and modes != ["--reapply-layout"]:
+            parser.error(f"--layout is for an indexing run or --reapply-layout, not {modes[0]}")
         if args.reanalyze and reanalyze_only_error(args.only):
             parser.error(reanalyze_only_error(args.only))
         if not args.documents_dir and not args.migrate_only and not args.reparse_scripture:
@@ -1852,6 +1871,9 @@ def main():
         indexer = EnhancedSermonIndexer(settings)
     except MigrationError as e:
         output.send(f"Database upgrade failed: {e}", level="error")
+        sys.exit(1)
+    except LayoutConflict as e:
+        output.send(str(e), level="error")
         sys.exit(1)
     except library_layout.LayoutError as e:
         output.send(f"The stored library layout can't be used: {e}", level="error")

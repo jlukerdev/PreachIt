@@ -372,6 +372,104 @@ function resolveParts(parts, layout, marked) {
   };
 }
 
+// ---------------------------------------------------------------- the file system and the document together
+
+/** The year a stored date starts with ('2019-03-04' -> 2019), or null. */
+function yearOf(date) {
+  return typeof date === 'string' && /^[0-9]{4}/.test(date) ? Number(date.slice(0, 4)) : null;
+}
+
+/**
+ * A sermon's indexed values from what the file system says (resolve()) and
+ * what the document says (Claude's analysis: {date, location, title}, any of
+ * them null). The file system wins; the document fills the gaps. As the
+ * indexer's library_layout.merge.
+ * @returns {{preached_date: string|null, preached_location: string|null, preached_year: number|null,
+ *   title: string, source: {date: string|null, location: string|null, year: string|null, title: string|null}}}
+ */
+function merge(resolution, document) {
+  const source = { date: null, location: null, year: null, title: null };
+  let date = resolution.date || null;
+  if (date) source.date = 'filename';
+  else if (document.date) {
+    date = document.date;
+    source.date = 'document';
+  }
+  let location = resolution.location || null;
+  if (location) source.location = 'folder';
+  else if (document.location) {
+    location = document.location;
+    source.location = 'document';
+  }
+  let year = yearOf(date);
+  if (year !== null) source.year = source.date;
+  else if (resolution.year !== null && resolution.year !== undefined) {
+    year = resolution.year;
+    source.year = 'folder';
+  }
+  let title = document.title;
+  if (title) source.title = 'document';
+  else if (resolution.title) {
+    title = resolution.title;
+    source.title = 'filename';
+  } else {
+    title = '';
+  }
+  return { preached_date: date || null, preached_location: location || null, preached_year: year, title, source };
+}
+
+/**
+ * What the document (Claude's analysis) said about an indexed sermon, from
+ * its stored columns: [{date, location, title}, its additional_metadata
+ * object]. As the indexer's library_layout.stored_document_values.
+ */
+function storedDocumentValues(title, date, location, additionalMetadata) {
+  // Metadata that isn't a JSON object (older versions) is kept aside
+  let meta = {};
+  if (additionalMetadata) {
+    try {
+      meta = JSON.parse(additionalMetadata);
+    } catch {
+      meta = { legacy_metadata: additionalMetadata };
+    }
+  }
+  if (!isObject(meta)) meta = meta === null || meta === '' ? {} : { legacy_metadata: meta };
+  const source = meta.preached_source;
+  const stored = meta.preached_document;
+  let values;
+  if (isObject(stored)) values = { date: stored.date ?? null, location: stored.location ?? null };
+  else if (!isObject(source)) values = { date, location };
+  else values = { date: null, location: null };
+  const fromDocument = isObject(source) ? source.title === 'document' : !!title;
+  values.title = fromDocument ? title : null;
+  return [values, meta];
+}
+
+// Near enough Python's str.casefold ("ß" -> "ss")
+const casefold = (text) => String(text ?? '').toUpperCase().toLowerCase();
+
+/**
+ * Order for a series none of whose documents has a number in its name: by
+ * date (a year-only sermon after its year's dates), then by file name.
+ * @param {Array<[number, string|null, number|null, string]>} members [sermon id, date, year, file name]
+ * @returns {Map<number, number>} sermon id -> 1..n
+ */
+function dateOrdered(members) {
+  const key = ([id, date, year, filename]) => {
+    const sortDate = date || (year !== null && year !== undefined ? `${year}-99` : null);
+    return [sortDate === null ? 1 : 0, sortDate ?? '', casefold(filename), id];
+  };
+  const compare = (a, b) => {
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] < b[i]) return -1;
+      if (a[i] > b[i]) return 1;
+    }
+    return 0;
+  };
+  const sorted = members.map((m) => [key(m), m[0]]).sort((a, b) => compare(a[0], b[0]));
+  return new Map(sorted.map(([, id], i) => [id, i + 1]));
+}
+
 // ---------------------------------------------------------------- every document
 
 async function readDir(dir) {
@@ -650,6 +748,10 @@ module.exports = {
   orderFromName,
   isDocumentName,
   resolve,
+  yearOf,
+  merge,
+  storedDocumentValues,
+  dateOrdered,
   walk,
   collect,
   suggest,

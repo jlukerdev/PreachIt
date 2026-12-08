@@ -431,7 +431,7 @@ def _resolve_parts(parts: List[str], layout: Dict, marked: Optional[Iterable[str
 
 def year_of(date) -> Optional[int]:
     """The year a stored date starts with ('2019-03-04' -> 2019), or None."""
-    if isinstance(date, str) and re.match(r"^\d{4}", date):
+    if isinstance(date, str) and re.match(r"^[0-9]{4}", date):
         return int(date[:4])
     return None
 
@@ -481,6 +481,38 @@ def merge(resolution: Dict, document: Dict) -> Dict:
 
     return {"preached_date": date or None, "preached_location": location or None, "preached_year": year,
             "title": title, "source": source}
+
+
+def stored_document_values(title, date, location, additional_metadata) -> Tuple[Dict, Dict]:
+    """
+    What the document (Claude's analysis) said about an indexed sermon, from
+    its stored columns, as ({"date", "location", "title"}, its
+    additional_metadata object), so the file system's values can be merged
+    again without calling Claude.
+
+    additional_metadata.preached_document holds Claude's date and location,
+    and preached_source where each indexed value came from. A sermon indexed
+    before folder layouts has neither: its columns are Claude's. The title is
+    the document's only when it came from it. Metadata that isn't a JSON
+    object (stored by older versions) is kept as {"legacy_metadata": value}.
+    """
+    try:
+        meta = json.loads(additional_metadata) if additional_metadata else {}
+    except ValueError:
+        meta = {"legacy_metadata": additional_metadata}
+    if not isinstance(meta, dict):
+        meta = {"legacy_metadata": meta} if meta not in (None, "") else {}
+    source = meta.get("preached_source")
+    stored = meta.get("preached_document")
+    if isinstance(stored, dict):
+        values = {"date": stored.get("date"), "location": stored.get("location")}
+    elif not isinstance(source, dict):
+        values = {"date": date, "location": location}
+    else:
+        values = {"date": None, "location": None}
+    from_document = source.get("title") == "document" if isinstance(source, dict) else bool(title)
+    values["title"] = title if from_document else None
+    return values, meta
 
 
 def marked_folders(root) -> Set[str]:
