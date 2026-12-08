@@ -36,7 +36,7 @@
   import { onShortcut } from '../shortcuts';
   import { href } from '../router.svelte';
   import { topicsHref } from '../topic-links';
-  import { formatDate, formatDateTime, ROLE_LABELS, revealLabel, shortcutLabel } from '../format';
+  import { formatDateTime, formatPreached, ROLE_LABELS, revealLabel, shortcutLabel } from '../format';
   import type { Citation, EditableField, SermonChanges, SermonDetail } from '../types';
 
   interface Props {
@@ -484,7 +484,7 @@
       </div>
       <h2 class="title">{detail.title || detail.filename}</h2>
       <p class="meta">
-        <span class="tabular">{formatDate(detail.preachedDate)}</span>
+        <span class="tabular">{formatPreached(detail.preachedDate, detail.year, 'Undated', { withHint: true })}</span>
         {#if detail.preachedLocation}
           <span aria-hidden="true">·</span>
           <a href={href('/sermons', { location: detail.preachedLocation })} class="meta-link">{detail.preachedLocation}</a>
@@ -664,7 +664,7 @@
                   <button type="button" class="sibling" aria-current={sibling.current ? 'true' : undefined} disabled={sibling.current} onclick={() => onopen(sibling.id)}>
                     <span class="part tabular">{sibling.seriesOrder ?? '–'}</span>
                     <span class="sibling-title">{sibling.title ?? 'Untitled'}</span>
-                    <span class="sibling-date tabular">{formatDate(sibling.preachedDate, '')}</span>
+                    <span class="sibling-date tabular">{formatPreached(sibling.preachedDate, sibling.year, '')}</span>
                   </button>
                 </li>
               {/each}

@@ -45,6 +45,42 @@ export function formatRange(first: string | null, last: string | null): string {
   return a === b ? a : `${a} – ${b}`;
 }
 
+/**
+ * When a sermon was preached: its date, or with only a year (from a year
+ * folder) the year, else the fallback. withHint: '2019 (no exact date)'.
+ */
+export function formatPreached(
+  date: string | null | undefined,
+  year: number | null | undefined,
+  fallback = 'Undated',
+  { withHint = false } = {},
+): string {
+  if (date) return formatDate(date, fallback);
+  if (year !== null && year !== undefined) return withHint ? `${year} (no exact date)` : String(year);
+  return fallback;
+}
+
+/**
+ * A series' span: 'Mar 2021 – Jun 2023' from its dates, or in years when it
+ * has sermons with only a year outside them ('2019 – 2023'); '' when neither.
+ */
+export function formatSeriesRange(s: {
+  firstDate: string | null;
+  lastDate: string | null;
+  firstYear?: number | null;
+  lastYear?: number | null;
+}): string {
+  const yearOf = (d: string | null) => (d && /^\d{4}/.test(d) ? Number(d.slice(0, 4)) : null);
+  const firstYear = s.firstYear ?? null;
+  const lastYear = s.lastYear ?? null;
+  const datesCover = (s.firstDate || s.lastDate)
+    && (firstYear === null || firstYear >= (yearOf(s.firstDate) ?? Infinity))
+    && (lastYear === null || lastYear <= (yearOf(s.lastDate) ?? -Infinity));
+  if (datesCover || firstYear === null) return formatRange(s.firstDate, s.lastDate);
+  const last = lastYear ?? firstYear;
+  return firstYear === last ? String(firstYear) : `${firstYear} – ${last}`;
+}
+
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
 }

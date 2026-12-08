@@ -143,7 +143,7 @@
               <EmptyState title="No dated sermons yet" compact />
             {/if}
             {#if stats.undated}
-              <p class="footnote subtle">Not shown: {plural(stats.undated, 'sermon')} without a date.</p>
+              <p class="footnote subtle">Not shown: {plural(stats.undated, 'sermon')} without a date or year.</p>
             {/if}
           </Card>
 

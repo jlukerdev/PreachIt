@@ -25,7 +25,7 @@
   import { app, canQuery } from '../lib/stores/app.svelte';
   import { addNavigationGuard, navigate, route } from '../lib/router.svelte';
   import { onShortcut } from '../lib/shortcuts';
-  import { formatDate, plural, shortcutLabel } from '../lib/format';
+  import { formatPreached, plural, shortcutLabel } from '../lib/format';
   import {
     activeFilterCount,
     EMPTY_FILTER,
@@ -255,7 +255,7 @@
             >
               {#snippet cell(row, column)}
                 {#if column.key === 'date'}
-                  <span class="tabular date">{formatDate(row.preachedDate, '—')}</span>
+                  <span class="tabular date">{formatPreached(row.preachedDate, row.year, '—')}</span>
                 {:else if column.key === 'title'}
                   <span class="title-cell">
                     <span class="title">{row.title || row.filename}</span>

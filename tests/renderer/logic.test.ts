@@ -17,6 +17,8 @@ import {
   formatDate,
   formatMonth,
   formatRange,
+  formatPreached,
+  formatSeriesRange,
   joinPath,
   pathPlaceholders,
   plural,
@@ -212,6 +214,20 @@ describe('format', () => {
     expect(formatRange('2021-05-02', '2021-05-30')).toBe('May 2021');
     expect(formatRange('2021-05-02', '2022-01-01')).toBe('May 2021 – Jan 2022');
     expect(formatRange(null, null)).toBe('');
+  });
+
+  it('shows the year when a sermon has no date', () => {
+    expect(formatPreached('2023-03-01', 2023)).toBe('Mar 1, 2023');
+    expect(formatPreached(null, 2019)).toBe('2019');
+    expect(formatPreached(null, 2019, '', { withHint: true })).toBe('2019 (no exact date)');
+    expect(formatPreached(null, null, '—')).toBe('—');
+    expect(formatSeriesRange({ firstDate: '2021-05-02', lastDate: '2022-01-01', firstYear: 2021, lastYear: 2022 }))
+      .toBe('May 2021 – Jan 2022');
+    // A year-only sermon outside the dates: the span in years
+    expect(formatSeriesRange({ firstDate: '2021-05-02', lastDate: '2022-01-01', firstYear: 2019, lastYear: 2022 }))
+      .toBe('2019 – 2022');
+    expect(formatSeriesRange({ firstDate: null, lastDate: null, firstYear: 2019, lastYear: 2019 })).toBe('2019');
+    expect(formatSeriesRange({ firstDate: null, lastDate: null, firstYear: null, lastYear: null })).toBe('');
   });
 
   it('speaks the platform', () => {

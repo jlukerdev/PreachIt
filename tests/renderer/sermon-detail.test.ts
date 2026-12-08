@@ -23,7 +23,7 @@ function detail(overrides: Partial<Detail> = {}): Detail {
     preachedDate: '2023-03-12',
     year: 2023,
     preachedLocation: 'OGBC',
-    indexed: { title: 'Hope in Suffering', summary: 'Paul contrasts present suffering with future glory.', preachedDate: '2023-03-12', preachedLocation: 'OGBC' },
+    indexed: { title: 'Hope in Suffering', summary: 'Paul contrasts present suffering with future glory.', preachedDate: '2023-03-12', preachedYear: 2023, preachedLocation: 'OGBC' },
     edited: false,
     editedFields: [],
     archived: false,
@@ -124,6 +124,13 @@ describe('SermonDetail', () => {
     expect(screen.getByText('Wait with patience')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Other scripture/ }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByRole('link', { name: 'Hope' }).getAttribute('href')).toBe('#/topics?t=Hope&sermon=1');
+  });
+
+  it('shows the year, with a hint, when a sermon has no exact date', async () => {
+    current = detail({ preachedDate: null, year: 2019 });
+    mount();
+    await screen.findByRole('heading', { name: 'Hope in Suffering' });
+    expect(screen.getByText('2019 (no exact date)')).toBeTruthy();
   });
 
   it('edits the title as an override, tracks dirty, and reverts', async () => {

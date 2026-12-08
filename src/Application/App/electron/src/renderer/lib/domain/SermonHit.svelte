@@ -8,7 +8,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Badge from '../components/Badge.svelte';
-  import { formatDate } from '../format';
+  import { formatPreached } from '../format';
   import type { SermonRow } from '../types';
 
   interface Props {
@@ -37,7 +37,7 @@
       {#if leading}{@render leading()}{/if}
       <span class="title">{sermon.title || sermon.filename}</span>
       {#if sermon.archived}<Badge kind="warning">Archived</Badge>{/if}
-      <span class="date tabular">{formatDate(sermon.preachedDate, 'Undated')}</span>
+      <span class="date tabular">{formatPreached(sermon.preachedDate, sermon.year, 'Undated')}</span>
     </span>
     {#if sermon.preachedLocation || sermon.seriesName}
       <span class="meta">
