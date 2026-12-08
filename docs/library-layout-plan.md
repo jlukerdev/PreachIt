@@ -107,7 +107,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
 ### Phase 3: The indexer applies the layout
 
 - [x] **3.1 Layout input.** The indexer reads the layout from `index_metadata`. A JSON option `libraryLayout` (CLI `--layout <file.json>`) overrides the stored layout and is saved when the run succeeds. Invalid layouts fail the run before anything is written.
-- [ ] **3.2 Collecting documents.** `_find_sermon_folders` / `_collect_documents` go through `library_layout.collect`:
+- [x] **3.2 Collecting documents.** `_find_sermon_folders` / `_collect_documents` go through `library_layout.collect`:
   - `markers` behaves exactly as today;
   - `levels` creates series with `_get_or_create_series(folder, name)` keyed by the series folder.
 - [ ] **3.3 Order.** In `_determine_series_order`, remove the file-name date before the number rules run. Then a per-series pass orders a series by date when none of its documents has a number (`levels` mode only).

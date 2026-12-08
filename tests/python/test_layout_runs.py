@@ -110,3 +110,51 @@ def test_a_layout_file_on_the_command_line(tmp_path):
     assert json.loads(conn.execute("SELECT value FROM index_metadata WHERE key = 'library_layout'").fetchone()[0]) \
         == library_layout.validate(LYS)
     conn.close()
+
+
+# ---------------------------------------------------------------- 3.2 collecting documents by the layout
+
+@pytest.fixture
+def lys_library(tmp_path):
+    docs = tmp_path / "docs"
+    for relative in [
+        "Welcome.docx",
+        "Grace Church/2019/Romans/2019-03-04 Romans 1.docx",
+        "Grace Church/2019/Romans/2019-03-11 Romans 2.docx",
+        "Grace Church/2019/Romans/Handouts/2019-03-04 Notes.docx",
+        "Grace Church/2019/Easter.docx",
+        "Grace Church/2019/Misc/2019-06-02 Guest Sunday.docx",
+        "Hope Chapel/2020/Romans/Part 1 - Called.docx",
+        "Hope Chapel/2020/Romans/Part 2 - Justified.docx",
+        "Hope Chapel/.trash/Old.docx",
+    ]:
+        write(docs, relative, f"Text of {relative}")
+    return docs, tmp_path / "sermon_index.db"
+
+
+def sermons(db_path):
+    conn = connect(db_path)
+    conn.row_factory = sqlite3.Row
+    rows = {r["filepath"]: dict(r) for r in conn.execute("""
+        SELECT s.*, ser.name AS series_name, ser.folder_path AS series_folder
+        FROM v_sermons s LEFT JOIN series ser ON ser.id = s.series_id""")}
+    conn.close()
+    return rows
+
+
+def test_levels_mode_indexes_every_folder_and_keys_series_by_folder(lys_library):
+    docs, db_path = lys_library
+    summary = run(docs, db_path, layout=LYS)
+    assert summary["new"] == 8 and summary["total"] == 8      # not the hidden folder's
+    rows = sermons(db_path)
+    assert set(rows) == {
+        "Welcome.docx", "Grace Church/2019/Romans/2019-03-04 Romans 1.docx",
+        "Grace Church/2019/Romans/2019-03-11 Romans 2.docx", "Grace Church/2019/Romans/Handouts/2019-03-04 Notes.docx",
+        "Grace Church/2019/Easter.docx", "Grace Church/2019/Misc/2019-06-02 Guest Sunday.docx",
+        "Hope Chapel/2020/Romans/Part 1 - Called.docx", "Hope Chapel/2020/Romans/Part 2 - Justified.docx"}
+    series = {(r["series_folder"], r["series_name"]) for r in rows.values() if r["series_folder"]}
+    assert series == {("Grace Church/2019/Romans", "Romans"), ("Hope Chapel/2020/Romans", "Romans")}
+    assert rows["Grace Church/2019/Romans/Handouts/2019-03-04 Notes.docx"]["series_folder"] == "Grace Church/2019/Romans"
+    for standalone in ("Welcome.docx", "Grace Church/2019/Easter.docx", "Grace Church/2019/Misc/2019-06-02 Guest Sunday.docx"):
+        assert rows[standalone]["series_id"] is None and rows[standalone]["series_order"] is None
+    assert rows["Hope Chapel/2020/Romans/Part 2 - Justified.docx"]["series_order"] == 2

@@ -13,6 +13,7 @@ import os
 import sys
 import sqlite3
 import hashlib
+import itertools
 import re
 import json
 from datetime import datetime
@@ -34,6 +35,12 @@ from scripture_refs import (  # noqa: E402
 import library_layout  # noqa: E402
 import search_index  # noqa: E402
 import topics  # noqa: E402
+
+# What the layout's warnings mean, for the trace output
+LAYOUT_WARNINGS = {
+    library_layout.YEAR_MISMATCH: "the year in its name isn't its year folder's; the name's date is used",
+    library_layout.YEAR_FOLDER_UNMATCHED: "its year folder has no year in its name",
+}
 
 # index_metadata key the app keeps dismissed location merges under
 # (src/main/db/queries/locations.js DISMISSED_KEY); a full re-index keeps it
@@ -538,39 +545,6 @@ class EnhancedSermonIndexer:
                 level="warning",
             )
     
-    def _find_sermon_folders(self) -> List[Tuple[Path, str]]:
-        """
-        Find all folders containing .library files (or the main documents directory)
-        
-        Returns:
-            List of tuples: (folder_path, series_name)
-        """
-        sermon_folders = []
-
-        self.SendOutput(f"Searching {Path(self.settings.documents_dir)} directory for sermon files...")
-        
-        # Always include the main documents directory
-        main_path = Path(self.settings.documents_dir)
-        sermon_folders.append((main_path, main_path.name))
-        
-        for root, dirs, files in os.walk(main_path):
-            folder_path = Path(root)
-            
-            # Skip the main directory, it's already added
-            if folder_path == main_path:
-                continue
-            
-            # Check if this subfolder has a .library file
-            scan_files = [f for f in files if f.endswith('.library')]
-            
-            if scan_files:
-                # Build series name from relative path (parent folders + current folder)
-                relative_path = folder_path.relative_to(main_path)
-                series_name = ": ".join(relative_path.parts[-2:] if len(relative_path.parts) > 2 else relative_path.parts)
-                sermon_folders.append((folder_path, series_name))
-        
-        return sermon_folders
-    
     def _to_relative_path(self, target: Path) -> str:
         """
         Convert an absolute path into a path relative to the documents root.
@@ -585,11 +559,13 @@ class EnhancedSermonIndexer:
             relative = Path(os.path.relpath(target, root))
         return relative.as_posix()
 
-    def _get_or_create_series(self, folder_path: Path, series_name: str) -> int:
-        """Get series ID or create if doesn't exist."""
+    def _get_or_create_series(self, relative_folder: str, series_name: str) -> int:
+        """
+        The id of the series kept for this folder (relative to the sermon
+        folder, "/"), created with this name if there is none. An existing
+        series keeps its name (--reapply-layout renames).
+        """
         cursor = self.conn.cursor()
-
-        relative_folder = self._to_relative_path(folder_path)
 
         cursor.execute("SELECT id FROM series WHERE folder_path = ?", (relative_folder,))
         result = cursor.fetchone()
@@ -763,35 +739,6 @@ class EnhancedSermonIndexer:
                 f'No main text was identified in {filename}; using "{promoted.raw}" from its heading',
                 level="trace")
         return citations
-    
-    def _determine_series_order(self, filepath: Path, series_folder: Path) -> Optional[int]:
-        """
-        Determine the order of this sermon within its series.
-        Looks for patterns like "Part 1", "Week 2", "01_", etc.
-        """
-        filename = filepath.stem  # Without extension
-        
-        # Pattern 1: "Part N" or "Part N:"
-        match = re.search(r'part\s*(\d+)', filename, re.IGNORECASE)
-        if match:
-            return int(match.group(1))
-        
-        # Pattern 2: "Week N" or "Session N"
-        match = re.search(r'(?:week|session)\s*(\d+)', filename, re.IGNORECASE)
-        if match:
-            return int(match.group(1))
-        
-        # Pattern 3: Leading number "01_", "02_", etc.
-        match = re.match(r'^(\d+)', filename)
-        if match:
-            return int(match.group(1))
-        
-        # Pattern 4: "Message N"
-        match = re.search(r'message\s*(\d+)', filename, re.IGNORECASE)
-        if match:
-            return int(match.group(1))
-        
-        return None
     
     def _adopt_moved_document(self, filepath: Path, series_id: Optional[int],
                               series_order: Optional[int]) -> Optional[int]:
@@ -1025,18 +972,6 @@ class EnhancedSermonIndexer:
         """JSON-lines progress for the app: {"type": "progress", "done", "total", "file"}."""
         self.output_handler.event("progress", done=done, total=total, file=file)
 
-    def _collect_documents(self) -> List[Tuple[Path, str, bool, List[Path]]]:
-        """(folder, series name, is a series, .docx files) for every folder to index."""
-        root = Path(self.settings.documents_dir)
-        collected = []
-        for folder, name in self._find_sermon_folders():
-            files = sorted(
-                (f for f in folder.glob("*.docx") if not f.name.startswith("~$")),
-                key=lambda f: f.name.casefold(),
-            )
-            collected.append((folder, name, folder != root, files))
-        return collected
-
     def index_documents(self) -> Dict:
         """
         Index all documents, respecting series structure.
@@ -1045,26 +980,42 @@ class EnhancedSermonIndexer:
         folder, counted first) and ends with a summary event; returns the
         summary's counts.
         """
-        folders = self._collect_documents()
-        total = sum(len(files) for _, _, _, files in folders)
-        
+        root = Path(self.settings.documents_dir)
+        self.SendOutput(f"Searching {root} directory for sermon files...")
+        documents = library_layout.collect(root, self.layout)
+        total = len(documents)
+        # Folder by folder, as collect() lists them
+        folders = [(folder, list(docs)) for folder, docs in itertools.groupby(documents, key=lambda d: d.folder)]
+
         self.SendOutput(f"Found {len(folders)} folders to process ({total} documents)")
+        series_ids = {}
         
         counts = {"new": 0, "updated": 0, "skipped": 0, "errors": 0, "empty": 0,
                   "bodies_filled": 0, "body_errors": 0, "moved": 0}
         done = 0
         self._progress(0, total)
         
-        for sFolder, sName, processAsSeries, docx_files in folders:
-            self.SendOutput(f"{'='*15} Folder: {sName} {'='*15}")
+        for folder, folder_documents in folders:
+            series = folder_documents[0].resolution["series"]
+            label = series["name"] if series else (self._to_relative_path(folder) if folder != root else root.name)
+            self.SendOutput(f"{'='*15} Folder: {label} {'='*15}")
 
-            # The main documents directory isn't a series
-            series_id = self._get_or_create_series(sFolder, sName) if processAsSeries else None
-            
-            fileCount = len(docx_files)
+            fileCount = len(folder_documents)
             self.SendOutput(f"Found {fileCount} files in this folder", level="trace")
             
-            for i, filepath in enumerate(docx_files, 1):
+            for i, doc in enumerate(folder_documents, 1):
+                filepath = doc.path
+                resolution = doc.resolution
+                for warning in resolution["warnings"]:
+                    self.SendOutput(f"{doc.relative}: {LAYOUT_WARNINGS[warning]}", level="trace")
+                series = resolution["series"]
+                # Documents in no series (the sermon folder's own, or standalone) have no order
+                series_id = None
+                if series:
+                    if series["folder"] not in series_ids:
+                        series_ids[series["folder"]] = self._get_or_create_series(series["folder"], series["name"])
+                    series_id = series_ids[series["folder"]]
+                series_order = resolution["order"]
                 self.SendOutput(f"Processing {filepath.name} ({i} of {fileCount})...")
 
                 try:
@@ -1074,9 +1025,7 @@ class EnhancedSermonIndexer:
                     existing_id = self._sermon_exists(filepath)
                     if not existing_id:
                         # A renamed or moved document keeps its sermon
-                        existing_id = self._adopt_moved_document(
-                            filepath, series_id,
-                            self._determine_series_order(filepath, sFolder) if processAsSeries else None)
+                        existing_id = self._adopt_moved_document(filepath, series_id, series_order)
                         if existing_id:
                             self.conn.commit()
                             counts["moved"] += 1
@@ -1096,8 +1045,6 @@ class EnhancedSermonIndexer:
                         self.SendOutput(f"Warning: No text extracted", level="warning")
                         counts["empty"] += 1
                         continue
-                
-                    series_order = self._determine_series_order(filepath, sFolder) if processAsSeries else None
                 
                     # Analyze with Claude. analysis stays None when Claude is off,
                     # in which case previously analysed fields are left as they are.
