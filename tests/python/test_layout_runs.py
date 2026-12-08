@@ -1,0 +1,112 @@
+"""The indexer and the library layout (docs/library-layout-plan.md, Phase 3).
+
+Libraries are built on disk in a temporary folder; Claude is never called
+(analysis is stubbed, as in test_indexer_runs.py).
+"""
+
+import json
+import sqlite3
+
+import pytest
+
+import library_layout
+
+docx = pytest.importorskip("docx")
+from test_indexer_runs import cli, connect, make_doc  # noqa: E402
+import sermon_indexer  # noqa: E402
+
+LYS = {"version": 1, "mode": "levels", "levels": ["location", "year", "series"],
+       "notSeries": ["Grace Church/2019/Misc"], "filename": {"date": "YMD", "title": True}}
+
+
+def run(docs, db_path, analysis=None, layout=None, reindex=False, app=False):
+    """An index run; analysis: None (Claude off), a dict, or filename -> dict."""
+    settings = sermon_indexer.IndexerSettings(
+        documents_dir=str(docs), db_path=str(db_path), is_running_as_app=app,
+        enable_claude_integration=False, force_reindex=reindex, prompt_template="x {text}",
+        library_layout=layout,
+    )
+    indexer = sermon_indexer.EnhancedSermonIndexer(settings)
+    indexer.settings.enable_claude_integration = analysis is not None
+    indexer._analyze_sermon_with_claude = (
+        (lambda text, filename: analysis(filename)) if callable(analysis) else (lambda text, filename: analysis))
+    try:
+        return indexer.index_documents()
+    finally:
+        indexer.close()
+
+
+def write(docs, relative, text="Sermon text"):
+    path = docs / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    make_doc(path, [text])
+    return path
+
+
+# ---------------------------------------------------------------- 3.1 the layout input
+
+def test_a_given_layout_is_stored_when_the_run_succeeds(tmp_path):
+    docs = tmp_path / "docs"
+    write(docs, "A.docx")
+    db_path = tmp_path / "sermon_index.db"
+    run(docs, db_path)
+    conn = connect(db_path)
+    assert library_layout.get_layout(conn) == library_layout.DEFAULT_LAYOUT
+    conn.close()
+
+    run(docs, db_path, layout=LYS)
+    conn = connect(db_path)
+    assert library_layout.get_layout(conn) == library_layout.validate(LYS)
+    conn.close()
+
+
+def test_an_invalid_layout_stops_the_run_before_anything_is_written(tmp_path):
+    docs = tmp_path / "docs"
+    write(docs, "A.docx")
+    db_path = tmp_path / "x.db"
+
+    options = {"sermonFolder": str(docs), "databaseLocation": str(db_path),
+               "libraryLayout": {"version": 1, "mode": "levels", "levels": ["decade"]}}
+    result = cli(json.dumps(options))
+    assert result.returncode == 1
+    [event] = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    assert event["level"] == "error" and "Invalid library layout" in event["payload"] and "decade" in event["payload"]
+    assert not db_path.exists()
+
+    bad = tmp_path / "layout.json"
+    bad.write_text("{not json")
+    result = cli(str(docs), "-d", str(db_path), "--layout", str(bad))
+    assert result.returncode == 2 and "--layout" in result.stderr
+    assert not db_path.exists()
+
+
+def test_an_invalid_stored_layout_stops_the_run(tmp_path):
+    docs = tmp_path / "docs"
+    write(docs, "A.docx")
+    db_path = tmp_path / "x.db"
+    assert cli(str(docs), "-d", str(db_path)).returncode == 0
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("INSERT OR REPLACE INTO index_metadata (key, value) VALUES (?, ?)",
+                 (library_layout.METADATA_KEY, json.dumps({"version": 7})))
+    conn.commit()
+    conn.close()
+    result = cli(str(docs), "-d", str(db_path), "--reindex")
+    assert result.returncode == 1
+    assert "stored library layout can't be used" in result.stdout
+    conn = sqlite3.connect(str(db_path))
+    assert conn.execute("SELECT COUNT(*) FROM sermons").fetchone() == (1,)   # not cleared
+    conn.close()
+
+
+def test_a_layout_file_on_the_command_line(tmp_path):
+    docs = tmp_path / "docs"
+    write(docs, "Grace Church/2019/Romans/2019-03-04 Romans 1.docx")
+    db_path = tmp_path / "x.db"
+    layout_file = tmp_path / "layout.json"
+    layout_file.write_text(json.dumps(LYS))
+    result = cli(str(docs), "-d", str(db_path), "--layout", str(layout_file))
+    assert result.returncode == 0, result.stdout + result.stderr
+    conn = sqlite3.connect(str(db_path))
+    assert json.loads(conn.execute("SELECT value FROM index_metadata WHERE key = 'library_layout'").fetchone()[0]) \
+        == library_layout.validate(LYS)
+    conn.close()

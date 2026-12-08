@@ -106,7 +106,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
 
 ### Phase 3: The indexer applies the layout
 
-- [ ] **3.1 Layout input.** The indexer reads the layout from `index_metadata`. A JSON option `libraryLayout` (CLI `--layout <file.json>`) overrides the stored layout and is saved when the run succeeds. Invalid layouts fail the run before anything is written.
+- [x] **3.1 Layout input.** The indexer reads the layout from `index_metadata`. A JSON option `libraryLayout` (CLI `--layout <file.json>`) overrides the stored layout and is saved when the run succeeds. Invalid layouts fail the run before anything is written.
 - [ ] **3.2 Collecting documents.** `_find_sermon_folders` / `_collect_documents` go through `library_layout.collect`:
   - `markers` behaves exactly as today;
   - `levels` creates series with `_get_or_create_series(folder, name)` keyed by the series folder.

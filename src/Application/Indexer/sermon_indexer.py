@@ -64,6 +64,10 @@ class IndexerSettings:
     apply_topics: bool = False
     prompt_template: str = ""
     claude_model: str = "claude-haiku-4-5"
+    # The library's folder layout for this run (library_layout.py), instead
+    # of the one stored in the database; stored there when the run succeeds.
+    # None: use the stored one (markers mode when none is stored).
+    library_layout: Optional[Dict] = None
 
 
 class OutputHandler:
@@ -196,6 +200,7 @@ class EnhancedSermonIndexer:
                 )
             self._backup_database()
 
+        self.layout = None
         self._init_database()
         # Schema first: nothing may touch tables (or clear them) before this.
         # Raises MigrationError, leaving the database at its prior version.
@@ -203,6 +208,15 @@ class EnhancedSermonIndexer:
 
         if settings.migrate_only or settings.reparse_scripture or settings.propose_topics or settings.apply_topics:
             return
+
+        # The folder layout, before anything is cleared or written: an invalid
+        # one (given, or stored) stops the run here
+        try:
+            self.layout = (library_layout.validate(settings.library_layout) if settings.library_layout is not None
+                           else library_layout.get_layout(self.conn))
+        except library_layout.LayoutError:
+            self.close()
+            raise
 
         # Older databases (and databases indexed on another machine) store
         # absolute paths; rewrite them relative to the documents root. Also
@@ -1131,6 +1145,7 @@ class EnhancedSermonIndexer:
         # Rows were kept in step as they were written; the rebuild repairs
         # anything that drifted (it takes well under a second)
         self._rebuild_search_index()
+        self._save_layout()
         
         # Print final statistics
         processed = counts["new"] + counts["updated"]
@@ -1445,6 +1460,14 @@ class EnhancedSermonIndexer:
                                  level="warning" if summary["warnings"] else "info", data=summary)
         return summary
 
+    def _save_layout(self) -> None:
+        """Store the layout this run was given (settings.library_layout), once the run has succeeded."""
+        if self.settings.library_layout is None:
+            return
+        library_layout.set_layout(self.conn, self.layout)
+        self.conn.commit()
+        self.SendOutput(f"Saved the library layout ({self.layout['mode']})", level="trace")
+
     def close(self):
         """Close database connection."""
         if self.conn:
@@ -1512,6 +1535,13 @@ def main():
             sys.exit(1)
         prompt_template = options.get('promptTemplate', '')
         claude_model = options.get('claudeModel') or IndexerSettings.claude_model
+        layout = options.get('libraryLayout')
+        if layout is not None:
+            try:
+                layout = library_layout.validate(layout)
+            except library_layout.LayoutError as e:
+                OutputHandler(True).send(f"Invalid library layout: {e}", level="error")
+                sys.exit(1)
 
         # Set Anthropic API key if provided
         if enable_claude and api_key:
@@ -1535,7 +1565,8 @@ def main():
             propose_topics=propose_topics,
             apply_topics=apply_topics,
             prompt_template=prompt_template,
-            claude_model=claude_model
+            claude_model=claude_model,
+            library_layout=layout,
         )
     else:
         # Standard CLI usage
@@ -1564,6 +1595,9 @@ def main():
                            help="Enable Claude integration")
         parser.add_argument("--model", default=IndexerSettings.claude_model,
                            help=f"Claude model for sermon analysis (default: {IndexerSettings.claude_model})")
+        parser.add_argument("--layout", metavar="FILE",
+                           help="The library's folder layout (a JSON file, docs/library-layout-plan.md) for this "
+                                "run instead of the stored one; stored when the run succeeds")
 
         args = parser.parse_args()
         modes = [flag for flag, on in (("--migrate-only", args.migrate_only),
@@ -1581,6 +1615,12 @@ def main():
             parser.error(reanalyze_only_error(args.only))
         if not args.documents_dir and not args.migrate_only and not args.reparse_scripture:
             parser.error("documents_dir is required unless --migrate-only or --reparse-scripture is given")
+        layout = None
+        if args.layout:
+            try:
+                layout = library_layout.validate(json.loads(Path(args.layout).read_text(encoding="utf-8")))
+            except (OSError, ValueError) as e:
+                parser.error(f"--layout {args.layout}: {e}")
         
         settings = IndexerSettings(
             documents_dir=args.documents_dir,
@@ -1594,7 +1634,8 @@ def main():
             rebuild_search=args.rebuild_search,
             reanalyze=args.reanalyze,
             reanalyze_only=args.only,
-            claude_model=args.model
+            claude_model=args.model,
+            library_layout=layout,
         )
     
     output = OutputHandler(settings.is_running_as_app)
@@ -1617,6 +1658,9 @@ def main():
         indexer = EnhancedSermonIndexer(settings)
     except MigrationError as e:
         output.send(f"Database upgrade failed: {e}", level="error")
+        sys.exit(1)
+    except library_layout.LayoutError as e:
+        output.send(f"The stored library layout can't be used: {e}", level="error")
         sys.exit(1)
 
     try:
