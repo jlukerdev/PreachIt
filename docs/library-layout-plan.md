@@ -88,7 +88,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
 
 ### Phase 2: Year without a date (schema v9)
 
-- [ ] **2.1 Migration `m0009_preached_year.py`:**
+- [x] **2.1 Migration `m0009_preached_year.py`:**
   - add `sermons.preached_year INTEGER`, backfilled from `substr(preached_date, 1, 4)` where that is a valid year;
   - recreate `v_sermons` with `preached_year` (the year of the overridden date when an override exists, otherwise `COALESCE(year of preached_date, preached_year)`) and `indexed_preached_year`;
   - bump `REQUIRED_SCHEMA_VERSION` in `databaseService.js`. The fixture builders in `tests/fixtures/make_*_db.py` run the migrations, so they pick this up.
