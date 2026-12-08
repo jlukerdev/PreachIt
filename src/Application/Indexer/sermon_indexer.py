@@ -742,13 +742,15 @@ class EnhancedSermonIndexer:
         return citations
     
     def _adopt_moved_document(self, filepath: Path, series_id: Optional[int],
-                              series_order: Optional[int]) -> Optional[int]:
+                              series_order: Optional[int], resolution: Dict) -> Optional[int]:
         """
         A document the index doesn't know by its path may be one that was
         renamed or moved: the same content (hash) as exactly one sermon whose
         document is no longer at its recorded path. That sermon takes the new
-        path, name and folder's series, keeping its id, analysis, edits,
-        topics and archived flag (no commit). Returns its id, or None.
+        path, name and folder's series, and what the new path says (date,
+        location, year and a title from the name, merged again with what its
+        analysis said), keeping its id, analysis, edits, topics and archived
+        flag (no commit). Returns its id, or None.
 
         A document that was renamed and also changed can't be matched safely;
         it is indexed as new and the old entry is reported as missing.
@@ -766,11 +768,17 @@ class EnhancedSermonIndexer:
         if len(candidates) != 1:
             return None
         sermon_id, old = candidates[0]
-        # The series name is in the full-text index: out with the old entry, in with the new
+        document_values, meta = self._stored_document_values(sermon_id)
+        merged = library_layout.merge(resolution, document_values)
+        # The series name and title are in the full-text index: out with the old entry, in with the new
         search_index.fts_remove(self.conn, sermon_id)
-        self.conn.execute(
-            "UPDATE sermons SET filepath = ?, filename = ?, series_id = ?, series_order = ? WHERE id = ?",
-            (relative, filepath.name, series_id, series_order, sermon_id))
+        self.conn.execute("""
+            UPDATE sermons SET filepath = ?, filename = ?, series_id = ?, series_order = ?,
+                title = ?, preached_date = ?, preached_location = ?, preached_year = ?, additional_metadata = ?
+            WHERE id = ?""",
+            (relative, filepath.name, series_id, series_order, merged["title"], merged["preached_date"],
+             merged["preached_location"], merged["preached_year"],
+             self._with_sources(meta, document_values, merged), sermon_id))
         search_index.fts_add(self.conn, sermon_id)
         self.SendOutput(f"Found {old} again as {relative} (renamed or moved): kept its analysis and your edits")
         return sermon_id
@@ -1085,7 +1093,7 @@ class EnhancedSermonIndexer:
                     existing_id = self._sermon_exists(filepath)
                     if not existing_id:
                         # A renamed or moved document keeps its sermon
-                        existing_id = self._adopt_moved_document(filepath, series_id, series_order)
+                        existing_id = self._adopt_moved_document(filepath, series_id, series_order, resolution)
                         if existing_id:
                             self.conn.commit()
                             counts["moved"] += 1

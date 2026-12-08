@@ -119,7 +119,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
 
   **The Claude-off branch now writes the path-derived date, location, year and title.** Today it leaves them empty.
 - [x] **3.5 Title from the file name.** Use it when Claude is off or returns an empty title. A title from an earlier analysis is not replaced.
-- [ ] **3.6 Moved documents.** `_adopt_moved_document` recomputes the path-derived fields, because a move can change the location, year or series. The sermon keeps its id, edits and topics, as today.
+- [x] **3.6 Moved documents.** `_adopt_moved_document` recomputes the path-derived fields, because a move can change the location, year or series. The sermon keeps its id, edits and topics, as today.
 - [ ] **3.7 New run mode `--reapply-layout`** (JSON `reapplyLayout`). It doesn't call Claude.
   1. Back up the database to `<db>.pre-layout-<stamp>.backup`.
   2. For every sermon, recompute series, order, date, location, year and the fallback title from its path and the stored Claude values.

@@ -280,3 +280,29 @@ def test_markers_mode_without_claude_is_as_before(tmp_path):
     for r in rows.values():
         assert (r["title"], r["preached_date"], r["preached_location"], r["preached_year"]) == ("", None, None, None)
     assert rows["Series/Romans/Part 1 - Grace.docx"]["series_name"] == "Series: Romans"
+
+
+# ---------------------------------------------------------------- 3.6 moved documents
+
+def test_a_document_moved_to_another_location_takes_the_new_path_values(lys_library):
+    docs, db_path = lys_library
+    run(docs, db_path, claude, layout=LYS)
+    conn = connect(db_path)
+    sermon_id = conn.execute("SELECT id FROM sermons WHERE filename = 'Easter.docx'").fetchone()[0]
+    conn.execute("INSERT INTO sermon_overrides (sermon_id, field, value, updated_at) VALUES (?, 'summary', 'Mine', 'x')",
+                 (sermon_id,))
+    conn.commit()
+    conn.close()
+    target = docs / "Hope Chapel" / "2021" / "Resurrection"
+    target.mkdir(parents=True)
+    (docs / "Grace Church/2019/Easter.docx").rename(target / "2021-04-04 Easter Morning.docx")
+    calls = []
+    summary = run(docs, db_path, lambda f: calls.append(f) or claude(f), layout=LYS)
+    assert calls == [] and summary["moved"] == 1
+    rows = sermons(db_path)
+    r = rows["Hope Chapel/2021/Resurrection/2021-04-04 Easter Morning.docx"]
+    assert r["id"] == sermon_id and r["summary"] == "Mine"
+    assert (r["series_name"], r["preached_location"], r["preached_date"], r["preached_year"], r["title"]) == \
+        ("Resurrection", "Hope Chapel", "2021-04-04", 2021, "Easter Morning")
+    # Claude's own values are still there for another move
+    assert metadata(r)["preached_document"] == {"date": "2019-04-21", "location": "Grace Church Annex"}
