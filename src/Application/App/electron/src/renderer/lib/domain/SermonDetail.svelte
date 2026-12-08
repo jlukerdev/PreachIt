@@ -63,6 +63,12 @@
   let editing = $state(false);
   let saving = $state(false);
   let draft = $state({ title: '', preachedDate: '', preachedLocation: '' as string | null, summary: '' });
+  // With no indexed date, a year from the folders stays when the date is left empty
+  const dateHint = $derived(
+    detail && !detail.indexed.preachedDate && detail.indexed.preachedYear != null
+      ? `Leave empty for ${detail.indexed.preachedYear}, no exact date`
+      : 'Leave empty for undated',
+  );
   let locations: Array<{ value: string; label: string; count: number }> = $state([]);
   let titleInput = $state<HTMLInputElement | null>(null);
   let dateInput = $state<HTMLInputElement | null>(null);
@@ -531,7 +537,7 @@
             {#snippet aside()}{#if isEdited('title')}{@render revertLink('title')}{/if}{/snippet}
           </TextField>
           <div class="row">
-            <TextField label="Preached on" type="date" bind:value={draft.preachedDate} bind:input={dateInput} hint="Leave empty for undated">
+            <TextField label="Preached on" type="date" bind:value={draft.preachedDate} bind:input={dateInput} hint={dateHint}>
               {#snippet aside()}{#if isEdited('preachedDate')}{@render revertLink('preachedDate')}{/if}{/snippet}
             </TextField>
             <Combobox

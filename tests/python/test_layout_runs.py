@@ -306,3 +306,20 @@ def test_a_document_moved_to_another_location_takes_the_new_path_values(lys_libr
         ("Resurrection", "Hope Chapel", "2021-04-04", 2021, "Easter Morning")
     # Claude's own values are still there for another move
     assert metadata(r)["preached_document"] == {"date": "2019-04-21", "location": "Grace Church Annex"}
+
+
+def test_the_year_follows_the_date_when_claude_drops_it(tmp_path):
+    """preached_year is written with every sermon, so it never outlives its date."""
+    docs = tmp_path / "docs"
+    write(docs, "A.docx")
+    db_path = tmp_path / "sermon_index.db"
+    said = {"date": "2024-01-07"}
+    analysis = lambda f: {"title": "A", "summary": "S", "scriptures": [], "themes": [],  # noqa: E731
+                          "preached": {"date": said["date"], "location": None}}
+    run(docs, db_path, analysis)
+    assert sermons(db_path)["A.docx"]["preached_year"] == 2024
+    said["date"] = None
+    write(docs, "A.docx", "Changed")
+    run(docs, db_path, analysis)
+    r = sermons(db_path)["A.docx"]
+    assert (r["preached_date"], r["preached_year"], r["indexed_preached_year"]) == (None, None, None)

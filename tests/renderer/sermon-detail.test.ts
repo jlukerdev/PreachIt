@@ -127,10 +127,15 @@ describe('SermonDetail', () => {
   });
 
   it('shows the year, with a hint, when a sermon has no exact date', async () => {
-    current = detail({ preachedDate: null, year: 2019 });
+    current = detail({
+      preachedDate: null, year: 2019,
+      indexed: { title: 'Hope in Suffering', summary: 'S', preachedDate: null, preachedYear: 2019, preachedLocation: 'OGBC' },
+    });
     mount();
     await screen.findByRole('heading', { name: 'Hope in Suffering' });
     expect(screen.getByText('2019 (no exact date)')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('Leave empty for 2019, no exact date')).toBeTruthy();
   });
 
   it('edits the title as an override, tracks dirty, and reverts', async () => {

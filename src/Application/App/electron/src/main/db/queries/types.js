@@ -70,7 +70,8 @@
  * @property {number|number[]} [year]      preached in this year (any of these years)
  * @property {boolean} [undated]           only sermons with no preached date and no year
  * @property {string} [dateFrom]           'YYYY', 'YYYY-MM' or 'YYYY-MM-DD', inclusive
- * @property {string} [dateTo]             same forms, inclusive ('2023' = to the end of 2023)
+ * @property {string} [dateTo]             same forms, inclusive ('2023' = to the end of 2023).
+ *   A sermon with a year but no date is in a range whose years include its year
  * @property {string|string[]} [location]  exact effective location (as LocationCount.name)
  * @property {number|number[]} [seriesId]
  * @property {number|number[]} [bookId]    cites the book (any role)

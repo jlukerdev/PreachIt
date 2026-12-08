@@ -7,8 +7,9 @@ when neither the file name nor the document gives the day
 own column.
 
 - `sermons.preached_year`: the year as indexed, backfilled here from
-  `preached_date` where that starts with a year. The indexer keeps it equal
-  to the year of `preached_date` whenever there is a date.
+  `preached_date` where that starts with a year. From this version the
+  indexer writes it with every sermon it writes (library_layout.merge): the
+  year of the date, else of the year folder, else NULL.
 - `v_sermons.preached_year`: the year of the date the user entered when the
   date is edited (an edit sets a full date, or clears it), otherwise the
   year of the indexed date, else the indexed year. `indexed_preached_year`
