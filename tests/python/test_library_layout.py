@@ -5,6 +5,7 @@ library-layout.js (tests/js/library_layout.test.js), so the two agree.
 """
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 
@@ -90,3 +91,15 @@ def test_stored_layout():
     conn.execute("UPDATE index_metadata SET value = '{' WHERE key = ?", (L.METADATA_KEY,))
     with pytest.raises(L.LayoutError):
         L.get_layout(conn)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a backslash can't be in a Windows file name")
+def test_collect_backslash_names_and_symbolic_links(tmp_path):
+    tree(tmp_path, ["Root 8\\28.docx", "Back\\slash/.library", "Back\\slash/b.docx", "Real/c.docx", "target.docx"])
+    (tmp_path / "link.docx").symlink_to(tmp_path / "target.docx")
+    (tmp_path / "Linked").symlink_to(tmp_path / "Real")
+    markers = L.collect(tmp_path, L.validate(L.DEFAULT_LAYOUT))
+    assert sorted(d.relative for d in markers) == ["Back\\slash/b.docx", "Root 8\\28.docx", "link.docx", "target.docx"]
+    levels = L.collect(tmp_path, LAYOUTS["S"])
+    assert sorted(d.relative for d in levels) == [
+        "Back\\slash/b.docx", "Real/c.docx", "Root 8\\28.docx", "link.docx", "target.docx"]

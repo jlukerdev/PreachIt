@@ -47,6 +47,9 @@ class LayoutError extends Error {
 }
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+// A key's value, or the default when the key is absent (an explicit null is a value, as in Python)
+const valueOf = (object, key, fallback) => (has(object, key) ? object[key] : fallback);
 const cleanFolder = (p) => p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
 
 /**
@@ -55,15 +58,15 @@ const cleanFolder = (p) => p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
  */
 function validate(layout) {
   if (!isObject(layout)) throw new LayoutError('A layout must be an object');
-  const unknown = Object.keys(layout).filter((k) => !(k in DEFAULT_LAYOUT));
+  const unknown = Object.keys(layout).filter((k) => !has(DEFAULT_LAYOUT, k));
   if (unknown.length) throw new LayoutError(`Unknown layout key(s): ${unknown.sort().join(', ')}`);
   if (layout.version !== VERSION) {
     throw new LayoutError(`Unsupported layout version ${JSON.stringify(layout.version)} (expected ${VERSION})`);
   }
-  const mode = layout.mode ?? DEFAULT_LAYOUT.mode;
+  const mode = valueOf(layout, 'mode', DEFAULT_LAYOUT.mode);
   if (!MODES.includes(mode)) throw new LayoutError(`Unknown layout mode ${JSON.stringify(mode)}`);
 
-  const levels = layout.levels ?? [];
+  const levels = valueOf(layout, 'levels', []);
   if (!Array.isArray(levels)) throw new LayoutError('levels must be a list of folder roles');
   for (const role of levels) {
     if (!ROLES.includes(role)) {
@@ -74,22 +77,22 @@ function validate(layout) {
     if (levels.filter((r) => r === role).length > 1) throw new LayoutError(`Only one folder level can be '${role}'`);
   }
 
-  const notSeries = layout.notSeries ?? [];
+  const notSeries = valueOf(layout, 'notSeries', []);
   if (!Array.isArray(notSeries) || !notSeries.every((p) => typeof p === 'string')) {
     throw new LayoutError('notSeries must be a list of folder paths');
   }
-  const seriesName = layout.seriesName ?? DEFAULT_LAYOUT.seriesName;
+  const seriesName = valueOf(layout, 'seriesName', DEFAULT_LAYOUT.seriesName);
   if (!SERIES_NAMES.includes(seriesName)) throw new LayoutError(`Unknown seriesName ${JSON.stringify(seriesName)}`);
 
-  const filename = layout.filename ?? {};
+  const filename = valueOf(layout, 'filename', {});
   if (!isObject(filename)) throw new LayoutError('filename must be an object');
-  const unknownFilename = Object.keys(filename).filter((k) => !(k in DEFAULT_LAYOUT.filename));
+  const unknownFilename = Object.keys(filename).filter((k) => !has(DEFAULT_LAYOUT.filename, k));
   if (unknownFilename.length) throw new LayoutError(`Unknown filename key(s): ${unknownFilename.sort().join(', ')}`);
-  const date = filename.date ?? null;
+  const date = valueOf(filename, 'date', null);
   if (date !== null && !DATE_ORDERS.includes(date)) {
     throw new LayoutError(`Unknown date order ${JSON.stringify(date)} (orders: ${DATE_ORDERS.join(', ')})`);
   }
-  const title = filename.title ?? false;
+  const title = valueOf(filename, 'title', false);
   if (typeof title !== 'boolean') throw new LayoutError('filename.title must be true or false');
 
   return {
@@ -141,6 +144,23 @@ const NAMED = [
 const COMPILED = Object.fromEntries(
   DATE_ORDERS.map((order) => [order, [...NUMERIC[order], ...NAMED].map((p) => new RegExp(p, 'gi'))]),
 );
+const MD_PATTERNS = new Set(['MD', 'DM'].flatMap((order) => COMPILED[order].slice(0, NUMERIC[order].length)));
+const DAY_FIRST_PATTERNS = new Set(DATE_ORDERS.map((order) => COMPILED[order][NUMERIC[order].length + 1]));
+const MAY_CONTEXT = /(st|nd|rd|th|of)(?![a-z])|[0-9]{4}/i;
+
+/**
+ * Whether a month/day with no year ("03-04") stands where a date would: at
+ * the start of the name with two-digit numbers, in brackets, or at the end
+ * after a dash. Not a chapter and verse ("Romans 1.11", "Psalm 23 1-6") or a
+ * book range ("1-2 Kings").
+ */
+function mdInPlace(stem, start, end, text) {
+  const before = stem.slice(0, start);
+  const after = stem.slice(end);
+  if (/[([]$/.test(before.trimEnd()) && /^[)\]]/.test(after.trimStart())) return true;
+  if (!strip(before, ' _-([') && /^[0-9]{2}[-._][0-9]{2}$/.test(text)) return true;
+  return !strip(after, ' _-)]') && /[-_\u2013\u2014]\s*$/.test(before);
+}
 
 const daysIn = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
 const isValid = (year, month, day) => month >= 1 && month <= 12 && day >= 1 && day <= daysIn(year, month);
@@ -148,6 +168,8 @@ const isValid = (year, month, day) => month >= 1 && month <= 12 && day >= 1 && d
 /**
  * The first date in a file name (without its extension) for this date
  * order, or null: {start, end, year (null when the name has none), month, day}.
+ * A month and day with no year only count where a date would stand
+ * (mdInPlace), and "May" before a day only with a year, an ordinal or "of".
  */
 function findDate(stem, order) {
   if (order == null) return null;
@@ -155,7 +177,9 @@ function findDate(stem, order) {
   for (const pattern of COMPILED[order]) {
     pattern.lastIndex = 0;
     for (const m of stem.matchAll(pattern)) {
+      if (MD_PATTERNS.has(pattern) && !mdInPlace(stem, m.index, m.index + m[0].length, m[0])) continue;
       const g = m.groups;
+      if (DAY_FIRST_PATTERNS.has(pattern) && g.mn.toLowerCase() === 'may' && !MAY_CONTEXT.test(m[0])) continue;
       const month = g.mn ? MONTHS.indexOf(g.mn.slice(0, 3).toLowerCase()) + 1 : Number(g.m);
       const day = Number(g.d);
       let year = null;
@@ -191,13 +215,27 @@ const rstrip = (s, chars = SEPARATORS) => {
 };
 const strip = (s, chars = SEPARATORS) => lstrip(rstrip(s, chars), chars);
 
-const YEAR_IN_NAME = /(?<!\d)(19\d\d|20\d\d|2100)(?!\d)/;
-const LEADING_NUMBER = /^\s*(?:\d{1,3}\s*[-_.)]+|0\d{0,2}(?=\s))\s*/;
+const YEAR_IN_NAME = /(?<![0-9])(19[0-9][0-9]|20[0-9][0-9]|2100)(?![0-9])/;
+// A range of years: "2019-2020", "2019-20", "2019/2020"
+const YEAR_RANGE = /(?<![0-9])(19[0-9][0-9]|20[0-9][0-9])\s*[-\u2013/]\s*([0-9]{4}|[0-9]{2})(?![0-9])/;
+// "01_", "1. ", "3) ", "01 " -- not "1-2 Kings" or "1 Corinthians"
+const LEADING_NUMBER = /^\s*(?:[0-9]{1,3}\s*[-_.)]+(?![0-9])|0[0-9]{0,2}(?=\s))\s*/;
+// Larger numbers aren't an order (and don't fit an INTEGER column)
+const MAX_ORDER = 2 ** 31 - 1;
 
 /** The first year (1900-2100) in a folder name: "2019", "2019-2020 season", "FY2021". */
 function yearInName(name) {
   const m = YEAR_IN_NAME.exec(name);
   return m ? Number(m[1]) : null;
+}
+
+/** Whether a folder name spans two years ("2019-2020 season"), so its first year may not be the date's. */
+function isYearRange(name) {
+  const m = YEAR_RANGE.exec(name);
+  if (!m) return false;
+  const first = Number(m[1]);
+  const second = m[2].length === 4 ? Number(m[2]) : Math.floor(first / 100) * 100 + Number(m[2]);
+  return second === first + 1;
 }
 
 /** The name with the date (and the separators and brackets around it) taken out. */
@@ -229,9 +267,9 @@ function titleFromName(stem, match) {
 
 /** A document's place in its series from its name: "Part N", "Week N"/"Session N", "01_", "Message N". */
 function orderFromName(stem) {
-  for (const pattern of [/part\s*(\d+)/i, /(?:week|session)\s*(\d+)/i, /^(\d+)/, /message\s*(\d+)/i]) {
+  for (const pattern of [/part\s*([0-9]+)/i, /(?:week|session)\s*([0-9]+)/i, /^([0-9]+)/, /message\s*([0-9]+)/i]) {
     const m = pattern.exec(stem);
-    if (m) return Number(m[1]);
+    if (m) return m[1].replace(/^0+/, '').length <= 10 && Number(m[1]) <= MAX_ORDER ? Number(m[1]) : null;
   }
   return null;
 }
@@ -259,7 +297,11 @@ const empty = (indexed) => ({
  *   folders (relative, "/") holding a .library file
  */
 function resolve(relativePath, layout, { marked } = {}) {
-  const parts = splitPath(relativePath);
+  return resolveParts(splitPath(relativePath), layout, marked);
+}
+
+/** resolve() for a path already split into folders and the file name. */
+function resolveParts(parts, layout, marked) {
   if (!parts.length || !isDocumentName(parts[parts.length - 1])) return empty(false);
   const folders = parts.slice(0, -1);
   const name = parts[parts.length - 1];
@@ -269,6 +311,7 @@ function resolve(relativePath, layout, { marked } = {}) {
   let series = null;
   let location = null;
   let folderYear = null;
+  let yearRange = false;
   if (layout.mode === 'markers') {
     if (folders.length) {
       const folder = folders.join('/');
@@ -284,6 +327,7 @@ function resolve(relativePath, layout, { marked } = {}) {
     }
     if ('year' in roles && roles.year < folders.length) {
       folderYear = yearInName(folders[roles.year]);
+      yearRange = isYearRange(folders[roles.year]);
       if (folderYear === null) result.warnings.push(YEAR_FOLDER_UNMATCHED);
     }
     if ('series' in roles && roles.series < folders.length) {
@@ -307,13 +351,13 @@ function resolve(relativePath, layout, { marked } = {}) {
   const match = findDate(stem, layout.filename.date);
   let date = null;
   if (match) {
-    const year = match.year ?? folderYear;
+    // A folder spanning two years ("2019-2020 season") can't say which a month and day are in
+    const year = match.year ?? (yearRange ? null : folderYear);
     if (year !== null && isValid(year, match.month, match.day)) {
       const pad = (n) => String(n).padStart(2, '0');
       date = `${String(year).padStart(4, '0')}-${pad(match.month)}-${pad(match.day)}`;
-      if (match.year !== null && folderYear !== null && match.year !== folderYear) {
-        result.warnings.push(YEAR_MISMATCH);
-      }
+      const inFolder = folderYear === null || match.year === folderYear || (yearRange && match.year === folderYear + 1);
+      if (match.year !== null && !inFolder) result.warnings.push(YEAR_MISMATCH);
     }
   }
 
@@ -338,6 +382,21 @@ async function readDir(dir) {
   }
 }
 
+/**
+ * Entries as files or folders, as the indexer's os.walk sees them: a
+ * symbolic link to a file is a file; one to a folder isn't gone into.
+ */
+async function classify(dir, entries) {
+  return Promise.all(entries.map(async (e) => {
+    if (!e.isSymbolicLink()) return { name: e.name, file: e.isFile(), directory: e.isDirectory() };
+    try {
+      return { name: e.name, file: (await fsp.stat(path.join(dir, e.name))).isFile(), directory: false };
+    } catch {
+      return { name: e.name, file: false, directory: false };
+    }
+  }));
+}
+
 const byName = (a, b) => (a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0);
 
 /**
@@ -352,8 +411,8 @@ async function walk(root, { skipHidden = false } = {}) {
   const pending = [root];
   while (pending.length) {
     const dir = pending.shift();
-    const entries = await readDir(dir);
-    const names = entries.filter((e) => e.isFile()).map((e) => e.name);
+    const entries = await classify(dir, await readDir(dir));
+    const names = entries.filter((e) => e.file).map((e) => e.name);
     out.push({
       dir,
       relative: dir === root ? '' : path.relative(root, dir).split(path.sep).join('/'),
@@ -361,7 +420,7 @@ async function walk(root, { skipHidden = false } = {}) {
       documents: names.filter(isDocumentName).sort(byName),
     });
     const subfolders = entries
-      .filter((e) => e.isDirectory() && !(skipHidden && e.name.startsWith('.')))
+      .filter((e) => e.directory && !(skipHidden && e.name.startsWith('.')))
       .map((e) => e.name)
       .sort(byName);
     for (const name of subfolders) pending.push(path.join(dir, name));
@@ -385,7 +444,9 @@ async function collect(root, layout, folders) {
     if (markers && folder.relative && !marked.has(folder.relative)) continue;
     for (const name of folder.documents) {
       const relative = folder.relative ? `${folder.relative}/${name}` : name;
-      const resolution = resolve(relative, layout, { marked });
+      // Split here, not by resolve(): on macOS and Linux a backslash is part of a name
+      const parts = [...(folder.relative ? folder.relative.split('/') : []), name];
+      const resolution = resolveParts(parts, layout, marked);
       if (resolution.indexed) {
         documents.push({ path: path.join(folder.dir, name), relative, folder: folder.dir, resolution });
       }
@@ -405,14 +466,6 @@ function isPureYear(name) {
   if (yearInName(name) === null) return false;
   return name.replace(/\d/g, '').replace(/[^a-z]/gi, '').length <= 3;
 }
-
-const mostCommon = (counts) => {
-  let best = null;
-  for (const [value, n] of counts) {
-    if (best === null || n > best[1] || (n === best[1] && value > best[0])) best = [value, n];
-  }
-  return best;
-};
 
 /**
  * The date order the file names use: the order that reads the most names,
@@ -447,6 +500,13 @@ function suggestDateOrder(stems) {
   };
 }
 
+/** A folder named for a month: "March", "03", "03 March", "3-Mar". */
+function isMonthName(name) {
+  const text = name.trim();
+  if (/^(0?[1-9]|1[0-2])$/.test(text)) return true;
+  return new RegExp(`^(?:[0-9]{1,2}[ ._-]*)?${MONTH}$`, 'i').test(text);
+}
+
 /**
  * A layout for a sermon folder, from its documents' paths:
  * - a level whose names are all years is `year`;
@@ -468,14 +528,31 @@ function suggest(paths, { marked = 0 } = {}) {
   const stems = documents.map((parts) => parts[parts.length - 1].slice(0, -'.docx'.length));
   const date = suggestDateOrder(stems);
 
-  // Depth of each document's folder: the most common one holds the series
-  const depths = new Map();
-  for (const parts of documents) depths.set(parts.length - 1, (depths.get(parts.length - 1) ?? 0) + 1);
-  const [depth, atDepth] = mostCommon(depths) ?? [0, 0];
+  // The series are at the depth with the most folders holding documents
+  // (folders, not documents: a Handouts folder with many files doesn't
+  // outweigh the series above it; ties go to the shallower depth). Documents
+  // in the sermon folder itself say nothing about the levels.
+  const below = documents.filter((parts) => parts.length > 1);
+  const holders = new Map(); // folder path -> its parts
+  for (const parts of below) holders.set(parts.slice(0, -1).join('/'), parts.slice(0, -1));
+  const foldersAtDepth = new Map();
+  for (const folder of holders.values()) {
+    if (!foldersAtDepth.has(folder.length)) foldersAtDepth.set(folder.length, []);
+    foldersAtDepth.get(folder.length).push(folder);
+  }
+  // Not a depth whose folders all have one name under several parents ("Handouts")
+  const candidates = [...foldersAtDepth].filter(([, folders]) => {
+    const names = new Set(folders.map((f) => f[f.length - 1].trim().toLowerCase()));
+    return !(names.size === 1 && folders.length > 1);
+  });
+  candidates.sort((a, b) => b[1].length - a[1].length || a[0] - b[0]);
+  const depth = candidates.length ? candidates[0][0] : 0;
+  const tied = candidates.length > 1 && candidates[1][1].length === candidates[0][1].length;
+  const reaching = below.filter((parts) => parts.length - 1 >= depth).length;
 
   // The folders at each level (as paths, so the same name under two parents counts twice)
   const levelFolders = Array.from({ length: depth }, () => new Set());
-  for (const parts of documents) {
+  for (const parts of below) {
     for (let i = 0; i < Math.min(depth, parts.length - 1); i += 1) levelFolders[i].add(parts.slice(0, i + 1).join('/'));
   }
   const namesAt = (i) => [...levelFolders[i]].map((p) => p.slice(p.lastIndexOf('/') + 1));
@@ -492,9 +569,10 @@ function suggest(paths, { marked = 0 } = {}) {
     }
   }
   const seriesLevel = depth - 1;
-  if (depth > 0 && levels[seriesLevel] === 'group') {
+  // Months (Year > Month) aren't series
+  if (depth > 0 && levels[seriesLevel] === 'group' && !namesAt(seriesLevel).every(isMonthName)) {
     levels[seriesLevel] = 'series';
-    confidence[seriesLevel] = atDepth / documents.length >= 0.7 ? 'high' : 'low';
+    confidence[seriesLevel] = !tied && reaching / below.length >= 0.7 ? 'high' : 'low';
   }
   // Location: the best of the levels above the series that aren't years
   let location = null;
@@ -522,6 +600,21 @@ function suggest(paths, { marked = 0 } = {}) {
     }
   }
 
+  // A month and day with no year need a year folder; and they are easily
+  // something else (a chapter and verse), so the user checks them
+  let dateOrder = date.order;
+  let dateConfidence = date.confidence;
+  let dateAmbiguous = date.ambiguous;
+  if (dateOrder === 'MD' || dateOrder === 'DM') {
+    if (!levels.includes('year')) {
+      dateOrder = null;
+      dateConfidence = null;
+      dateAmbiguous = null;
+    } else {
+      dateConfidence = 'low';
+    }
+  }
+
   return {
     layout: validate({
       version: VERSION,
@@ -529,11 +622,11 @@ function suggest(paths, { marked = 0 } = {}) {
       levels,
       seriesName,
       // Markers mode is today's set-up: it keeps today's behaviour unless the user changes it
-      filename: marked > 0 ? { ...DEFAULT_LAYOUT.filename } : { date: date.order, title: true },
+      filename: marked > 0 ? { ...DEFAULT_LAYOUT.filename } : { date: dateOrder, title: true },
     }),
-    confidence: { levels: confidence, date: date.confidence },
-    dateOrder: date.order,
-    dateAmbiguous: date.ambiguous,
+    confidence: { levels: confidence, date: dateConfidence },
+    dateOrder,
+    dateAmbiguous,
     dateMatched: date.matched,
     documents: documents.length,
   };

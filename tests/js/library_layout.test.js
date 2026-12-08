@@ -164,3 +164,50 @@ test('suggest: a library with .library markers keeps markers mode and today\'s f
   assert.equal(s.dateOrder, 'YMD');
   assert.deepEqual(s.layout.levels, ['year', 'series']);
 });
+
+test('suggest: chapter and verse names are no dates; month and day need a year folder', () => {
+  const verses = L.suggest(['2019/Romans/Romans 1.11.docx', '2019/Romans/Romans 2.12.docx', '2019/Romans/Romans 3.10.docx']);
+  assert.equal(verses.layout.filename.date, null);
+  const noYearFolder = L.suggest(['Romans/03-04 A.docx', 'Romans/03-11 B.docx']);
+  assert.equal(noYearFolder.layout.filename.date, null);
+  const withYear = L.suggest(['2019/Romans/03-04 A.docx', '2019/Romans/03-18 B.docx']);
+  assert.equal(withYear.layout.filename.date, 'MD');
+  assert.equal(withYear.confidence.date, 'low');
+});
+
+test('suggest: Year > Month folders are not series', () => {
+  const s = L.suggest(['2019/01 January/a.docx', '2019/02 February/b.docx', '2020/03 March/c.docx', '2020/04/d.docx']);
+  assert.deepEqual(s.layout.levels, ['year', 'group']);
+});
+
+test('suggest: handouts folders under each series don\'t push the series down', () => {
+  const paths = [];
+  for (const year of ['2019', '2020']) {
+    for (const series of ['Romans', 'Acts', 'Advent']) {
+      paths.push(`${year}/${series}/Sermon.docx`);
+      for (let i = 0; i < 4; i += 1) paths.push(`${year}/${series}/Handouts/h${i}.docx`);
+    }
+  }
+  const s = L.suggest(paths);
+  assert.deepEqual(s.layout.levels, ['year', 'series']);
+  assert.equal(s.layout.seriesName, 'folderWithYear');
+});
+
+test('suggest: documents in the sermon folder itself don\'t hide the series folders', () => {
+  const paths = Array.from({ length: 29 }, (_, i) => `Loose ${i}.docx`);
+  paths.push(...['Romans/1.docx', 'Romans/2.docx', 'Acts/1.docx', 'Acts/2.docx']);
+  assert.deepEqual(L.suggest(paths).layout.levels, ['series']);
+});
+
+test('collect: a backslash in a name on macOS and Linux, and symbolic links', { skip: process.platform === 'win32' }, async () => {
+  const root = tree(['Root 8\\28.docx', 'Back\\slash/.library', 'Back\\slash/b.docx', 'Real/c.docx', 'target.docx']);
+  fs.symlinkSync(path.join(root, 'target.docx'), path.join(root, 'link.docx'));
+  fs.symlinkSync(path.join(root, 'Real'), path.join(root, 'Linked'));
+  const markers = await L.collect(root, L.validate(L.DEFAULT_LAYOUT));
+  assert.deepEqual(markers.map((d) => d.relative).sort(), ['Back\\slash/b.docx', 'Root 8\\28.docx', 'link.docx', 'target.docx']);
+  const levels = await L.collect(root, LAYOUTS.S);
+  // A linked folder is not gone into (as os.walk), a linked file is read
+  assert.deepEqual(levels.map((d) => d.relative).sort(),
+    ['Back\\slash/b.docx', 'Real/c.docx', 'Root 8\\28.docx', 'link.docx', 'target.docx']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
