@@ -1,6 +1,6 @@
 # Preach It: Library Layout Plan
 
-**Branch:** `claude/upbeat-ptolemy-8hmi8k` · **Date:** 2026-12-08 · **Status:** Planned, not started
+**Branch:** `claude/upbeat-ptolemy-8hmi8k` · **Date:** 2026-12-08 · **Status:** In progress
 
 Today the indexer assumes one way of organising a sermon folder: series folders marked with a `.library` file, with the preached date and location read out of each document by Claude. Other preachers organise their folders differently, for example **Location › Year › Series** or **Year › Location › Series**, and often keep the date in the file name. This plan lets the user describe their folder layout during first-run setup (and later in Settings). The index then takes series, location, year, date and title from the file system, and needs Claude only for what is in the documents themselves.
 
@@ -65,7 +65,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
 
 ### Phase 1: The layout rules (pure functions, no behaviour change)
 
-- [ ] **1.1 Shared fixture** `tests/fixtures/layout_cases.json`. Each case is a layout, a relative path and the expected output: whether the document is indexed, series folder and name, location, year, date, title, order number and warnings. Cover:
+- [x] **1.1 Shared fixture** `tests/fixtures/layout_cases.json`. Each case is a layout, a relative path and the expected output: whether the document is indexed, series folder and name, location, year, date, title, order number and warnings. Cover:
   - each folder order: Location › Year › Series, Year › Location › Series, Year › Series and Series only;
   - documents shallower and deeper than the levels, root documents, and `notSeries`;
   - every date order and separator, `YYYYMMDD`, month names, two-digit years, `MD` with and without a year folder, and a year mismatch;
