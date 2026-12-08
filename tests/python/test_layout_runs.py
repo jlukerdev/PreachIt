@@ -323,3 +323,95 @@ def test_the_year_follows_the_date_when_claude_drops_it(tmp_path):
     run(docs, db_path, analysis)
     r = sermons(db_path)["A.docx"]
     assert (r["preached_date"], r["preached_year"], r["indexed_preached_year"]) == (None, None, None)
+
+
+# ---------------------------------------------------------------- 3.7 --reapply-layout
+
+def reapply(docs, db_path, layout=None, app=False):
+    settings = sermon_indexer.IndexerSettings(
+        documents_dir=str(docs), db_path=str(db_path), is_running_as_app=app, reapply_layout=True,
+        library_layout=layout)
+    indexer = sermon_indexer.EnhancedSermonIndexer(settings)
+    try:
+        return indexer.reapply_layout()
+    finally:
+        indexer.close()
+
+
+def test_reapply_layout_after_a_layout_change(lys_library, capsys):
+    docs, db_path = lys_library
+    # Indexed as today (markers): no series, Claude's values only
+    for folder in ("Grace Church/2019/Romans", "Hope Chapel/2020/Romans"):
+        (docs / folder / ".library").write_text("")
+    run(docs, db_path, claude)
+    before = sermons(db_path)
+    assert before["Grace Church/2019/Romans/2019-03-04 Romans 1.docx"]["series_name"] == "2019: Romans"
+    assert before["Grace Church/2019/Romans/2019-03-04 Romans 1.docx"]["preached_date"] == "2018-01-01"
+    conn = connect(db_path)
+    sermon_id = before["Grace Church/2019/Romans/2019-03-04 Romans 1.docx"]["id"]
+    conn.execute("INSERT INTO sermon_overrides (sermon_id, field, value, updated_at) VALUES (?, 'title', 'Mine', 'x')",
+                 (sermon_id,))
+    conn.commit()
+    conn.close()
+    capsys.readouterr()
+
+    summary = reapply(docs, db_path, layout=LYS, app=True)
+    rows = sermons(db_path)
+    r = rows["Grace Church/2019/Romans/2019-03-04 Romans 1.docx"]
+    assert r["id"] == sermon_id and r["title"] == "Mine"             # the edit still wins
+    assert (r["indexed_title"], r["preached_date"], r["preached_location"], r["series_name"]) == \
+        ("Called to Belong", "2019-03-04", "Grace Church", "Romans")
+    # Documents the markers layout never read are not in the index, so nothing to apply to them
+    assert summary["sermons"] == 5 and summary["notInLayout"] == 0
+    assert summary["seriesRenamed"] == 2 and summary["seriesCreated"] == 0 and summary["seriesRemoved"] == 0
+    assert summary["fields"]["date"] >= 1 and summary["fields"]["location"] >= 1
+    assert summary["mode"] == "reapply-layout"
+    [event] = [json.loads(line) for line in capsys.readouterr().out.splitlines()
+               if line.startswith("{") and json.loads(line)["type"] == "reapply-layout"]
+    assert event["data"] == summary
+    assert list(db_path.parent.glob("sermon_index.db.pre-layout-*.backup"))
+    conn = connect(db_path)
+    assert library_layout.get_layout(conn) == library_layout.validate(LYS)
+    conn.execute("INSERT INTO sermons_fts (sermons_fts, rank) VALUES ('integrity-check', 1)")
+    conn.close()
+
+    # Again: nothing changes
+    again = reapply(docs, db_path)
+    assert again["changed"] == 0 and again["seriesRenamed"] == 0
+
+
+def test_reapply_layout_creates_and_removes_series(lys_library):
+    docs, db_path = lys_library
+    run(docs, db_path, layout=LYS)
+    series_only = {"version": 1, "mode": "levels", "levels": ["group", "group", "series"],
+                   "filename": {"date": "YMD", "title": True}}
+    summary = reapply(docs, db_path, layout=series_only)
+    # The Misc folder is a series now; nothing was removed (same folders)
+    assert summary["seriesCreated"] == 1 and summary["seriesRemoved"] == 0
+    no_series = {"version": 1, "mode": "levels", "levels": ["location", "year"], "filename": {"date": "YMD", "title": True}}
+    summary = reapply(docs, db_path, layout=no_series)
+    assert summary["seriesRemoved"] == 3 and summary["fields"]["series"] == 6
+    conn = connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM series").fetchone() == (0,)
+    conn.close()
+
+
+@pytest.mark.parametrize("extra, message", [
+    ({"reapplyLayout": True, "reindex": True}, "reapplyLayout can't be combined with reindex"),
+    ({"reapplyLayout": True, "reanalyze": True, "enableClaudeIntegration": True}, "can't be combined with reanalyze"),
+])
+def test_reapply_layout_flag_validation(tmp_path, extra, message):
+    options = dict({"sermonFolder": str(tmp_path), "databaseLocation": str(tmp_path / "x.db")}, **extra)
+    result = cli(json.dumps(options))
+    assert result.returncode == 1
+    assert message in result.stdout
+    result = cli(str(tmp_path), "-d", str(tmp_path / "x.db"), "--reapply-layout", "--reindex")
+    assert result.returncode == 2 and "can't be combined" in result.stderr
+
+
+def test_reapply_layout_from_the_command_line(lys_library):
+    docs, db_path = lys_library
+    run(docs, db_path, layout=LYS)
+    result = cli(str(docs), "-d", str(db_path), "--reapply-layout")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Applied the library layout to 8 sermon(s): 0 changed" in result.stdout

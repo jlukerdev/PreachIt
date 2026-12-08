@@ -18,7 +18,7 @@ import re
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 from dataclasses import dataclass
 
 # The embedded Windows Python (python._pth) doesn't put the script's folder on
@@ -75,6 +75,9 @@ class IndexerSettings:
     # of the one stored in the database; stored there when the run succeeds.
     # None: use the stored one (markers mode when none is stored).
     library_layout: Optional[Dict] = None
+    # Recompute every sermon's series, order, date, location, year and
+    # file-name title from its path and the stored analysis (no Claude), then exit
+    reapply_layout: bool = False
 
 
 class OutputHandler:
@@ -200,7 +203,8 @@ class EnhancedSermonIndexer:
         self._restored_edits = 0
         self._restored_archived = 0
         if not settings.migrate_only:
-            if not settings.reparse_scripture and not settings.rebuild_search and not settings.apply_topics:
+            if not (settings.reparse_scripture or settings.rebuild_search or settings.apply_topics
+                    or settings.reapply_layout):
                 self.client = self._create_claude_client() if settings.enable_claude_integration else None
                 self.prompt_template = settings.prompt_template or (
                     self._get_default_prompt_template() if settings.enable_claude_integration else ""
@@ -233,7 +237,8 @@ class EnhancedSermonIndexer:
         self._migrate_paths_to_relative()
 
         # Clear all data if force reindex is enabled
-        if settings.force_reindex and not settings.rebuild_search and not settings.reanalyze:
+        if settings.force_reindex and not settings.rebuild_search and not settings.reanalyze \
+                and not settings.reapply_layout:
             self._clear_database()
         
     def _get_default_prompt_template(self) -> str:
@@ -1147,7 +1152,7 @@ class EnhancedSermonIndexer:
                     self._progress(done, total, filepath.name)
         
         # Series whose names carry no numbers are put in date order
-        self._order_series_by_date(documents)
+        self._order_series_by_date(d.resolution for d in documents)
 
         # Put back edits and archived flags saved by --reindex (this run's or
         # an interrupted earlier one's)
@@ -1195,7 +1200,7 @@ class EnhancedSermonIndexer:
         self._send_summary(summary)
         return summary
 
-    def _order_series_by_date(self, documents: List[library_layout.Document]) -> int:
+    def _order_series_by_date(self, resolutions: Iterable[Dict]) -> int:
         """
         Levels mode: a series none of whose documents has a number in its name
         ("Part 2", "01_") is ordered by date (a year-only sermon after its
@@ -1205,10 +1210,10 @@ class EnhancedSermonIndexer:
         if self.layout["mode"] != "levels":
             return 0
         numbered = {}
-        for doc in documents:
-            series = doc.resolution["series"]
+        for resolution in resolutions:
+            series = resolution["series"]
             if series:
-                numbered[series["folder"]] = numbered.get(series["folder"], False) or doc.resolution["order"] is not None
+                numbered[series["folder"]] = numbered.get(series["folder"], False) or resolution["order"] is not None
         changed = 0
         try:
             for folder, has_numbers in numbered.items():
@@ -1232,6 +1237,111 @@ class EnhancedSermonIndexer:
         if changed:
             self.SendOutput(f"Put {changed} sermon(s) in date order in series with no part numbers", level="trace")
         return changed
+
+    # ----- --reapply-layout
+
+    REAPPLIED_FIELDS = ("series", "order", "date", "location", "year", "title")
+
+    def reapply_layout(self) -> Dict:
+        """
+        Apply the layout again to every sermon, without Claude or reading any
+        document: its series, order, date, location, year and file-name title
+        are recomputed from its stored path and what its analysis said
+        (preached_document). Series that are needed are created, renamed to
+        the layout's name, and those left with no sermons removed. User edits
+        (sermon_overrides), topics and archived flags are untouched. The
+        database is backed up to <db>.pre-layout-<stamp>.backup first.
+        Returns the summary.
+        """
+        backup = self._backup_before("layout")
+        self.SendOutput(f"Backed up the database to {backup.name}" if backup else "No database to back up yet",
+                        level="trace")
+        fields = ("series_id", "series_order", "preached_date", "preached_location", "preached_year", "title")
+        rows = self.conn.execute(
+            f"SELECT id, filepath, {', '.join(fields)} FROM sermons ORDER BY id").fetchall()
+        before = {r["id"]: tuple(r[f] for f in fields) for r in rows}
+        total = len(rows)
+        self.SendOutput(f"Applying the library layout ({self.layout['mode']}) to {total} sermon(s)...")
+        self._progress(0, total)
+
+        resolutions = []
+        series_ids = {}
+        renamed = outside = 0
+        try:
+            series_before = {r[0] for r in self.conn.execute("SELECT id FROM series")}
+            for done, row in enumerate(rows, 1):
+                resolution = self._resolve_stored(row["filepath"])
+                if not resolution["indexed"]:
+                    # Not in the library by this layout (e.g. a folder that isn't marked): left as it is
+                    outside += 1
+                    self._progress(done, total, row["filepath"])
+                    continue
+                resolutions.append(resolution)
+                series = resolution["series"]
+                series_id = None
+                if series:
+                    folder = series["folder"]
+                    if folder not in series_ids:
+                        existing = self.conn.execute(
+                            "SELECT id, name FROM series WHERE folder_path = ?", (folder,)).fetchone()
+                        if existing is not None and existing[1] != series["name"]:
+                            self.conn.execute("UPDATE series SET name = ? WHERE id = ?", (series["name"], existing[0]))
+                            renamed += 1
+                        series_ids[folder] = self._get_or_create_series(folder, series["name"])
+                    series_id = series_ids[folder]
+                document_values, meta = self._stored_document_values(row["id"])
+                merged = library_layout.merge(resolution, document_values)
+                after = (series_id, resolution["order"], merged["preached_date"], merged["preached_location"],
+                         merged["preached_year"], merged["title"])
+                search_index.fts_remove(self.conn, row["id"])
+                self.conn.execute(f"""
+                    UPDATE sermons SET {', '.join(f + ' = ?' for f in fields)}, additional_metadata = ?
+                    WHERE id = ?""", after + (self._with_sources(meta, document_values, merged), row["id"]))
+                search_index.fts_add(self.conn, row["id"])
+                self._progress(done, total, row["filepath"])
+            removed = self.conn.execute(
+                "DELETE FROM series WHERE id NOT IN (SELECT series_id FROM sermons WHERE series_id IS NOT NULL)"
+            ).rowcount
+            # Created and then emptied within the run doesn't count either way
+            remaining = {r[0] for r in self.conn.execute("SELECT id FROM series")}
+            created = len(remaining - series_before)
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            raise
+        self._order_series_by_date(resolutions)
+        self._rebuild_search_index()
+        self._save_layout()
+
+        changed = {name: 0 for name in self.REAPPLIED_FIELDS}
+        sermons_changed = 0
+        for r in self.conn.execute(f"SELECT id, {', '.join(fields)} FROM sermons"):
+            now = tuple(r[f] for f in fields)
+            differs = [name for name, a, b in zip(self.REAPPLIED_FIELDS, before[r["id"]], now) if a != b]
+            for name in differs:
+                changed[name] += 1
+            sermons_changed += bool(differs)
+        summary = {"sermons": total, "changed": sermons_changed, "fields": changed, "seriesCreated": created,
+                   "seriesRenamed": renamed, "seriesRemoved": removed, "notInLayout": outside,
+                   "mode": "reapply-layout"}
+        parts = [f"{n} {name}" for name, n in changed.items() if n]
+        text = (f"Applied the library layout to {total} sermon(s): {sermons_changed} changed"
+                + (f" ({', '.join(parts)})" if parts else "")
+                + f"; series: {created} new, {renamed} renamed, {removed} removed")
+        if outside:
+            text += f"; {outside} not in the library by this layout (left as they were)"
+        self.output_handler.send(text, output_type="reapply-layout", data=summary)
+        return summary
+
+    def _backup_before(self, what: str) -> Optional[Path]:
+        """Copy the database to <db>.pre-<what>-<stamp>.backup beside it; None if there is none yet."""
+        import shutil
+        db_path = Path(self.settings.db_path)
+        if not db_path.exists():
+            return None
+        backup = db_path.with_name(f"{db_path.name}.pre-{what}-{datetime.now().strftime('%Y%m%d-%H%M%S')}.backup")
+        shutil.copy2(db_path, backup)
+        return backup
 
     def _send_summary(self, summary: Dict) -> None:
         """The end-of-run summary event: {"type": "summary", "payload", "data"}."""
@@ -1572,10 +1682,11 @@ def main():
         reanalyze_only = options.get('reanalyzeOnly') or None
         propose_topics = bool(options.get('proposeTopics', False))
         apply_topics = bool(options.get('applyTopics', False))
+        reapply = bool(options.get('reapplyLayout', False))
         api_key = options.get('anthropicApiKey', '')
         enable_claude = (options.get('enableClaudeIntegration', False)
                          and not migrate_only and not reparse_scripture and not rebuild_search
-                         and not apply_topics)
+                         and not apply_topics and not reapply)
 
         problem = None
         topic_modes = [name for name, on in (("proposeTopics", propose_topics), ("applyTopics", apply_topics)) if on]
@@ -1589,6 +1700,11 @@ def main():
                 problem = "Proposing topics calls Claude: turn on Claude integration first"
         if problem:
             pass
+        elif reapply and (others := [name for name, on in (
+                ("migrateOnly", migrate_only), ("reparseScripture", options.get('reparseScripture')),
+                ("rebuildSearch", options.get('rebuildSearch')), ("reindex", options.get('reindex')),
+                ("reanalyze", reanalyze)) if on]):
+            problem = f"reapplyLayout can't be combined with {', '.join(others)}"
         elif reanalyze_only is not None and not reanalyze:
             problem = "reanalyzeOnly needs reanalyze"
         elif reanalyze:
@@ -1637,6 +1753,7 @@ def main():
             prompt_template=prompt_template,
             claude_model=claude_model,
             library_layout=layout,
+            reapply_layout=reapply,
         )
     else:
         # Standard CLI usage
@@ -1665,6 +1782,9 @@ def main():
                            help="Enable Claude integration")
         parser.add_argument("--model", default=IndexerSettings.claude_model,
                            help=f"Claude model for sermon analysis (default: {IndexerSettings.claude_model})")
+        parser.add_argument("--reapply-layout", action="store_true",
+                           help="Apply the library layout again to every sermon (series, order, date, location, "
+                                "year, title from the file name) without Claude, then exit; backs up first")
         parser.add_argument("--layout", metavar="FILE",
                            help="The library's folder layout (a JSON file, docs/library-layout-plan.md) for this "
                                 "run instead of the stored one; stored when the run succeeds")
@@ -1673,10 +1793,12 @@ def main():
         modes = [flag for flag, on in (("--migrate-only", args.migrate_only),
                                        ("--reparse-scripture", args.reparse_scripture),
                                        ("--rebuild-search", args.rebuild_search),
-                                       ("--reanalyze", args.reanalyze)) if on]
+                                       ("--reanalyze", args.reanalyze),
+                                       ("--reapply-layout", args.reapply_layout)) if on]
         if len(modes) > 1:
             parser.error(f"{' and '.join(modes)} can't be combined")
-        for flag, on in (("--rebuild-search", args.rebuild_search), ("--reanalyze", args.reanalyze)):
+        for flag, on in (("--rebuild-search", args.rebuild_search), ("--reanalyze", args.reanalyze),
+                         ("--reapply-layout", args.reapply_layout)):
             if on and args.reindex:
                 parser.error(f"{flag} and --reindex can't be combined")
         if args.only is not None and not args.reanalyze:
@@ -1697,7 +1819,8 @@ def main():
             db_path=args.database,
             is_running_as_app=False,
             enable_claude_integration=((args.claude or args.reanalyze) and not args.migrate_only
-                                       and not args.reparse_scripture and not args.rebuild_search),
+                                       and not args.reparse_scripture and not args.rebuild_search
+                                       and not args.reapply_layout),
             force_reindex=args.reindex,
             migrate_only=args.migrate_only,
             reparse_scripture=args.reparse_scripture,
@@ -1706,6 +1829,7 @@ def main():
             reanalyze_only=args.only,
             claude_model=args.model,
             library_layout=layout,
+            reapply_layout=args.reapply_layout,
         )
     
     output = OutputHandler(settings.is_running_as_app)
@@ -1748,6 +1872,8 @@ def main():
             indexer.rebuild_search()
         elif settings.reanalyze:
             indexer.reanalyze()
+        elif settings.reapply_layout:
+            indexer.reapply_layout()
         elif settings.propose_topics or settings.apply_topics:
             try:
                 indexer.propose_topics() if settings.propose_topics else indexer.apply_topics()

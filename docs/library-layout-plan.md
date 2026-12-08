@@ -120,7 +120,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
   **The Claude-off branch now writes the path-derived date, location, year and title.** Today it leaves them empty.
 - [x] **3.5 Title from the file name.** Use it when Claude is off or returns an empty title. A title from an earlier analysis is not replaced.
 - [x] **3.6 Moved documents.** `_adopt_moved_document` recomputes the path-derived fields, because a move can change the location, year or series. The sermon keeps its id, edits and topics, as today.
-- [ ] **3.7 New run mode `--reapply-layout`** (JSON `reapplyLayout`). It doesn't call Claude.
+- [x] **3.7 New run mode `--reapply-layout`** (JSON `reapplyLayout`). It doesn't call Claude.
   1. Back up the database to `<db>.pre-layout-<stamp>.backup`.
   2. For every sermon, recompute series, order, date, location, year and the fallback title from its path and the stored Claude values.
   3. Create the series that are needed and delete those left with no sermons.
@@ -128,7 +128,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
   5. Report a summary: sermons changed per field, series created and removed.
 
   It is refused while another run is in progress, like the other modes.
-- [ ] **3.8 Indexer tests.** Build small libraries on disk in a temporary folder, with the `make_doc` helper in `tests/python/test_indexer_runs.py`, for:
+- [x] **3.8 Indexer tests.** Build small libraries on disk in a temporary folder, with the `make_doc` helper in `tests/python/test_indexer_runs.py`, for:
   - a Location › Year › Series run with Claude off;
   - a run with a stubbed Claude analysis, checking that the file system wins and that Claude fills the gaps;
   - `markers` mode, which must give the same results as today (the existing tests stay green unchanged);
@@ -215,4 +215,4 @@ Phase 1 is independent of the rest and the riskiest to get wrong, so it comes fi
 2. **Location or series in the file name**, such as "2019-03-04 GCC Romans 1.docx". This is out of scope for version 1. The file name gives only the date and the title.
 3. **Libraries whose layout changed over time**, e.g. Year › Series before 2015 and Location › Year › Series after. Version 1 has one layout per library, and the preview's unmatched rows will show the problem. Possible follow-up: a layout for each top-level folder.
 4. **Editing a year-only date.** Editing the date sets a full date, which then supersedes the year. Letting a user edit just the year needs a `preached_year` override field, and that means rebuilding `sermon_overrides` to change its `CHECK` constraint. This is a follow-up.
-5. **Telling Claude what the path already says.** Should the per-sermon prompt include the path-derived date and location, so Claude doesn't contradict them in the summary? Not needed for correctness, since the file system wins anyway. Decide during Phase 3.
+5. **Telling Claude what the path already says.** Should the per-sermon prompt include the path-derived date and location, so Claude doesn't contradict them in the summary? Not needed for correctness, since the file system wins anyway. *Decided in Phase 3: not for now.* The prompt is unchanged, so Claude's own reading is still recorded in `preached_document` and a later change of layout can fall back on it.
