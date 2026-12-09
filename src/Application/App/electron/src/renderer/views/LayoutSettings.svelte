@@ -236,7 +236,7 @@
 
         {#if changed}
           <Card title="Apply the new layout">
-            <!-- The outcome of Review is announced where the button that asked for it stays -->
+            <!-- The outcome of Review is announced where the button that asked for it stays; never empty, so it takes no stray gap -->
             <div class="result" role="status">
               {#if diffCurrent && diff}
                 {#if diff.sermons === 0}
@@ -249,6 +249,10 @@
                     {#each diffSummary(diff) as part (part)}<li>{part}</li>{/each}
                   </ul>
                 {/if}
+              {:else if markersChanged}
+                <p class="hint">Apply the series folders you ticked first: the review reads them from the folder.</p>
+              {:else}
+                <p class="hint">See what changes in the library before applying it.</p>
               {/if}
             </div>
             {#if diffCurrent && diff}
@@ -279,10 +283,6 @@
                   </ul>
                 </Disclosure>
               {/if}
-            {:else if markersChanged}
-              <p class="hint">Apply the series folders you ticked first: the review reads them from the folder.</p>
-            {:else}
-              <p class="hint">See what changes in the library before applying it.</p>
             {/if}
             {#if diffError}
               <InlineAlert kind="danger" title="Couldn’t work out the changes">{said(diffError)}</InlineAlert>
@@ -327,9 +327,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-  }
-  .result:empty {
-    display: none;
   }
   .intro {
     font-size: var(--text-13);
