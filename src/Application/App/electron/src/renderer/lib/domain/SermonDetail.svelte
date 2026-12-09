@@ -36,7 +36,8 @@
   import { onShortcut } from '../shortcuts';
   import { href } from '../router.svelte';
   import { topicsHref } from '../topic-links';
-  import { formatDate, formatDateTime, ROLE_LABELS, revealLabel, shortcutLabel } from '../format';
+  import { describeProvenance } from '../layout';
+  import { formatDateTime, formatPreached, ROLE_LABELS, revealLabel, shortcutLabel } from '../format';
   import type { Citation, EditableField, SermonChanges, SermonDetail } from '../types';
 
   interface Props {
@@ -63,6 +64,14 @@
   let editing = $state(false);
   let saving = $state(false);
   let draft = $state({ title: '', preachedDate: '', preachedLocation: '' as string | null, summary: '' });
+  // Where the date, location and title came from (the library layout)
+  const provenance = $derived(detail ? describeProvenance(detail.preachedSource ?? null, detail, detail.editedFields) : null);
+  // With no indexed date, a year from the folders stays when the date is left empty
+  const dateHint = $derived(
+    detail && !detail.indexed.preachedDate && detail.indexed.preachedYear != null
+      ? `Leave empty for ${detail.indexed.preachedYear}, no exact date`
+      : 'Leave empty for undated',
+  );
   let locations: Array<{ value: string; label: string; count: number }> = $state([]);
   let titleInput = $state<HTMLInputElement | null>(null);
   let dateInput = $state<HTMLInputElement | null>(null);
@@ -484,7 +493,7 @@
       </div>
       <h2 class="title">{detail.title || detail.filename}</h2>
       <p class="meta">
-        <span class="tabular">{formatDate(detail.preachedDate)}</span>
+        <span class="tabular">{formatPreached(detail.preachedDate, detail.year, 'Undated', { withHint: true })}</span>
         {#if detail.preachedLocation}
           <span aria-hidden="true">·</span>
           <a href={href('/sermons', { location: detail.preachedLocation })} class="meta-link">{detail.preachedLocation}</a>
@@ -495,6 +504,7 @@
           <span class="subtle">part {detail.series.position} of {detail.series.count}</span>
         {/if}
       </p>
+      {#if provenance}<p class="provenance">{provenance}</p>{/if}
       <div class="actions">
         <Button variant="primary" icon={FileText} onclick={openDocument} title="Open in Word ({shortcutLabel('O', platform)})">Open document</Button>
         <Button variant="secondary" icon={FolderOpen} onclick={revealDocument}>{revealLabel(platform)}</Button>
@@ -531,7 +541,7 @@
             {#snippet aside()}{#if isEdited('title')}{@render revertLink('title')}{/if}{/snippet}
           </TextField>
           <div class="row">
-            <TextField label="Preached on" type="date" bind:value={draft.preachedDate} bind:input={dateInput} hint="Leave empty for undated">
+            <TextField label="Preached on" type="date" bind:value={draft.preachedDate} bind:input={dateInput} hint={dateHint}>
               {#snippet aside()}{#if isEdited('preachedDate')}{@render revertLink('preachedDate')}{/if}{/snippet}
             </TextField>
             <Combobox
@@ -664,7 +674,7 @@
                   <button type="button" class="sibling" aria-current={sibling.current ? 'true' : undefined} disabled={sibling.current} onclick={() => onopen(sibling.id)}>
                     <span class="part tabular">{sibling.seriesOrder ?? '–'}</span>
                     <span class="sibling-title">{sibling.title ?? 'Untitled'}</span>
-                    <span class="sibling-date tabular">{formatDate(sibling.preachedDate, '')}</span>
+                    <span class="sibling-date tabular">{formatPreached(sibling.preachedDate, sibling.year, '')}</span>
                   </button>
                 </li>
               {/each}
@@ -751,6 +761,10 @@
     gap: var(--space-1) var(--space-2);
     font-size: var(--text-13);
     color: var(--text-secondary);
+  }
+  .provenance {
+    font-size: var(--text-12);
+    color: var(--text-tertiary);
   }
   .meta-link {
     color: var(--text-secondary);

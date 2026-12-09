@@ -21,7 +21,7 @@ const fts = require('../main/db/fts');
 // indexer's migrations.CURRENT_VERSION (tests/python/test_schema_version_sync.py
 // checks this). The app never migrates: an older database is upgraded by
 // running the indexer with migrateOnly.
-const REQUIRED_SCHEMA_VERSION = 8;
+const REQUIRED_SCHEMA_VERSION = 9;
 
 // Sermon fields a user can edit. Edits are stored in sermon_overrides (never
 // written by the indexer) and read back through the v_sermons view.

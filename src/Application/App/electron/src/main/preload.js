@@ -29,7 +29,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // The sermon folder and database files ({success, data|error})
   libraryChanges: () => ipcRenderer.invoke('library-changes'),
-  inspectSermonFolder: (folder) => ipcRenderer.invoke('inspect-sermon-folder', folder),
+  inspectSermonFolder: (folder, layout) => ipcRenderer.invoke('inspect-sermon-folder', folder, layout),
   inspectDatabase: (file) => ipcRenderer.invoke('inspect-database', file),
   // Save dialog for a new database file: the chosen path, or null
   chooseNewDatabase: (defaultFolder) => ipcRenderer.invoke('choose-new-database', defaultFolder),
@@ -48,6 +48,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getIndexerStatus: () => ipcRenderer.invoke('get-indexer-status'),
   // Upgrade the open database's schema (runs the indexer with migrateOnly)
   upgradeDatabase: () => ipcRenderer.invoke('upgrade-database'),
+  // First-run setup: store the library layout, creating the database if
+  // needed ({success, data: {saved, layout} | {started}}; started: wait for
+  // indexer-complete)
+  storeLibraryLayout: (layout) => ipcRenderer.invoke('store-library-layout', layout),
 
   // Event listeners (each returns an unsubscribe function)
   onIndexerOutput: (callback) => subscribe('indexer-output', callback),
@@ -109,7 +113,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // Locations (writes refused while the indexer runs); each returns null
     mergeLocations: (names, into) => ipcRenderer.invoke('locations:merge', names, into),
     separateLocation: (alias) => ipcRenderer.invoke('locations:separate', alias),
-    dismissLocationSuggestion: (names) => ipcRenderer.invoke('locations:dismiss', names)
+    dismissLocationSuggestion: (names) => ipcRenderer.invoke('locations:dismiss', names),
+    // The library layout: the stored one, a suggestion and a preview for a
+    // folder, what applying one would change (read-only); save (a write)
+    getLayout: () => ipcRenderer.invoke('layout:get'),
+    suggestLayout: (folder) => ipcRenderer.invoke('layout:suggest', folder),
+    previewLayout: (folder, layout, options) => ipcRenderer.invoke('layout:preview', folder, layout, options),
+    layoutDiff: (layout) => ipcRenderer.invoke('layout:diff', layout),
+    saveLayout: (layout) => ipcRenderer.invoke('layout:save', layout)
   },
 
   // Topic consolidation proposal beside the open database ({success, data|error})

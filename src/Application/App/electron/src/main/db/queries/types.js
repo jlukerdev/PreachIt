@@ -8,7 +8,10 @@
  * - Every channel answers `{success: true, data}` or `{success: false, error}`
  *   (IpcResult<T> below); `data` is the return value of the query function.
  * - Field names are camelCase (the legacy `db-*` channels keep snake_case).
- * - Dates are 'YYYY-MM-DD' strings or null (undated sermons).
+ * - Dates are 'YYYY-MM-DD' strings or null. A sermon with no date may still
+ *   have a year (`year`: from a year folder, docs/library-layout-plan.md); it
+ *   counts in that year, sorts after that year's dated sermons and shows as
+ *   the year. Undated means no date and no year.
  * - Archived sermons are left out everywhere unless `filters.includeArchived`
  *   is true. Every count a query returns equals the number of rows its click
  *   returns under the same filters (see each count's doc for "its click").
@@ -65,9 +68,10 @@
  * @typedef {Object} Filters
  * @property {boolean} [includeArchived]  default false
  * @property {number|number[]} [year]      preached in this year (any of these years)
- * @property {boolean} [undated]           only sermons with no preached date
+ * @property {boolean} [undated]           only sermons with no preached date and no year
  * @property {string} [dateFrom]           'YYYY', 'YYYY-MM' or 'YYYY-MM-DD', inclusive
- * @property {string} [dateTo]             same forms, inclusive ('2023' = to the end of 2023)
+ * @property {string} [dateTo]             same forms, inclusive ('2023' = to the end of 2023).
+ *   A sermon with a year but no date is in a range whose years include its year
  * @property {string|string[]} [location]  exact effective location (as LocationCount.name)
  * @property {number|number[]} [seriesId]
  * @property {number|number[]} [bookId]    cites the book (any role)
@@ -89,7 +93,7 @@
  * @property {string|null} title             effective (an edit wins)
  * @property {string} filename
  * @property {string|null} preachedDate      effective
- * @property {number|null} year
+ * @property {number|null} year              the year preached: the date's, or without one the indexed year
  * @property {string|null} preachedLocation  effective, merged (Settings › Locations)
  * @property {number|null} seriesId
  * @property {string|null} seriesName
@@ -302,6 +306,7 @@
  * @property {string|null} title
  * @property {number|null} seriesOrder
  * @property {string|null} preachedDate
+ * @property {number|null} year
  * @property {boolean} archived
  * @property {boolean} current       the sermon this detail is for
  */
@@ -317,10 +322,12 @@
  * @property {string|null} title             effective values (an edit wins) ...
  * @property {string|null} summary
  * @property {string|null} preachedDate
- * @property {number|null} year
+ * @property {number|null} year      the date's year, or without a date the indexed year
  * @property {string|null} preachedLocation
  * @property {string|null} preachedLocationWritten  as the edit or the document writes it, before merging
- * @property {{title: string|null, summary: string|null, preachedDate: string|null, preachedLocation: string|null}} indexed
+ * @property {{title: string|null, summary: string|null, preachedDate: string|null, preachedYear: number|null, preachedLocation: string|null}} indexed
+ * @property {{date: PreachedSourceKind, location: PreachedSourceKind, year: PreachedSourceKind, title: PreachedSourceKind}|null} preachedSource
+ *   where the indexed values came from (null: indexed before folder layouts)
  *   ... and what the indexer found, for "Edited" / revert
  * @property {boolean} edited
  * @property {string[]} editedFields  'title'|'summary'|'preached_date'|'preached_location'
@@ -461,6 +468,8 @@
  * @property {number} sermonCount    = listSermons({filters: {...filters, seriesId: id}}).length
  * @property {string|null} firstDate
  * @property {string|null} lastDate
+ * @property {number|null} firstYear  the years its sermons were preached in, year-only sermons included
+ * @property {number|null} lastYear
  * @property {Array<{id: number, name: string, sermonCount: number}>} books
  *   books its sermons take a main text from, canonical order
  */
@@ -513,6 +522,111 @@
  *   sermons = listSermons().length; series = series:list length; locations =
  *   locations:list length; archived = sermons hidden by the archive filter
  * @property {string|null} lastIndexed    ISO timestamp of the last indexer run
+ */
+
+/**
+ * The library's layout (src/main/library-layout.js, docs/library-layout-plan.md)
+ * @typedef {'location'|'year'|'series'|'group'} LayoutRole
+ * @typedef {'YMD'|'MDY'|'DMY'|'MD'|'DM'} LayoutDateOrder
+ * @typedef {'folder'|'folderWithYear'|'folderWithLocation'} LayoutSeriesName
+ * @typedef {Object} LibraryLayout
+ * @property {1} version
+ * @property {'markers'|'levels'} mode  markers: series are folders holding a .library file;
+ *   levels: each folder level has a role
+ * @property {LayoutRole[]} levels
+ * @property {string[]} notSeries        series-level folders (relative, "/") that aren't series
+ * @property {LayoutSeriesName} seriesName
+ * @property {{date: LayoutDateOrder|null, title: boolean}} filename
+ */
+
+/**
+ * layout:get. layout is null (and error says why) when the stored one can't be used.
+ * @typedef {Object} LayoutInfo
+ * @property {LibraryLayout|null} layout  the default (markers) when none is saved
+ * @property {boolean} saved
+ * @property {string|null} error
+ */
+
+/**
+ * layout:suggest
+ * @typedef {Object} LayoutSuggestion
+ * @property {LibraryLayout} layout
+ * @property {{levels: Array<'high'|'low'>, date: 'high'|'low'|null}} confidence
+ * @property {LayoutDateOrder|null} dateOrder
+ * @property {LayoutDateOrder[]|null} dateAmbiguous  orders that read the names equally well (ask the user)
+ * @property {{name: string} & Partial<Record<LayoutDateOrder, {month: number, day: number, year: number|null}>>|null} dateExample
+ *   when ambiguous: a file name (no .docx) the two orders read differently, and each reading
+ * @property {number} dateMatched     names with a date in the suggested order
+ * @property {number} documents
+ * @property {string[]} examples       document paths to show as examples (most common depth first)
+ */
+
+/**
+ * One document as a layout reads it (layout:preview)
+ * @typedef {Object} LayoutPreviewRow
+ * @property {string} relative
+ * @property {string|null} series
+ * @property {string|null} seriesFolder
+ * @property {string|null} location
+ * @property {number|null} year
+ * @property {string|null} date
+ * @property {string|null} title
+ * @property {number|null} order
+ * @property {string[]} warnings  'yearMismatch' | 'yearFolderUnmatched'
+ */
+
+/**
+ * @typedef {Object} LayoutFieldCount
+ * @property {boolean} asked       the layout looks for it
+ * @property {number} matched
+ * @property {number} unmatched    (order: of a series' documents)
+ * @property {string[]} unmatchedFiles  first 50, only for asked fields
+ */
+
+/**
+ * layout:preview(folder, layout, {sample}): what a layout makes of a folder, no database needed
+ * @typedef {Object} LayoutPreview
+ * @property {LibraryLayout} layout   validated
+ * @property {number} documents       every Word document in the folder
+ * @property {number} indexed         those the layout reads
+ * @property {number} notIndexed
+ * @property {string[]} notIndexedFiles
+ * @property {LayoutPreviewRow[]} rows   a spread sample
+ * @property {Record<'series'|'location'|'year'|'date'|'title'|'order', LayoutFieldCount>} fields
+ * @property {Record<string, {count: number, files: string[]}>} warnings
+ * @property {Array<{folder: string, name: string, documents: number, excluded: boolean}>} series
+ *   series-level folders; excluded: left out by notSeries
+ * @property {number} seriesCount     series a run makes
+ */
+
+/**
+ * @typedef {'series'|'order'|'date'|'location'|'year'|'title'} LayoutField
+ * @typedef {Object} LayoutChange
+ * @property {number} id
+ * @property {string} filepath
+ * @property {Partial<Record<LayoutField, {from: string|number|null, to: string|number|null, edited: boolean}>>} fields
+ *   edited: the user's edit still shows instead
+ */
+
+/**
+ * layout:diff(layout?): what --reapply-layout would change (default: the stored layout)
+ * @typedef {Object} LayoutDiff
+ * @property {LibraryLayout} layout
+ * @property {number} sermons
+ * @property {number} changed
+ * @property {Record<LayoutField, number>} fields
+ * @property {number} seriesCreated
+ * @property {number} seriesRenamed
+ * @property {number} seriesRemoved
+ * @property {number} notInLayout
+ * @property {LayoutChange[]} changes   first 500
+ * @property {{created: Array<{folder: string, name: string}>, renamed: Array<{folder: string, from: string, to: string}>,
+ *   removed: Array<{folder: string, name: string}>}} series
+ * @property {string[]} notInLayoutFiles
+ */
+
+/**
+ * @typedef {'filename'|'folder'|'document'|null} PreachedSourceKind
  */
 
 module.exports = {};

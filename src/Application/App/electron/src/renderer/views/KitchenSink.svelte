@@ -39,6 +39,9 @@
   import Dialog from '../lib/components/Dialog.svelte';
   import LogConsole from '../lib/domain/LogConsole.svelte';
   import FolderTreeChecklist from '../lib/domain/FolderTreeChecklist.svelte';
+  import LayoutEditor from '../lib/domain/LayoutEditor.svelte';
+  import LayoutPreview from '../lib/domain/LayoutPreview.svelte';
+  import type { LayoutPreview as Preview, LayoutSuggestion, LibraryLayout } from '../lib/types';
   import { toast } from '../lib/stores/toasts.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
 
@@ -57,6 +60,38 @@
     { name: 'Romans', path: '/a/r', relativePath: 'a/r', depth: 1 },
     { name: 'Holidays', path: '/h', relativePath: 'h', depth: 0 },
   ];
+
+  // The library layout editor and preview, with stub data
+  let layout = $state<LibraryLayout>({
+    version: 1, mode: 'levels', levels: ['location', 'year', 'series'], notSeries: [], seriesName: 'folder',
+    filename: { date: 'YMD', title: true },
+  });
+  const suggestion: LayoutSuggestion = {
+    layout: { version: 1, mode: 'levels', levels: ['location', 'year', 'series'], notSeries: [], seriesName: 'folder', filename: { date: 'YMD', title: true } },
+    confidence: { levels: ['high', 'high', 'low'], date: 'high' },
+    dateOrder: 'YMD', dateAmbiguous: null, dateExample: null, dateMatched: 3, documents: 4,
+    examples: ['Grace Church/2019/Romans/2019-03-04 Romans 1.docx', 'Grace Church/2019/Easter.docx'],
+  };
+  const field = (asked: boolean, unmatched: number, files: string[] = []) => ({ asked, matched: 4 - unmatched, unmatched, unmatchedFiles: files });
+  const layoutPreview: Preview = {
+    layout: suggestion.layout, documents: 5, indexed: 4, notIndexed: 1, notIndexedFiles: ['.drafts/Old.docx'],
+    rows: [
+      { relative: 'Grace Church/2019/Romans/2019-03-04 Romans 1.docx', series: 'Romans', seriesFolder: 'Grace Church/2019/Romans', location: 'Grace Church', year: 2019, date: '2019-03-04', title: 'Romans 1', order: null, warnings: [] },
+      { relative: 'Grace Church/2019/Romans/2018-12-30 Romans 2.docx', series: 'Romans', seriesFolder: 'Grace Church/2019/Romans', location: 'Grace Church', year: 2018, date: '2018-12-30', title: 'Romans 2', order: null, warnings: ['yearMismatch'] },
+      { relative: 'Grace Church/2019/Easter.docx', series: null, seriesFolder: null, location: 'Grace Church', year: 2019, date: null, title: 'Easter', order: null, warnings: [] },
+      { relative: 'Welcome.docx', series: null, seriesFolder: null, location: null, year: null, date: null, title: 'Welcome', order: null, warnings: [] },
+    ],
+    fields: {
+      series: field(true, 2), location: field(true, 1, ['Welcome.docx']), year: field(true, 1, ['Welcome.docx']),
+      date: field(true, 2, ['Grace Church/2019/Easter.docx', 'Welcome.docx']), title: field(true, 0), order: field(true, 2),
+    },
+    warnings: { yearMismatch: { count: 1, files: ['Grace Church/2019/Romans/2018-12-30 Romans 2.docx'] } },
+    series: [
+      { folder: 'Grace Church/2019/Misc', name: 'Misc', documents: 1, excluded: true },
+      { folder: 'Grace Church/2019/Romans', name: 'Romans', documents: 2, excluded: false },
+    ],
+    seriesCount: 1,
+  };
 
   let dialogOpen = $state(false);
   let selected = $state<number | null>(2);
@@ -157,6 +192,12 @@
       <h3>Domain</h3>
       <LogConsole lines={[{ id: 1, level: 'info', text: 'Indexing 3 documents', stream: 'stdout' }, { id: 2, level: 'warning', text: 'No date in footer', stream: 'stdout' }, { id: 3, level: 'error', text: 'Traceback…', stream: 'stderr' }, { id: 4, level: 'success', text: 'Indexing complete', stream: 'app' }]} />
       <FolderTreeChecklist label="Folders" {folders} {checked} onchange={(next) => (checked = next)} />
+    </section>
+
+    <section>
+      <h3>Library layout</h3>
+      <LayoutEditor bind:layout folder={undefined} {suggestion} preview={layoutPreview} />
+      <LayoutPreview folder={undefined} {layout} data={layoutPreview} />
     </section>
   </div>
 {/snippet}

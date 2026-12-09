@@ -9,7 +9,7 @@
 
 const fts = require('../fts');
 const {
-  FILTER_SQL, filterParams, intOption, sortOption, sermonRowsById, asciiLower, byDate, uniqueNames,
+  FILTER_SQL, DATE_KEY_SQL, filterParams, intOption, sortOption, sermonRowsById, asciiLower, byDate, uniqueNames,
 } = require('./common');
 const { passageHits, countByRole, toPassageRef, overlapMatches } = require('./passage');
 const { suggestText } = require('./suggest');
@@ -24,7 +24,7 @@ const MAX_SERIES_ENTITIES = 5;
 // Every sermon matching, with its bm25 score (ranked and paged in JS: the
 // library is a few hundred sermons, and facets need the whole set anyway)
 const TEXT_MATCH_SQL = `
-SELECT sermons_fts.rowid AS id, ${fts.BM25_SQL} AS score, s.preached_date, s.title
+SELECT sermons_fts.rowid AS id, ${fts.BM25_SQL} AS score, ${DATE_KEY_SQL} AS date_key, s.title
 FROM sermons_fts
 JOIN v_sermons s ON s.id = sermons_fts.rowid
 WHERE sermons_fts MATCH :match AND ${FILTER_SQL}
@@ -46,9 +46,9 @@ WHERE sermons_fts MATCH :match AND rowid IN (SELECT value FROM json_each(:ids))
 const FACETS_SQL = `
 WITH ids(id) AS (SELECT DISTINCT value FROM json_each(:ids)),
 picked AS (SELECT s.* FROM v_sermons s JOIN ids ON ids.id = s.id)
-SELECT 'year' AS facet, CAST(substr(preached_date, 1, 4) AS INTEGER) AS value, NULL AS label,
+SELECT 'year' AS facet, preached_year AS value, NULL AS label,
        NULL AS extra, COUNT(*) AS count
-FROM picked WHERE preached_date IS NOT NULL GROUP BY 2
+FROM picked WHERE preached_year IS NOT NULL GROUP BY 2
 UNION ALL
 SELECT 'location', preached_location, NULL, NULL, COUNT(*)
 FROM picked WHERE preached_location IS NOT NULL AND preached_location != '' GROUP BY 2
@@ -101,7 +101,7 @@ function textSearch(svc, text, { params, sort, limit, offset, keep = null }) {
   if (keep) rows = rows.filter((r) => keep(r.id));
   if (sort === 'newest' || sort === 'oldest') {
     const dir = sort === 'newest' ? -1 : 1;
-    rows.sort((a, b) => byDate(a.preached_date, b.preached_date, dir) || a.score - b.score || a.id - b.id);
+    rows.sort((a, b) => byDate(a.date_key, b.date_key, dir) || a.score - b.score || a.id - b.id);
   } else {
     rows.sort((a, b) => a.score - b.score || a.id - b.id);
   }

@@ -64,10 +64,18 @@ const compareText = (a: string | null, b: string | null) => {
   return (a ?? '').localeCompare(b ?? '', 'en', { sensitivity: 'base', numeric: true });
 };
 
+/**
+ * What a row sorts on by date: its date, or with only a year that year after
+ * its dated sermons ('2019-99'), as the query layer sorts (common.js dateKey).
+ */
+export function dateSortKey(row: Pick<SermonRow, 'preachedDate' | 'year'>): string | null {
+  return row.preachedDate ?? (row.year === null ? null : `${row.year}-99`);
+}
+
 function sortValue(row: SermonRow, key: SortKey): string | null {
   switch (key) {
     case 'date':
-      return row.preachedDate;
+      return dateSortKey(row);
     case 'title':
       return row.title || row.filename;
     case 'mainText':
@@ -91,7 +99,7 @@ export function sortSermons(rows: SermonRow[], key: SortKey, dir: SortDir): Serm
     if (!va !== !vb) return va ? -1 : 1;
     let order = va && vb ? sign * compareText(va, vb) : 0;
     if (order === 0 && key === 'series') order = (a.seriesOrder ?? 1e9) - (b.seriesOrder ?? 1e9);
-    if (order === 0 && key !== 'date') order = compareText(b.preachedDate, a.preachedDate);
+    if (order === 0 && key !== 'date') order = compareText(dateSortKey(b), dateSortKey(a));
     if (order === 0) order = compareText(a.title, b.title) || a.id - b.id;
     return order;
   });

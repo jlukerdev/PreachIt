@@ -177,7 +177,9 @@ def test_legacy_database_upgrades_to_current_with_data_intact(db_path):
     assert run_migrations(conn, db_path) == (0, CURRENT_VERSION)
 
     assert get_schema_version(conn) == CURRENT_VERSION
-    assert conn.execute("SELECT * FROM sermons ORDER BY id").fetchall() == before["sermons"]
+    # (v9 adds preached_year: no date here, so none)
+    assert [row[:-1] for row in conn.execute("SELECT * FROM sermons ORDER BY id")] == before["sermons"]
+    assert conn.execute("SELECT preached_year FROM sermons").fetchall() == [(None,)] * len(before["sermons"])
     # The theme lives on as a raw term and a topic; the old tables are gone
     assert conn.execute("SELECT sermon_id, kind, raw FROM sermon_raw_themes").fetchall() == [(7, "theme", "Grace")]
     assert conn.execute(
@@ -366,7 +368,8 @@ def test_v8_drops_the_old_tables_and_reports_data_only_they_held(db_path):
     conn.commit()
     messages = []
 
-    assert run_migrations(conn, db_path, output=lambda m, level="info": messages.append((level, m))) == (7, 8)
+    assert run_migrations(conn, db_path, output=lambda m, level="info": messages.append((level, m)),
+                          migrations=MIGRATIONS[:8]) == (7, 8)
 
     assert not DROPPED_TABLES & tables(conn)
     assert not conn.execute(
@@ -418,6 +421,48 @@ def test_v8_without_orphans_is_quiet(db_path):
     messages = []
     run_migrations(conn, None, output=lambda m, level="info": messages.append((level, m)))
     assert not [m for level, m in messages if level == "warning"]
+    conn.close()
+
+
+# ---------------------------------------------------------------- v9: a year without a date
+
+def test_v9_backfills_preached_year_from_the_date(db_path):
+    conn = connect(db_path)
+    run_migrations(conn, None, migrations=MIGRATIONS[:8])
+    conn.executemany(
+        "INSERT INTO sermons (id, filename, filepath, file_hash, preached_date) VALUES (?, ?, ?, 'h', ?)",
+        [(1, "a.docx", "a.docx", "2019-03-04"), (2, "b.docx", "b.docx", None),
+         (3, "c.docx", "c.docx", "March 2019"), (4, "d.docx", "d.docx", "2020")],
+    )
+    conn.commit()
+    assert run_migrations(conn, None) == (8, 9)
+    assert conn.execute("SELECT id, preached_year FROM sermons ORDER BY id").fetchall() == [
+        (1, 2019), (2, None), (3, None), (4, 2020)]
+    conn.close()
+
+
+def test_v9_view_year_follows_the_date_its_edit_and_the_indexed_year(db_path):
+    conn = connect(db_path)
+    run_migrations(conn, None)
+    conn.executemany(
+        "INSERT INTO sermons (id, filename, filepath, file_hash, preached_date, preached_year) "
+        "VALUES (?, ?, ?, 'h', ?, ?)",
+        [(1, "a.docx", "a.docx", "2019-03-04", 2019),   # dated
+         (2, "b.docx", "b.docx", None, 2018),           # year only
+         (3, "c.docx", "c.docx", None, None),           # undated
+         (4, "d.docx", "d.docx", None, 2017),           # year only, date entered by the user
+         (5, "e.docx", "e.docx", "2016-01-01", 2016)],  # date cleared by the user
+    )
+    conn.executemany(
+        "INSERT INTO sermon_overrides (sermon_id, field, value, updated_at) VALUES (?, 'preached_date', ?, 'x')",
+        [(4, "2021-05-06"), (5, None)])
+    conn.commit()
+    rows = conn.execute(
+        "SELECT id, preached_date, preached_year, indexed_preached_year FROM v_sermons ORDER BY id").fetchall()
+    assert rows == [(1, "2019-03-04", 2019, 2019), (2, None, 2018, 2018), (3, None, None, None),
+                    (4, "2021-05-06", 2021, 2017), (5, None, None, 2016)]
+    # The search view still reads it
+    conn.execute("INSERT INTO sermons_fts (sermons_fts) VALUES ('rebuild')")
     conn.close()
 
 

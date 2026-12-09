@@ -23,7 +23,7 @@ function detail(overrides: Partial<Detail> = {}): Detail {
     preachedDate: '2023-03-12',
     year: 2023,
     preachedLocation: 'OGBC',
-    indexed: { title: 'Hope in Suffering', summary: 'Paul contrasts present suffering with future glory.', preachedDate: '2023-03-12', preachedLocation: 'OGBC' },
+    indexed: { title: 'Hope in Suffering', summary: 'Paul contrasts present suffering with future glory.', preachedDate: '2023-03-12', preachedYear: 2023, preachedLocation: 'OGBC' },
     edited: false,
     editedFields: [],
     archived: false,
@@ -124,6 +124,36 @@ describe('SermonDetail', () => {
     expect(screen.getByText('Wait with patience')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Other scripture/ }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByRole('link', { name: 'Hope' }).getAttribute('href')).toBe('#/topics?t=Hope&sermon=1');
+  });
+
+  it('shows the year, with a hint, when a sermon has no exact date', async () => {
+    current = detail({
+      preachedDate: null, year: 2019,
+      indexed: { title: 'Hope in Suffering', summary: 'S', preachedDate: null, preachedYear: 2019, preachedLocation: 'OGBC' },
+    });
+    mount();
+    await screen.findByRole('heading', { name: 'Hope in Suffering' });
+    expect(screen.getByText('2019 (no exact date)')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('Leave empty for 2019, no exact date')).toBeTruthy();
+  });
+
+  it('says quietly where the date, location and title came from, leaving out an edited value', async () => {
+    current = detail({ preachedSource: { date: 'filename', location: 'folder', year: 'filename', title: 'document' } });
+    mount();
+    await screen.findByRole('heading', { name: 'Hope in Suffering' });
+    expect(screen.getByText('Date from the file name · location from the folder · title from the document')).toBeTruthy();
+    cleanup();
+    current = detail({ preachedSource: { date: 'filename', location: 'folder', year: 'filename', title: 'document' }, edited: true, editedFields: ['title', 'preached_date'] });
+    mount();
+    await screen.findByRole('heading', { name: 'Hope in Suffering' });
+    expect(screen.getByText('Location from the folder')).toBeTruthy();
+    // Indexed before folder layouts: nothing to say
+    cleanup();
+    current = detail({ preachedSource: null });
+    mount();
+    await screen.findByRole('heading', { name: 'Hope in Suffering' });
+    expect(screen.queryByText(/from the file name|from the folder|from the document/)).toBeNull();
   });
 
   it('edits the title as an override, tracks dirty, and reverts', async () => {

@@ -20,13 +20,17 @@ const ROLES = ['main', 'reading', 'supporting', 'mention'];
 /**
  * WHERE clause over `s` (a v_sermons row) applying Filters; bind the named
  * parameters from filterParams(). Reads effective (edited) date/location.
+ * A sermon with a year but no date (preached_year) counts in that year and
+ * in a date range whose years include it; undated means neither.
  */
 const FILTER_SQL = `(
     (:f_archived = 1 OR IFNULL(s.archived, 0) = 0)
-    AND (:f_years IS NULL OR CAST(substr(s.preached_date, 1, 4) AS INTEGER) IN (SELECT value FROM json_each(:f_years)))
-    AND (:f_undated = 0 OR s.preached_date IS NULL)
-    AND (:f_from IS NULL OR s.preached_date >= :f_from)
-    AND (:f_to IS NULL OR s.preached_date <= :f_to)
+    AND (:f_years IS NULL OR s.preached_year IN (SELECT value FROM json_each(:f_years)))
+    AND (:f_undated = 0 OR (s.preached_date IS NULL AND s.preached_year IS NULL))
+    AND (:f_from IS NULL OR s.preached_date >= :f_from
+         OR (s.preached_date IS NULL AND s.preached_year >= CAST(substr(:f_from, 1, 4) AS INTEGER)))
+    AND (:f_to IS NULL OR s.preached_date <= :f_to
+         OR (s.preached_date IS NULL AND s.preached_year <= CAST(substr(:f_to, 1, 4) AS INTEGER)))
     AND (:f_locations IS NULL OR s.preached_location IN (SELECT value FROM json_each(:f_locations)))
     AND (:f_series IS NULL OR s.series_id IN (SELECT value FROM json_each(:f_series)))
     AND (:f_books IS NULL OR EXISTS (
@@ -133,7 +137,7 @@ function sortOption(value, allowed, fallback) {
  */
 const SERMON_ROWS_SQL = `
 WITH picked AS (
-    SELECT s.id, s.title, s.filename, s.preached_date, s.preached_location,
+    SELECT s.id, s.title, s.filename, s.preached_date, s.preached_year, s.preached_location,
            s.series_id, s.series_order, s.archived, s.edited_fields
     FROM v_sermons s
     WHERE ${FILTER_SQL}
@@ -181,7 +185,13 @@ function uniqueNames(names) {
   });
 }
 
-const yearOf = (date) => (date && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null);
+/**
+ * What sermons sort on by date: the date, or for a sermon with only a year,
+ * that year after its dates ('2019-99'); null (last) for undated sermons.
+ * DATE_KEY_SQL is the same over `s` (a v_sermons row).
+ */
+const dateKey = (date, year) => date ?? (year === null || year === undefined ? null : `${year}-99`);
+const DATE_KEY_SQL = "COALESCE(s.preached_date, s.preached_year || '-99')";
 
 /** @returns {SermonRow} */
 function toSermonRow(row) {
@@ -191,7 +201,7 @@ function toSermonRow(row) {
     title: row.title,
     filename: row.filename,
     preachedDate: row.preached_date ?? null,
-    year: yearOf(row.preached_date),
+    year: row.preached_year ?? null,
     preachedLocation: row.preached_location ?? null,
     seriesId: row.series_id ?? null,
     seriesName: row.series_name ?? null,
@@ -245,22 +255,24 @@ const byTextNoCase = (a, b) => byText(a == null ? a : a.toLowerCase(), b == null
 const byNumber = (a, b) => (a === b ? 0 : a === null || a === undefined ? 1
   : b === null || b === undefined ? -1 : a - b);
 
+const key = (row) => dateKey(row.preachedDate, row.year);
+
 /**
- * Comparator for rows with preachedDate/title/id (and series fields for 'series').
+ * Comparator for rows with preachedDate/year/title/id (and series fields for 'series').
  * @param {string} sort 'newest' | 'oldest' | 'title' | 'series'
  */
 function rowComparator(sort) {
   switch (sort) {
     case 'oldest':
-      return (a, b) => byDate(a.preachedDate, b.preachedDate, 1) || byText(a.title, b.title) || a.id - b.id;
+      return (a, b) => byDate(key(a), key(b), 1) || byText(a.title, b.title) || a.id - b.id;
     case 'title':
-      return (a, b) => byTextNoCase(a.title, b.title) || byDate(a.preachedDate, b.preachedDate, -1) || a.id - b.id;
+      return (a, b) => byTextNoCase(a.title, b.title) || byDate(key(a), key(b), -1) || a.id - b.id;
     case 'series':
       return (a, b) => byTextNoCase(a.seriesName, b.seriesName) || byNumber(a.seriesOrder, b.seriesOrder)
-        || byDate(a.preachedDate, b.preachedDate, 1) || byText(a.filename, b.filename) || a.id - b.id;
+        || byDate(key(a), key(b), 1) || byText(a.filename, b.filename) || a.id - b.id;
     case 'newest':
     default:
-      return (a, b) => byDate(a.preachedDate, b.preachedDate, -1) || byText(a.title, b.title) || a.id - b.id;
+      return (a, b) => byDate(key(a), key(b), -1) || byText(a.title, b.title) || a.id - b.id;
   }
 }
 
@@ -286,7 +298,8 @@ module.exports = {
   sermonRowsById,
   toSermonRow,
   uniqueNames,
-  yearOf,
+  dateKey,
+  DATE_KEY_SQL,
   byDate,
   byText,
   rowComparator,

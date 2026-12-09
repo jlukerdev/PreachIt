@@ -8,6 +8,7 @@ import {
   filterOptions,
   filterSermons,
   sortSermons,
+  dateSortKey,
 } from '../../src/Application/App/electron/src/renderer/lib/sermon-filter';
 import { toggleFolder, markerChanges } from '../../src/Application/App/electron/src/renderer/lib/folders';
 import { LineBuffer, parseLine, describeSummary } from '../../src/Application/App/electron/src/renderer/lib/indexer-output';
@@ -16,6 +17,8 @@ import {
   formatDate,
   formatMonth,
   formatRange,
+  formatPreached,
+  formatSeriesRange,
   joinPath,
   pathPlaceholders,
   plural,
@@ -102,6 +105,15 @@ describe('sermon filtering', () => {
     expect(ids(sortSermons(ROWS, 'title', 'asc'))[0]).toBe(3);
   });
 
+  it('sorts a sermon with only a year after that year\'s dated sermons', () => {
+    const withYear = [...ROWS, row({ id: 6, title: 'Year only', year: 2023 })];
+    expect(ids(sortSermons(withYear, 'date', 'asc'))).toEqual([3, 5, 1, 6, 2, 4]);
+    expect(ids(sortSermons(withYear, 'date', 'desc'))).toEqual([2, 6, 1, 5, 3, 4]);
+    expect(dateSortKey({ preachedDate: null, year: 2023 })).toBe('2023-99');
+    expect(dateSortKey({ preachedDate: null, year: null })).toBeNull();
+    expect(filterSermons(withYear, { ...EMPTY_FILTER, year: 2023 }).map((r) => r.id)).toEqual([1, 6]);
+  });
+
   it('lists filter options with counts, archived per the switch', () => {
     const options = filterOptions(ROWS, false);
     expect(options.years).toEqual([
@@ -179,6 +191,20 @@ describe('indexer output', () => {
     expect(describeSummary({ new: 2, updated: 1, skipped: 250, errors: 1 })).toBe('2 new, 1 updated, 250 skipped, 1 error');
     expect(describeSummary({ updated: 3, skipped: 0, errors: 0, calls: 3 })).toBe('3 updated, 0 skipped, 0 errors, 3 Claude calls');
   });
+
+  it('reads and describes --reapply-layout\'s summary', () => {
+    const data = {
+      sermons: 340, changed: 12, fields: { series: 3, order: 0, date: 5, location: 1, year: 5, title: 0 },
+      seriesCreated: 2, seriesRenamed: 1, seriesRemoved: 0, notInLayout: 0, mode: 'reapply-layout',
+    };
+    expect(parseLine(JSON.stringify({ type: 'reapply-layout', level: 'info', payload: 'Applied', data }))).toEqual({
+      kind: 'summary', level: 'info', text: 'Applied', data,
+    });
+    expect(describeSummary(data)).toBe('12 of 340 sermons changed (3 series, 5 dates, 1 location, 5 years); series: 2 new, 1 renamed, 0 removed');
+    expect(describeSummary({ ...data, changed: 0, fields: {}, seriesCreated: 0, seriesRenamed: 0, notInLayout: 4 })).toBe(
+      '0 of 340 sermons changed; series: 0 new, 0 renamed, 0 removed; 4 not in the library by this layout (left as they were)',
+    );
+  });
 });
 
 describe('snippets', () => {
@@ -202,6 +228,20 @@ describe('format', () => {
     expect(formatRange('2021-05-02', '2021-05-30')).toBe('May 2021');
     expect(formatRange('2021-05-02', '2022-01-01')).toBe('May 2021 – Jan 2022');
     expect(formatRange(null, null)).toBe('');
+  });
+
+  it('shows the year when a sermon has no date', () => {
+    expect(formatPreached('2023-03-01', 2023)).toBe('Mar 1, 2023');
+    expect(formatPreached(null, 2019)).toBe('2019');
+    expect(formatPreached(null, 2019, '', { withHint: true })).toBe('2019 (no exact date)');
+    expect(formatPreached(null, null, '—')).toBe('—');
+    expect(formatSeriesRange({ firstDate: '2021-05-02', lastDate: '2022-01-01', firstYear: 2021, lastYear: 2022 }))
+      .toBe('May 2021 – Jan 2022');
+    // A year-only sermon outside the dates: the span in years
+    expect(formatSeriesRange({ firstDate: '2021-05-02', lastDate: '2022-01-01', firstYear: 2019, lastYear: 2022 }))
+      .toBe('2019 – 2022');
+    expect(formatSeriesRange({ firstDate: null, lastDate: null, firstYear: 2019, lastYear: 2019 })).toBe('2019');
+    expect(formatSeriesRange({ firstDate: null, lastDate: null, firstYear: null, lastYear: null })).toBe('');
   });
 
   it('speaks the platform', () => {

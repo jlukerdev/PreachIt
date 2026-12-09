@@ -2,14 +2,14 @@
 // progress, the log, and the controls. Lives for the app's lifetime so a
 // run keeps reporting whichever view is showing.
 
-import { bridge, check, db } from '../api';
+import { bridge, check, db, unwrap } from '../api';
 import { describeSummary, LineBuffer, parseLine, type IndexerSummary, type LogLine, type Progress } from '../indexer-output';
-import type { IndexerComplete, IndexerOptions } from '../types';
+import type { IndexerComplete, IndexerOptions, LibraryLayout } from '../types';
 import { app, invalidate, refreshDatabaseState } from './app.svelte';
 import { confirm } from './dialogs.svelte';
 import { toast } from './toasts.svelte';
 
-export type IndexMode = 'normal' | 'rebuild-search' | 'reparse-scripture' | 'reindex' | 'reanalyze-roles';
+export type IndexMode = 'normal' | 'rebuild-search' | 'reparse-scripture' | 'reindex' | 'reanalyze-roles' | 'reapply-layout';
 
 export const INDEX_MODES: Array<{ value: IndexMode; label: string; description: string; claude: 'never' | 'when-on' | 'always' }> = [
   { value: 'normal', label: 'Normal', description: 'New and changed documents only.', claude: 'when-on' },
@@ -32,6 +32,12 @@ export const INDEX_MODES: Array<{ value: IndexMode; label: string; description: 
     claude: 'when-on',
   },
   {
+    value: 'reapply-layout',
+    label: 'Re-apply the library layout',
+    description: 'Work out every sermon’s series, order, date, place and title again from its folder and file name, as the library layout says. No documents read, no Claude calls; a backup is made first and your edits are kept.',
+    claude: 'never',
+  },
+  {
     value: 'reanalyze-roles',
     label: 'Re-analyze scripture roles',
     description: 'Ask Claude which references are main texts, readings, supporting or mentions: one call per sermon that isn’t archived.',
@@ -45,6 +51,7 @@ const MODE_OPTIONS: Record<IndexMode, Partial<IndexerOptions>> = {
   'reparse-scripture': { reparseScripture: true },
   reindex: { reindex: true },
   'reanalyze-roles': { reanalyze: true, reanalyzeOnly: 'scripture-roles' },
+  'reapply-layout': { reapplyLayout: true },
 };
 
 export type RunStatus =
@@ -123,13 +130,43 @@ function exitReason(data: IndexerComplete): string {
   return data.signal || 'the indexer did not start';
 }
 
+// The setup run storing the library layout (storeLibraryLayout), waiting for its end
+let layoutSetup: { resolve: () => void; reject: (error: Error) => void } | null = null;
+// A setup run picked up after a window reload: nobody waits for it
+let reloadedSetup = false;
+
 async function handleComplete(data: IndexerComplete) {
   for (const [stream, rest] of buffer.flush()) handleLine(rest, stream as 'stdout' | 'stderr');
   const stopped = indexer.stopRequested;
   const step = indexer.topicStep;
+  const setup = layoutSetup;
+  layoutSetup = null;
+  const orphanSetup = reloadedSetup;
+  reloadedSetup = false;
   indexer.running = false;
   indexer.stopRequested = false;
   indexer.topicStep = null;
+
+  if (setup) {
+    // Its caller reports the outcome: no toast here
+    if (data.code === 0) {
+      indexer.status = 'idle';
+      addLine('Library layout saved', 'success');
+    } else {
+      // The schema steps that ran are kept: it is the layout that wasn't stored
+      indexer.status = 'failed';
+      indexer.failure = stopped ? 'stopped' : exitReason(data);
+    }
+    // The indexer's own error says why (e.g. sermons under another layout)
+    const reason = [...indexer.lines].reverse().find((l) => l.level === 'error')?.text;
+    if (data.code !== 0) addLine(`Saving the library layout failed (${indexer.failure})`, 'error');
+    await refreshDatabaseState();
+    indexer.upgrading = false;
+    invalidate();
+    if (data.code === 0) setup.resolve();
+    else setup.reject(new Error(reason ?? `the indexer stopped (${indexer.failure})`));
+    return;
+  }
 
   if (step) {
     const what = step === 'propose' ? 'The topic proposal' : 'Applying the topics';
@@ -148,6 +185,18 @@ async function handleComplete(data: IndexerComplete) {
       addLine(`${what} failed (${indexer.failure})`, 'error');
       toast.error(`${what} failed${last ? `: ${last.text}` : ` (${indexer.failure})`}`);
     }
+  } else if (orphanSetup && data.migrateOnly) {
+    if (data.code === 0) {
+      indexer.status = 'idle';
+      addLine('Library layout saved', 'success');
+      toast.success('Library layout saved');
+    } else {
+      indexer.status = 'failed';
+      indexer.failure = stopped ? 'stopped' : exitReason(data);
+      const last = [...indexer.lines].reverse().find((l) => l.level === 'error');
+      addLine(`Saving the library layout failed (${indexer.failure})`, 'error');
+      toast.error(`Saving the library layout failed${last ? `: ${last.text}` : ` (${indexer.failure})`}`);
+    }
   } else if (data.migrateOnly) {
     if (data.code === 0) {
       indexer.status = 'upgraded';
@@ -161,8 +210,9 @@ async function handleComplete(data: IndexerComplete) {
     }
   } else if (data.code === 0) {
     indexer.status = 'complete';
-    addLine('Indexing complete', 'success');
-    toast.success(indexer.summary ? `Indexing complete: ${describeSummary(indexer.summary)}` : 'Indexing complete');
+    const what = indexer.mode === 'reapply-layout' ? 'Library layout applied' : 'Indexing complete';
+    addLine(what, 'success');
+    toast.success(indexer.summary ? `${what}: ${describeSummary(indexer.summary)}` : what);
   } else if (stopped) {
     indexer.status = 'stopped';
     addLine('Indexing stopped', 'warning');
@@ -199,6 +249,8 @@ export async function initIndexer() {
     indexer.upgrading = status.migrateOnly;
     indexer.status = status.migrateOnly ? 'upgrading' : 'running';
     indexer.topicStep = status.topicStep ?? null;
+    if (status.kind === 'reapply-layout') indexer.mode = 'reapply-layout';
+    reloadedSetup = status.kind === 'layout-setup';
   }
 }
 
@@ -213,9 +265,15 @@ async function sermonCount(): Promise<number | null> {
 
 /**
  * Start an indexing run in `mode`. Checks the settings first and asks before
- * a run that calls Claude for every sermon. Resolves false if not started.
+ * a run that calls Claude for every sermon, or that re-applies the layout to
+ * every sermon (unless `confirmed`: the caller has shown what changes).
+ * `libraryLayout`: the layout for this run, stored when it succeeds (for
+ * 'reapply-layout', or a first run). Resolves false if not started.
  */
-export async function startIndexing(mode: IndexMode): Promise<boolean> {
+export async function startIndexing(
+  mode: IndexMode,
+  { libraryLayout, confirmed = false }: { libraryLayout?: LibraryLayout; confirmed?: boolean } = {},
+): Promise<boolean> {
   const config = app.config;
   if (indexer.running || !config) return false;
   if (app.schema?.newerThanApp) {
@@ -231,7 +289,8 @@ export async function startIndexing(mode: IndexMode): Promise<boolean> {
     toast.error('Re-analyzing scripture roles calls Claude. Turn on Claude in Settings → AI first.');
     return false;
   }
-  if (claudeOn && !config.hasApiKey && mode !== 'rebuild-search' && mode !== 'reparse-scripture') {
+  const usesClaude = INDEX_MODES.find((m) => m.value === mode)?.claude !== 'never';
+  if (claudeOn && !config.hasApiKey && usesClaude) {
     toast.error('Claude is on but there is no API key. Add one in Settings → AI, or turn Claude off.');
     return false;
   }
@@ -253,6 +312,15 @@ export async function startIndexing(mode: IndexMode): Promise<boolean> {
     });
     if (!ok) return false;
   }
+  if (mode === 'reapply-layout' && !confirmed) {
+    const count = await sermonCount();
+    const ok = await confirm({
+      title: 'Re-apply the library layout?',
+      message: `Series, order, dates, places and titles are worked out again from the folders and file names of ${count === null ? 'every sermon' : `all ${count} sermons`}. A backup of the database is made first; your edits, topics and archived sermons are kept.`,
+      confirmLabel: 'Re-apply',
+    });
+    if (!ok) return false;
+  }
 
   indexer.mode = mode;
   beginRun(false);
@@ -262,9 +330,11 @@ export async function startIndexing(mode: IndexMode): Promise<boolean> {
       bridge().startIndexer({
         sermonFolder: config.sermonFolder,
         databaseLocation: config.databaseLocation,
-        enableClaudeIntegration: claudeOn,
+        enableClaudeIntegration: claudeOn && usesClaude,
         reindex: false,
         ...MODE_OPTIONS[mode],
+        // a copy: IPC can't clone a $state proxy
+        ...(libraryLayout ? { libraryLayout: JSON.parse(JSON.stringify(libraryLayout)) as LibraryLayout } : {}),
       }),
     );
     return true;
@@ -335,6 +405,42 @@ export async function stopIndexing() {
     indexer.stopRequested = false;
     toast.error(`Could not stop the indexer: ${(error as Error).message}`);
   }
+}
+
+/**
+ * Store the library's layout in the configured database (first-run setup,
+ * docs/library-layout-plan.md 4.3). An open, current database takes it at
+ * once; otherwise the indexer creates (or upgrades) the database and stores
+ * it, and this resolves when that run has finished. Throws with the reason
+ * it couldn't be stored (e.g. sermons indexed under another layout).
+ */
+export async function storeLibraryLayout(layout: LibraryLayout): Promise<void> {
+  if (indexer.running) throw new Error(EDIT_BLOCKED_REASON);
+  // Set up before the call, so none of the run's output or its end is missed
+  const done = new Promise<void>((resolve, reject) => {
+    layoutSetup = { resolve, reject };
+  });
+  beginRun(true);
+  addLine('Saving the library layout (creating the library database if there is none yet)', 'info');
+  const undo = () => {
+    layoutSetup = null;
+    indexer.running = false;
+    indexer.upgrading = false;
+    indexer.status = 'idle';
+  };
+  let result: { saved: true; layout: LibraryLayout } | { started: true };
+  try {
+    result = await unwrap(bridge().storeLibraryLayout(JSON.parse(JSON.stringify(layout)) as LibraryLayout));
+  } catch (error) {
+    undo();
+    throw error;
+  }
+  if ('saved' in result) {
+    undo();
+    invalidate();
+    return;
+  }
+  await done;
 }
 
 /** Upgrade the open database's schema (the indexer with migrateOnly) */

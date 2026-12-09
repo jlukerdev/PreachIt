@@ -26,7 +26,7 @@
   import { href, navigateHash } from '../router.svelte';
   import { topicsHref } from '../topic-links';
   import { pageForRefs } from '../scripture-links';
-  import { ROLE_LABELS, formatDate, plural, shortcutLabel } from '../format';
+  import { ROLE_LABELS, formatPreached, plural, shortcutLabel } from '../format';
   import type { IconComponent } from '../icons';
   import type { PassageHit, SearchResult, TextHit } from '../types';
 
@@ -333,7 +333,7 @@
                       <span class="sub"><Highlight html={hit.snippet} /></span>
                     {/if}
                   </span>
-                  <span class="date tabular">{formatDate(hit.preachedDate, '')}</span>
+                  <span class="date tabular">{formatPreached(hit.preachedDate, hit.year, '')}</span>
                 {/if}
               {:else}
                 {@const Icon = option.icon}

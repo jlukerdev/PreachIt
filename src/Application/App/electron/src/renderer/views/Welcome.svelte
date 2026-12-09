@@ -1,9 +1,10 @@
 <!--
   First-run setup (#/welcome), shown instead of the app shell: choose the
-  sermon folder and where the library database lives, mark series folders,
-  index, then land on the Overview. Each choice is saved as it is made, so
-  leaving halfway keeps what was chosen. Finishing or skipping sets
-  `setupComplete`, after which the app opens normally.
+  sermon folder and where the library database lives, say how the library
+  is organized (its layout, stored in the database; or series folders
+  marked by hand), index, then land on the Overview. Each choice is saved
+  as it is made, so leaving halfway keeps what was chosen. Finishing or
+  skipping sets `setupComplete`, after which the app opens normally.
 -->
 <script lang="ts" module>
   // Survives leaving the page (a shortcut, Back) while the first run goes on
@@ -24,22 +25,26 @@
   import InlineAlert from '../lib/components/InlineAlert.svelte';
   import ProgressBar from '../lib/components/ProgressBar.svelte';
   import Spinner from '../lib/components/Spinner.svelte';
+  import LayoutEditor from '../lib/domain/LayoutEditor.svelte';
+  import LayoutPreview from '../lib/domain/LayoutPreview.svelte';
+  import Skeleton from '../lib/components/Skeleton.svelte';
   import SeriesFolders from '../lib/domain/SeriesFolders.svelte';
   import ApiKeyField from '../lib/domain/ApiKeyField.svelte';
   import { bridge, db } from '../lib/api';
   import { app, updateConfig } from '../lib/stores/app.svelte';
-  import { indexer, startIndexing, stopIndexing } from '../lib/stores/indexer.svelte';
+  import { indexer, startIndexing, stopIndexing, storeLibraryLayout } from '../lib/stores/indexer.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
   import { navigate } from '../lib/router.svelte';
   import { chooseExistingDatabase, chooseNewDatabase, refusal } from '../lib/database-files';
   import { joinPath, plural, sentence } from '../lib/format';
   import { describeSummary } from '../lib/indexer-output';
-  import type { DatabaseInfo, SermonFolderInfo } from '../lib/types';
+  import { copyLayout, DEFAULT_LAYOUT, describeSources, presetOf, PRESETS } from '../lib/layout';
+  import type { DatabaseInfo, LayoutPreview as Preview, LayoutSuggestion, LibraryLayout, SermonFolderInfo } from '../lib/types';
 
   type Step = 1 | 2 | 3;
   const STEPS: Array<{ step: Step; label: string }> = [
     { step: 1, label: 'Sermon folder' },
-    { step: 2, label: 'Series folders' },
+    { step: 2, label: 'Layout' },
     { step: 3, label: 'Index' },
   ];
   // Back on the page during or after the first run: its step
@@ -188,23 +193,95 @@
     }
   }
 
-  // ---- Step 2: series folders (SeriesFolders writes the markers)
-  let seriesCount = $state<number | null>(null);
-  let seriesChanged = $state(false);
-  let seriesFolders = $state<{ apply: () => Promise<boolean> } | null>(null);
+  // ---- Step 2: how the library is organized (docs/library-layout-plan.md)
+  // Pre-filled from layout:suggest. A library that already has sermons keeps
+  // its stored layout here (Settings › Library layout changes it, showing
+  // what changes); a new one stores the layout chosen when leaving the step.
+  let layout = $state<LibraryLayout>(copyLayout(DEFAULT_LAYOUT));
+  let suggestion = $state<LayoutSuggestion | null>(null);
+  let preview = $state<Preview | null>(null);
+  let layoutError = $state<string | null>(null);
+  let layoutLoading = $state(false);
+  /** the library already has sermons: its stored layout is shown, not changed here */
+  let existingSermons = $state(0);
+  // Documents to index in markers mode, counted after the series folders were written
+  let markersCount = $state<number | null>(null);
+  let needsAnswer = $state(false);
+  let markersChanged = $state(false);
+  let editor = $state<{ applyMarkers: () => Promise<boolean> } | null>(null);
+  // An existing library in markers mode can still mark series folders here
+  let markers = $state<{ apply: () => Promise<boolean> } | null>(null);
   let leavingStep2 = $state(false);
 
-  // Ticked folders are written when leaving the step (as Apply would), so
-  // they aren't lost; a failure keeps the step open
+  let layoutRequest = 0;
+  async function loadLayout(folder: string, database: string | undefined) {
+    const mine = ++layoutRequest;
+    layoutLoading = true;
+    layoutError = null;
+    try {
+      const [suggested, info] = await Promise.all([
+        db.suggestLayout(folder),
+        database ? db.inspectDatabase(database).catch(() => null) : Promise.resolve(null),
+      ]);
+      // The stored layout: what a library with sermons was indexed under, or
+      // what this setup chose before it was left halfway
+      const stored = info?.valid ? await db.getLayout().catch(() => null) : null;
+      if (mine !== layoutRequest) return;
+      suggestion = suggested;
+      existingSermons = info?.valid ? (info.sermons ?? 0) : 0;
+      // A library with sermons and no readable layout (e.g. one to upgrade first) was indexed with series folders
+      layout = copyLayout(stored?.saved && stored.layout ? stored.layout : existingSermons ? DEFAULT_LAYOUT : suggested.layout);
+    } catch (e) {
+      if (mine !== layoutRequest) return;
+      suggestion = null;
+      layoutError = (e as Error).message;
+    } finally {
+      if (mine === layoutRequest) layoutLoading = false;
+    }
+  }
+
+  let layoutFor: string | null = null;
+  $effect(() => {
+    const folder = config?.sermonFolder;
+    const database = config?.databaseLocation;
+    const key = `${folder}\n${database}`;
+    if (step !== 2 || !folder || key === layoutFor) return;
+    layoutFor = key;
+    void loadLayout(folder, database);
+  });
+
+  // Ticked series folders (markers mode) are written and the layout is
+  // stored when leaving the step forward (the database is created now if it
+  // doesn't exist yet); a failure keeps the step open
   async function leaveStep2(next: Step) {
     leavingStep2 = true;
+    markersCount = null;
     try {
-      if (seriesFolders && !(await seriesFolders.apply())) return;
+      if (editor && !(await editor.applyMarkers())) return;
+      if (markers && !(await markers.apply())) return;
+      // Series folders just written change what is indexed: count again
+      const folder = config?.sermonFolder;
+      if (next === 3 && layout.mode === 'markers' && folder) {
+        markersCount = await db.inspectSermonFolder(folder, copyLayout(layout)).then((i) => i.indexable).catch(() => null);
+      }
+      // Couldn't read the folder's layout: nothing is stored, and the first run reads series folders
+      if (next === 3 && !existingSermons && !layoutError) {
+        try {
+          await storeLibraryLayout(layout);
+        } catch (e) {
+          toast.error(`Couldn’t save the layout: ${sentence((e as Error).message)}`);
+          return;
+        }
+      }
+      // Coming back to this step reads the library again (a first run may have indexed some of it)
+      if (next === 3) layoutFor = null;
       go(next);
     } finally {
       leavingStep2 = false;
     }
   }
+
+  const presetLabel = $derived(PRESETS.find((p) => p.id === presetOf(layout))?.label ?? 'Custom');
 
   // ---- Step 3: Claude and the first run
   // From the config, which may load after the page mounts
@@ -244,7 +321,9 @@
     void navigate(target, { replace: true });
   }
 
-  const indexable = $derived(folderInfo?.indexable ?? 0);
+  // What the layout reads (the preview), else what the series markers do
+  const indexable = $derived(markersCount ?? preview?.indexed ?? folderInfo?.indexable ?? 0);
+  const sources = $derived(describeSources(layout, claudeOn));
 </script>
 
 <div class="welcome">
@@ -316,26 +395,58 @@
       </section>
     {:else if step === 2}
       <section class="step" aria-labelledby="step-2">
-        <h2 id="step-2" tabindex="-1" bind:this={heading}>Which folders are series?</h2>
-        <p class="lead">
-          Sermons in a series folder are grouped as that series, in order. Documents directly in the sermon folder are always indexed;
-          documents in other subfolders are indexed only when their folder is checked.
-        </p>
-        <SeriesFolders
-          bind:this={seriesFolders}
-          bind:changed={seriesChanged}
-          folder={config?.sermonFolder}
-          appliedMessage="Series folders saved"
-          onloaded={(info) => (seriesCount = info.series)}
-          onapplied={(n) => {
-            seriesCount = n;
-            if (config?.sermonFolder) void inspectFolder(config.sermonFolder);
-          }}
-        />
+        <h2 id="step-2" tabindex="-1" bind:this={heading}>How is your library organized?</h2>
+        {#if existingSermons}
+          <p class="lead">
+            This library already has {plural(existingSermons, 'sermon')}, indexed as <strong>{presetLabel}</strong>.
+            To change how it reads your folders, use Settings › Library layout after setup: it shows what would change first.
+          </p>
+        {:else}
+          <p class="lead">
+            Your folders and file names can say where and when you preached, and which series a sermon belongs to.
+            Tell Preach It how they are laid out; the preview shows what it reads.
+          </p>
+        {/if}
+        {#if !suggestion && !layoutError}
+          <Skeleton lines={5} height="18px" />
+        {:else if layoutError}
+          <InlineAlert kind="danger" title="Couldn’t look at the folder’s layout">
+            {sentence(layoutError)}
+            {#snippet actions()}<Button size="sm" onclick={() => config?.sermonFolder && loadLayout(config.sermonFolder, config.databaseLocation)}>Try again</Button>{/snippet}
+          </InlineAlert>
+        {:else}
+          {#if existingSermons && layout.mode === 'markers'}
+            <SeriesFolders bind:this={markers} bind:changed={markersChanged} folder={config?.sermonFolder} appliedMessage="Series folders saved" />
+          {:else if !existingSermons}
+            <LayoutEditor
+              bind:this={editor}
+              bind:layout
+              bind:needsAnswer
+              bind:markersChanged
+              folder={config?.sermonFolder}
+              {suggestion}
+              {preview}
+              disabled={leavingStep2}
+            />
+          {/if}
+          {#if !needsAnswer}
+            <div class="subsection">
+              <h3>Preview</h3>
+              <LayoutPreview folder={config?.sermonFolder} {layout} onpreview={(p) => (preview = p)} />
+            </div>
+          {/if}
+        {/if}
         <footer class="actions">
           <Button variant="ghost" disabled={leavingStep2 || indexer.running} onclick={() => leaveStep2(1)}>Back</Button>
           <span class="grow"></span>
-          <Button variant="primary" disabled={leavingStep2 || (seriesChanged && indexer.running)} onclick={() => leaveStep2(3)}>{seriesCount || seriesChanged ? 'Next' : 'Skip'}</Button>
+          <Button
+            variant="primary"
+            disabled={leavingStep2 || layoutLoading || needsAnswer || indexer.running || (!suggestion && !layoutError)}
+            title={needsAnswer ? 'Answer the question about dates first' : undefined}
+            onclick={() => leaveStep2(3)}
+          >
+            {leavingStep2 ? 'Saving…' : 'Next'}
+          </Button>
         </footer>
       </section>
     {:else}
@@ -367,11 +478,16 @@
         {:else}
           <p class="lead">
             {#if indexable}
-              {plural(indexable, 'document')} will be indexed: title, date, place, scripture and the full text, for search.
+              {plural(indexable, 'document')} will be indexed.
             {:else}
               No documents to index yet: put Word documents in the sermon folder (or check their folders in the previous step).
             {/if}
           </p>
+          {#if indexable}
+            <ul class="sources">
+              {#each sources as line, i (i)}<li>{line}</li>{/each}
+            </ul>
+          {/if}
           <Switch
             label="Analyze sermons with Claude"
             description="Adds a summary, topics, the main texts and application points. One API call per new or changed document, billed to your Anthropic API key. You can turn it on later."
@@ -515,5 +631,14 @@
   }
   .grow {
     flex: 1;
+  }
+  .sources {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-inline-start: var(--space-4);
+    font-size: var(--text-13);
+    color: var(--text-secondary);
+    line-height: 1.5;
   }
 </style>

@@ -7,7 +7,7 @@
 
 const {
   FILTER_SQL, ROLE_WEIGHT, filterParams, sortOption, fetchSermonRows, rowComparator, uniqueNames,
-  yearOf, localToday,
+  localToday,
 } = require('./common');
 const fs = require('node:fs');
 const { bookStats } = require('./passage');
@@ -64,7 +64,7 @@ ORDER BY CASE kind WHEN 'topic' THEN 0 WHEN 'theme' THEN 1 ELSE 2 END, ordinal
 `;
 // Non-archived members, plus the sermon itself even when archived
 const DETAIL_SIBLINGS_SQL = `
-SELECT s.id, s.title, s.filename, s.series_order, s.preached_date, s.archived
+SELECT s.id, s.title, s.filename, s.series_order, s.preached_date, s.preached_year, s.archived
 FROM v_sermons s
 WHERE s.series_id = :series AND (IFNULL(s.archived, 0) = 0 OR s.id = :id)
 `;
@@ -125,6 +125,20 @@ function applicationPoints(metadata) {
   }).filter((p) => p && (p.point || p.description));
 }
 
+const SOURCES = ['filename', 'folder', 'document'];
+
+/**
+ * Where the indexed date, location, year and title came from (the indexer's
+ * preached_source: 'filename' | 'folder' | 'document' | null each), or null
+ * for a sermon indexed before folder layouts.
+ */
+function preachedSource(metadata) {
+  const source = metadata.preached_source;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
+  const read = (key) => (SOURCES.includes(source[key]) ? source[key] : null);
+  return { date: read('date'), location: read('location'), year: read('year'), title: read('title') };
+}
+
 function toneList(metadata) {
   const tone = metadata.tone;
   if (Array.isArray(tone)) return tone.filter((t) => typeof t === 'string');
@@ -157,6 +171,7 @@ function getSermonDetail(svc, sermonId) {
         filename: m.filename,
         seriesOrder: m.series_order ?? null,
         preachedDate: m.preached_date ?? null,
+        year: m.preached_year ?? null,
         archived: !!m.archived,
         current: m.id === id,
       }))
@@ -185,13 +200,14 @@ function getSermonDetail(svc, sermonId) {
     title: s.title,
     summary: s.summary,
     preachedDate: s.preached_date ?? null,
-    year: yearOf(s.preached_date),
+    year: s.preached_year ?? null,
     preachedLocation: s.preached_location ?? null,
     preachedLocationWritten: s.preached_location_written ?? null,
     indexed: {
       title: s.indexed_title,
       summary: s.indexed_summary,
       preachedDate: s.indexed_preached_date ?? null,
+      preachedYear: s.indexed_preached_year ?? null,
       preachedLocation: s.indexed_preached_location ?? null,
     },
     edited: editedFields.length > 0,
@@ -206,6 +222,7 @@ function getSermonDetail(svc, sermonId) {
     topicsEdited: tags.some((t) => t.source === 'user'),
     rawTopics: uniqueNames(svc.statement(DETAIL_RAW_TOPICS_SQL).all({ id }).map((r) => r.raw)),
     applicationPoints: applicationPoints(metadata),
+    preachedSource: preachedSource(metadata),
     tone: toneList(metadata),
     series,
   };
@@ -215,12 +232,13 @@ function getSermonDetail(svc, sermonId) {
 
 const SERIES_SQL = `
 WITH members AS (
-    SELECT s.id, s.series_id, s.preached_date
+    SELECT s.id, s.series_id, s.preached_date, s.preached_year
     FROM v_sermons s
     WHERE s.series_id IS NOT NULL AND ${FILTER_SQL}
 ),
 counts AS (
-    SELECT series_id, COUNT(*) AS n, MIN(preached_date) AS first_date, MAX(preached_date) AS last_date
+    SELECT series_id, COUNT(*) AS n, MIN(preached_date) AS first_date, MAX(preached_date) AS last_date,
+           MIN(preached_year) AS first_year, MAX(preached_year) AS last_year
     FROM members GROUP BY series_id
 ),
 book_counts AS (
@@ -236,7 +254,7 @@ books AS (
     FROM book_counts GROUP BY series_id
 )
 SELECT ser.id, ser.name, ser.folder_path, ser.description,
-       counts.n, counts.first_date, counts.last_date, books.books
+       counts.n, counts.first_date, counts.last_date, counts.first_year, counts.last_year, books.books
 FROM series ser
 JOIN counts ON counts.series_id = ser.id
 LEFT JOIN books ON books.series_id = ser.id
@@ -260,6 +278,8 @@ function listSeries(svc, { filters } = {}) {
     sermonCount: row.n,
     firstDate: row.first_date ?? null,
     lastDate: row.last_date ?? null,
+    firstYear: row.first_year ?? null,
+    lastYear: row.last_year ?? null,
     books: row.books ? JSON.parse(row.books) : [],
   }));
 }
@@ -336,7 +356,7 @@ function overviewStats(svc, { today, includeArchived = false } = {}) {
     recent: dated.slice(0, RECENT_COUNT),
     thisWeek,
     perYear: [...years].sort((a, b) => a[0] - b[0]).map(([year, count]) => ({ year, count })),
-    undated: rows.filter((r) => r.preachedDate === null).length,
+    undated: rows.filter((r) => r.preachedDate === null && r.year === null).length,
     bookCoverage: books,
     totals: {
       sermons: rows.length,

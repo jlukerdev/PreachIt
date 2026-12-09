@@ -22,7 +22,7 @@
   import { app, canQuery } from '../lib/stores/app.svelte';
   import { addNavigationGuard, href, navigate, route } from '../lib/router.svelte';
   import { onShortcut } from '../lib/shortcuts';
-  import { formatDate, formatRange, plural, shortcutLabel } from '../lib/format';
+  import { formatPreached, formatSeriesRange, plural, shortcutLabel } from '../lib/format';
   import type { SermonRow, SeriesSummary } from '../lib/types';
 
   let { active }: { active: boolean } = $props();
@@ -201,7 +201,7 @@
                   <li>
                     <a class="card" href={href(`/series/${s.id}`)}>
                       <span class="name">{s.name}</span>
-                      <span class="meta tabular">{plural(s.sermonCount, 'sermon')}{#if s.firstDate}{' · '}{formatRange(s.firstDate, s.lastDate)}{/if}</span>
+                      <span class="meta tabular">{plural(s.sermonCount, 'sermon')}{#if formatSeriesRange(s)}{' · '}{formatSeriesRange(s)}{/if}</span>
                       {#if s.books.length}
                         <span class="books">
                           {#each s.books.slice(0, 4) as book (book.id)}<Chip label={book.name} hue="scripture" />{/each}
@@ -218,7 +218,7 @@
       </div>
     </LibraryState>
   {:else}
-    <TopBar title={current?.name ?? 'Series'} subtitle={current ? `${plural(current.sermonCount, 'sermon')} · ${formatRange(current.firstDate, current.lastDate)}` : undefined}>
+    <TopBar title={current?.name ?? 'Series'} subtitle={current ? `${plural(current.sermonCount, 'sermon')}${formatSeriesRange(current) ? ` · ${formatSeriesRange(current)}` : ''}` : undefined}>
       {#snippet above()}
         <Breadcrumbs items={[{ label: 'Series', href: href('/series') }, { label: current?.group ?? '' }, { label: current?.name ?? '…' }]} />
       {/snippet}
@@ -262,7 +262,7 @@
                     {#if column.key === 'part'}
                       <span class="subtle tabular">{row.seriesOrder ?? '–'}</span>
                     {:else if column.key === 'date'}
-                      <span class="tabular muted">{formatDate(row.preachedDate, '—')}</span>
+                      <span class="tabular muted">{formatPreached(row.preachedDate, row.year, '—')}</span>
                     {:else if column.key === 'title'}
                       <span class="title-cell">
                         <span class="title">{row.title || row.filename}</span>

@@ -12,7 +12,7 @@
 
 const { formatReference, BOOK_FACTOR, CHAPTER_FACTOR } = require('../scripture');
 const {
-  ROLE_WEIGHT, ROLES, FILTER_SQL, filterParams, sortOption, sermonRowsById, byDate, byText,
+  ROLE_WEIGHT, ROLES, FILTER_SQL, DATE_KEY_SQL, filterParams, sortOption, sermonRowsById, byDate, byText,
 } = require('./common');
 
 /** @typedef {import('./types').PassageRef} PassageRef */
@@ -62,7 +62,7 @@ agg AS (
     GROUP BY sermon_id
 )
 SELECT b.sermon_id AS id, b.role, b.role_w, b.coverage, b.relevance, b.width,
-       agg.matches, s.preached_date, s.title
+       agg.matches, ${DATE_KEY_SQL} AS date_key, s.title
 FROM best b
 JOIN agg ON agg.sermon_id = b.sermon_id
 JOIN v_sermons s ON s.id = b.sermon_id
@@ -87,7 +87,7 @@ function byRelevance(a, b) {
   return b.role_w - a.role_w
     || b.relevance - a.relevance
     || a.width - b.width
-    || byDate(a.preached_date, b.preached_date, -1)
+    || byDate(a.date_key, b.date_key, -1)
     || byText(a.title, b.title)
     || a.id - b.id;
 }
@@ -99,7 +99,7 @@ function byRelevance(a, b) {
  * @param {{filters?: Filters, params?: object, match?: string|null, sort?: string}} [options]
  *   match: an FTS5 MATCH expression the sermon must also satisfy
  * @returns {Array<{id: number, role: string, role_w: number, coverage: number,
- *   relevance: number, width: number, preached_date: string|null, title: string|null,
+ *   relevance: number, width: number, date_key: string|null, title: string|null,
  *   matches: import('./types').PassageMatch[]}>}
  */
 function overlapMatches(svc, ranges, { filters, params, match = null, sort = 'relevance' } = {}) {
@@ -114,7 +114,7 @@ function overlapMatches(svc, ranges, { filters, params, match = null, sort = 're
   for (const row of rows) row.matches = sortMatches(JSON.parse(row.matches));
   if (sort === 'newest' || sort === 'oldest') {
     const dir = sort === 'newest' ? -1 : 1;
-    return rows.sort((a, b) => byDate(a.preached_date, b.preached_date, dir) || byRelevance(a, b));
+    return rows.sort((a, b) => byDate(a.date_key, b.date_key, dir) || byRelevance(a, b));
   }
   return rows.sort(byRelevance);
 }

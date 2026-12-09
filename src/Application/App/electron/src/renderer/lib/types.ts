@@ -45,9 +45,21 @@ export type {
   TopicSuggestion,
   ProposalTopic,
   ProposalPreview,
+  LayoutRole,
+  LayoutDateOrder,
+  LayoutSeriesName,
+  LibraryLayout,
+  LayoutInfo,
+  LayoutSuggestion,
+  LayoutPreviewRow,
+  LayoutFieldCount,
+  LayoutPreview,
+  LayoutField,
+  LayoutChange,
+  LayoutDiff,
 } from '../../main/db/queries/types.js';
 
-import type { ProposalPreview as Preview } from '../../main/db/queries/types.js';
+import type { ProposalPreview as Preview, LibraryLayout as Layout } from '../../main/db/queries/types.js';
 
 /** topics-proposal-get: the consolidation proposal beside the database */
 export interface ProposalFile {
@@ -145,6 +157,10 @@ export interface IndexerOptions {
   reanalyzeOnly?: string;
   proposeTopics?: boolean;
   applyTopics?: boolean;
+  /** apply the library layout again to every sermon (no Claude, no documents read) */
+  reapplyLayout?: boolean;
+  /** the layout for this run instead of the stored one; stored when it succeeds */
+  libraryLayout?: Layout;
 }
 
 export interface IndexerComplete {
@@ -176,9 +192,12 @@ export interface SermonFolderInfo {
   exists: boolean;
   /** every .docx under it */
   documents: number;
-  /** those a run indexes with the current series markers */
+  /** those a run indexes under the layout given (default: the series markers) */
   indexable: number;
   folders: number;
+  /** the series a run under that layout makes */
+  series: number;
+  /** folders marked with a .library file */
   seriesFolders: number;
   /** a sermon_index.db in the folder, if there is one */
   databaseFile: string | null;

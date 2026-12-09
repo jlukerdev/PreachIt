@@ -5,6 +5,8 @@ const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
 const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries');
 const { compareWithIndex, inspectSermonFolder } = require('./library-scan');
+const { getStoredLayout } = require('./db/layout-store');
+const { validate: validateLayout } = require('./library-layout');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer =====
@@ -43,6 +45,7 @@ const isIndexerRunning = () => pythonProcesses.indexer !== null;
 // Whether the current run is a database upgrade (migrateOnly), not indexing
 let indexerRunIsUpgrade = false;
 let indexerTopicStep = null; // 'propose' | 'apply' while a topic step runs
+let indexerRunKind = null; // 'reapply-layout' | 'layout-setup' | null: what a reloaded renderer shows
 // Set when the config is saved mid-run; the database is then reloaded from
 // the saved config, rather than the one indexed, once the indexer exits
 let configSavedDuringIndexing = false;
@@ -505,6 +508,8 @@ function launchIndexer(options) {
     configSavedDuringIndexing = false;
     indexerRunIsUpgrade = !!options.migrateOnly;
     indexerTopicStep = options.proposeTopics ? 'propose' : options.applyTopics ? 'apply' : null;
+    indexerRunKind = options.reapplyLayout ? 'reapply-layout'
+      : options.migrateOnly && options.libraryLayout !== undefined ? 'layout-setup' : null;
 
     // Decode as UTF-8 streams so a character split across chunks survives
     pythonProcesses.indexer.stdout.setEncoding('utf8');
@@ -580,12 +585,45 @@ ipcMain.handle('upgrade-database', async () => {
   return launchIndexer({ databaseLocation: databaseService.dbPath, migrateOnly: true });
 });
 
+// First-run setup (docs/library-layout-plan.md 4.3): store the library's
+// layout in the configured database, so it is kept in one place from the
+// start. A database that is open and current takes it directly (layout:save,
+// refused for sermons indexed under another layout); otherwise the indexer
+// creates the database (or upgrades it) and stores the layout, as a
+// migrateOnly run whose end the renderer waits for (indexer-complete).
+// data: {saved: true, layout} or {started: true}
+ipcMain.handle('store-library-layout', async (event, layout) => {
+  if (isIndexerRunning()) return { success: false, error: INDEXER_BUSY_ERROR };
+  try {
+    const valid = validateLayout(layout);
+    const location = configManager.get('databaseLocation');
+    if (!location || !path.isAbsolute(location)) throw new Error('Choose where the library database goes first');
+    refreshDatabaseFile();
+    if (databaseService.isConnected() && databaseService.dbPath
+        && path.resolve(databaseService.dbPath) === path.resolve(location) && fs.existsSync(location)) {
+      const schema = databaseService.getSchemaStatus();
+      if (schema.newerThanApp) throw new Error('This library database was made by a newer version of Preach It');
+      if (!schema.needsUpgrade) {
+        return { success: true, data: { saved: true, layout: WRITE_HANDLERS['layout:save'](databaseService, valid) } };
+      }
+    }
+    if (!fs.existsSync(path.dirname(location))) throw new Error(`Folder not found: ${path.dirname(location)}`);
+    const started = launchIndexer({
+      databaseLocation: location, migrateOnly: true, createDatabase: true, libraryLayout: valid,
+    });
+    return started.success ? { success: true, data: { started: true } } : started;
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 // Lets a (re)loaded renderer pick up a run that is already in progress, and
 // whether it is a database upgrade or a topic step, so the state is restored right
 ipcMain.handle('get-indexer-status', async () => ({
   running: isIndexerRunning(),
   migrateOnly: isIndexerRunning() && indexerRunIsUpgrade,
   topicStep: isIndexerRunning() ? indexerTopicStep : null,
+  kind: isIndexerRunning() ? indexerRunKind : null,
 }));
 
 // Stop indexer
@@ -625,18 +663,18 @@ handleDatabase('db-last-indexed', async () => {
 
 // ===== Query layer (shapes in src/main/db/queries/types.js) =====
 // search:query, scripture:*, sermons:*, series:list, locations:*,
-// stats:overview, topics:*: read-only, same {success, data|error} envelope as above
+// stats:overview, topics:*, layout:*: read-only, same {success, data|error} envelope as above
 for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
   handleDatabase(channel, async (event, ...args) => {
     try {
-      return { success: true, data: handler(databaseService, ...args) };
+      return { success: true, data: await handler(databaseService, ...args) };
     } catch (error) {
       return { success: false, error: error.message };
     }
   });
 }
 
-// Writes (sermons:*, topics:*, groups:*, suggestions:*, locations:merge|separate|dismiss):
+// Writes (sermons:*, topics:*, groups:*, suggestions:*, locations:merge|separate|dismiss, layout:save):
 // blocked while the indexer runs
 for (const [channel, handler] of Object.entries(WRITE_HANDLERS)) {
   handleDatabase(channel, async (event, ...args) => {
@@ -644,7 +682,7 @@ for (const [channel, handler] of Object.entries(WRITE_HANDLERS)) {
       return { success: false, error: INDEXER_BUSY_ERROR };
     }
     try {
-      return { success: true, data: handler(databaseService, ...args) };
+      return { success: true, data: await handler(databaseService, ...args) };
     } catch (error) {
       return { success: false, error: error.message };
     }
@@ -724,8 +762,11 @@ handleDatabase('library-changes', async () => {
     }
     if (isIndexerRunning()) return { success: false, error: 'The indexer is running: check again when it finishes' };
     const sermons = databaseService.queryAll('SELECT filepath, file_hash, last_modified, archived FROM sermons');
+    // The documents the next run reads are the ones the library's layout places
+    const { layout } = getStoredLayout(databaseService);
     const result = await compareWithIndex(root, sermons, (stored) => databaseService.resolveDocumentPath(stored), {
       claude: !!configManager.get('enableClaudeIntegration'),
+      layout,
     });
     return { success: true, data: { ...result, checkedAt: new Date().toISOString() } };
   } catch (error) {
@@ -733,11 +774,12 @@ handleDatabase('library-changes', async () => {
   }
 });
 
-// A folder about to be chosen as the sermon folder (first-run setup)
-ipcMain.handle('inspect-sermon-folder', async (event, folder) => {
+// A folder about to be chosen as the sermon folder (first-run setup); with a
+// layout, what a run under it would index (default: markers)
+ipcMain.handle('inspect-sermon-folder', async (event, folder, layout) => {
   try {
     if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new Error('Not a full path');
-    return { success: true, data: await inspectSermonFolder(folder) };
+    return { success: true, data: await inspectSermonFolder(folder, layout ?? undefined) };
   } catch (error) {
     return { success: false, error: error.message };
   }

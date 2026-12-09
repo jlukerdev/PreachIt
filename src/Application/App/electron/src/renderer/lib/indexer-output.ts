@@ -1,5 +1,5 @@
 // Parsing the indexer's output. It prints one JSON object per line
-// ({type: 'log'|'progress'|'summary', ...}); anything else (a Python
+// ({type: 'log'|'progress'|'summary'|'reapply-layout'|..., ...}); anything else (a Python
 // traceback) is plain text. Output arrives in arbitrary chunks, so lines
 // are buffered per stream and only complete lines are parsed.
 
@@ -18,7 +18,8 @@ export interface Progress {
   file: string | null;
 }
 
-export type IndexerSummary = Record<string, number | string | null>;
+/** The end-of-run counts (a run's 'summary', or --reapply-layout's, whose mode is 'reapply-layout') */
+export type IndexerSummary = Record<string, unknown>;
 
 export type ParsedLine =
   | { kind: 'log'; level: LogLevel; text: string }
@@ -54,7 +55,7 @@ export function parseLine(line: string): ParsedLine | null {
             },
           };
         }
-        if (entry.type === 'summary' && entry.data && typeof entry.data === 'object') {
+        if ((entry.type === 'summary' || entry.type === 'reapply-layout') && entry.data && typeof entry.data === 'object') {
           return { kind: 'summary', level: level(entry.level), text: String(entry.payload ?? ''), data: entry.data };
         }
         if ((entry.type === 'topics-proposal' || entry.type === 'topics-apply') && entry.data && typeof entry.data === 'object') {
@@ -95,8 +96,36 @@ export class LineBuffer {
   }
 }
 
+const LAYOUT_FIELDS: Array<[string, string, string]> = [
+  ['series', 'series', 'series'],
+  ['order', 'order', 'orders'],
+  ['date', 'date', 'dates'],
+  ['location', 'location', 'locations'],
+  ['year', 'year', 'years'],
+  ['title', 'title', 'titles'],
+];
+
+/**
+ * --reapply-layout's summary as a sentence: "12 of 340 sermons changed
+ * (5 dates, 3 series); series: 2 new, 1 renamed, 0 removed"
+ */
+function describeLayoutSummary(data: IndexerSummary): string {
+  const n = (value: unknown) => Number(value ?? 0) || 0;
+  const fields = (data.fields && typeof data.fields === 'object' ? data.fields : {}) as Record<string, unknown>;
+  const changedFields = LAYOUT_FIELDS.filter(([key]) => n(fields[key])).map(
+    ([key, one, many]) => `${n(fields[key])} ${n(fields[key]) === 1 ? one : many}`,
+  );
+  const sermons = n(data.sermons);
+  let text = `${n(data.changed)} of ${sermons} sermon${sermons === 1 ? '' : 's'} changed`;
+  if (changedFields.length) text += ` (${changedFields.join(', ')})`;
+  text += `; series: ${n(data.seriesCreated)} new, ${n(data.seriesRenamed)} renamed, ${n(data.seriesRemoved)} removed`;
+  if (n(data.notInLayout)) text += `; ${n(data.notInLayout)} not in the library by this layout (left as they were)`;
+  return text;
+}
+
 /** End-of-run counts as a sentence: "3 new, 2 updated, 250 skipped, 0 errors" */
 export function describeSummary(data: IndexerSummary): string {
+  if (data.mode === 'reapply-layout') return describeLayoutSummary(data);
   const n = (key: string) => Number(data[key] ?? 0) || 0;
   const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
   const parts: string[] = [];

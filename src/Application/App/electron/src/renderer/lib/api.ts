@@ -17,6 +17,11 @@ import type {
   IndexerOptions,
   IpcResult,
   LibraryChanges,
+  LayoutDiff,
+  LayoutInfo,
+  LayoutPreview,
+  LayoutSuggestion,
+  LibraryLayout,
   ListSort,
   LocationCount,
   LocationVocabulary,
@@ -56,7 +61,7 @@ interface ElectronAPI {
   resetPromptTemplate(): Promise<boolean>;
   getSubfolders(basePath: string): Promise<FolderEntry[]>;
   libraryChanges(): Promise<IpcResult<LibraryChanges | null>>;
-  inspectSermonFolder(folder: string): Promise<IpcResult<SermonFolderInfo>>;
+  inspectSermonFolder(folder: string, layout?: LibraryLayout): Promise<IpcResult<SermonFolderInfo>>;
   inspectDatabase(file: string): Promise<IpcResult<DatabaseInfo>>;
   chooseNewDatabase(defaultFolder?: string): Promise<string | null>;
   updateLibraryMarkers(options: { toAdd: string[]; toRemove: string[] }): Promise<Ok>;
@@ -64,8 +69,14 @@ interface ElectronAPI {
   revealDocument(sermonId: number): Promise<Ok>;
   startIndexer(options: IndexerOptions): Promise<Ok>;
   stopIndexer(): Promise<Ok>;
-  getIndexerStatus(): Promise<{ running: boolean; migrateOnly: boolean; topicStep?: 'propose' | 'apply' | null }>;
+  getIndexerStatus(): Promise<{
+    running: boolean;
+    migrateOnly: boolean;
+    topicStep?: 'propose' | 'apply' | null;
+    kind?: 'reapply-layout' | 'layout-setup' | null;
+  }>;
   upgradeDatabase(): Promise<Ok>;
+  storeLibraryLayout(layout: LibraryLayout): Promise<IpcResult<{ saved: true; layout: LibraryLayout } | { started: true }>>;
   onIndexerOutput(callback: (data: string) => void): Unsubscribe;
   onIndexerError(callback: (data: string) => void): Unsubscribe;
   onIndexerComplete(callback: (data: IndexerComplete) => void): Unsubscribe;
@@ -91,6 +102,11 @@ interface ElectronAPI {
     mergeLocations(names: string[], into: string): Promise<IpcResult<{ into: string }>>;
     separateLocation(alias: string): Promise<IpcResult<null>>;
     dismissLocationSuggestion(names: string[]): Promise<IpcResult<null>>;
+    getLayout(): Promise<IpcResult<LayoutInfo>>;
+    suggestLayout(folder: string): Promise<IpcResult<LayoutSuggestion>>;
+    previewLayout(folder: string, layout: LibraryLayout, options?: { sample?: number }): Promise<IpcResult<LayoutPreview>>;
+    layoutDiff(layout?: LibraryLayout): Promise<IpcResult<LayoutDiff>>;
+    saveLayout(layout: LibraryLayout): Promise<IpcResult<LibraryLayout>>;
     overviewStats(options?: { today?: string; includeArchived?: boolean }): Promise<IpcResult<OverviewStats>>;
     updateSermon(sermonId: number, changes: SermonChanges): Promise<IpcResult<SermonDetail | null>>;
     revertSermonField(sermonId: number, field: EditableField): Promise<IpcResult<SermonDetail | null>>;
@@ -138,6 +154,9 @@ export async function unwrap<T>(call: Promise<IpcResult<T>>): Promise<T> {
   if (!result.success) throw new Error(result.error);
   return result.data;
 }
+
+/** A plain copy of JSON data: IPC can't clone a $state proxy */
+const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 /** Same for the bridge's plain {success, error} results */
 export async function check(call: Promise<Ok>): Promise<void> {
@@ -188,8 +207,17 @@ export const db = {
   mergeLocations: (names: string[], into: string) => unwrap(bridge().v2.mergeLocations([...names], into)),
   separateLocation: (alias: string) => unwrap(bridge().v2.separateLocation(alias)),
   dismissLocationSuggestion: (names: string[]) => unwrap(bridge().v2.dismissLocationSuggestion([...names])),
+  // The library layout (copies: IPC can't clone a $state proxy)
+  getLayout: () => unwrap(bridge().v2.getLayout()),
+  suggestLayout: (folder: string) => unwrap(bridge().v2.suggestLayout(folder)),
+  previewLayout: (folder: string, layout: LibraryLayout, options?: { sample?: number }) =>
+    unwrap(bridge().v2.previewLayout(folder, plain(layout), options)),
+  layoutDiff: (layout?: LibraryLayout) => unwrap(bridge().v2.layoutDiff(layout ? plain(layout) : undefined)),
+  saveLayout: (layout: LibraryLayout) => unwrap(bridge().v2.saveLayout(plain(layout))),
   libraryChanges: () => unwrap(bridge().libraryChanges()),
-  inspectSermonFolder: (folder: string) => unwrap(bridge().inspectSermonFolder(folder)),
+  // a copy: IPC can't clone a $state proxy
+  inspectSermonFolder: (folder: string, layout?: LibraryLayout) =>
+    unwrap(bridge().inspectSermonFolder(folder, layout ? plain(layout) : undefined)),
   inspectDatabase: (file: string) => unwrap(bridge().inspectDatabase(file)),
   overviewStats: (options?: { today?: string; includeArchived?: boolean }) =>
     unwrap(bridge().v2.overviewStats(options)),
