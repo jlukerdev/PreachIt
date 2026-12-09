@@ -1,5 +1,5 @@
 """
-How a sermon folder is organised, and what that says about each document.
+How a sermon folder is organized, and what that says about each document.
 
 A *layout* describes the folder structure (docs/library-layout-plan.md §1):
 

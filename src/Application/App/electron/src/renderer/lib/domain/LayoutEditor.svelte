@@ -1,5 +1,5 @@
 <!--
-  Describe how the sermon folder is organised (docs/library-layout-plan.md):
+  Describe how the sermon folder is organized (docs/library-layout-plan.md):
   a preset, or a role for each folder level shown on a real example path,
   the date order in the file names, the series name and whether titles come
   from file names. "I mark series folders myself" is today's behaviour and
@@ -177,7 +177,7 @@
     </fieldset>
   {/if}
 
-  <RadioGroup legend="How is your library organised?" options={presetOptions} value={preset} onchange={choosePreset} {disabled} />
+  <RadioGroup legend="How is your library organized?" options={presetOptions} value={preset} onchange={choosePreset} {disabled} />
 
   {#if layout.mode === 'markers'}
     <SeriesFolders bind:this={markers} bind:changed={markersChanged} {folder} appliedMessage="Series folders saved" />

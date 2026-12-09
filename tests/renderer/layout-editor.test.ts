@@ -1,4 +1,4 @@
-// First-run setup, step 2 "How is your library organised?"
+// First-run setup, step 2 "How is your library organized?"
 // (docs/library-layout-plan.md Phase 5) against a fake main process: a new
 // library (no database yet), pre-filled from layout:suggest.
 import { ipcLike } from './helpers';
@@ -66,7 +66,7 @@ async function toStep2() {
   render(Welcome);
   await screen.findByText(/Found 12 Word documents/);
   await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  await screen.findByRole('heading', { name: 'How is your library organised?' });
+  await screen.findByRole('heading', { name: 'How is your library organized?' });
 }
 
 beforeEach(() => {
@@ -202,7 +202,7 @@ describe('the layout step', () => {
     await waitFor(() => expect(api.v2.previewLayout).toHaveBeenCalled());
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(api.storeLibraryLayout).toHaveBeenCalledWith(LYS));
-    expect(screen.getByRole('heading', { name: 'How is your library organised?' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'How is your library organized?' })).toBeTruthy();
     await fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     await screen.findByRole('heading', { name: 'Index your sermons' });
     expect(api.storeLibraryLayout).toHaveBeenCalledTimes(2);

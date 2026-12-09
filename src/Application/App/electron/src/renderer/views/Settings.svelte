@@ -281,7 +281,7 @@
         </div>
       </Card>
 
-      <Card title="Library" id="library" description="The folder Preach It indexes, and how it is organised.">
+      <Card title="Library" id="library" description="The folder Preach It indexes, and how it is organized.">
         <TextField label="Sermon folder" value={config.sermonFolder} readonly placeholder={placeholders.folder} mono>
           {#snippet trailing()}
             <Button icon={FolderOpen} disabled={busy} title={busy ? BUSY : undefined} onclick={chooseSermonFolder}>Choose…</Button>

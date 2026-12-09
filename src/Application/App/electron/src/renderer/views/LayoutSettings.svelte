@@ -1,6 +1,6 @@
 <!--
   Settings › Library layout (#/settings/layout): how the sermon folder is
-  organised, changed after setup (docs/library-layout-plan.md Phase 6). The
+  organized, changed after setup (docs/library-layout-plan.md Phase 6). The
   same editor and preview as first-run setup, on a draft; "Review changes"
   shows what re-applying the layout would change in the library
   (layout:diff), and Apply runs it (the indexer's reapplyLayout: no Claude,
@@ -195,7 +195,7 @@
         <div aria-busy="true"><Skeleton lines={6} height="24px" /></div>
       {:else if draft}
         <p class="intro">
-          How your sermon folder is organised: which folders are places, years and series, and what the file names say.
+          How your sermon folder is organized: which folders are places, years and series, and what the file names say.
           Indexing takes these from your folders and file names; Claude fills in only what they don’t say.
         </p>
 

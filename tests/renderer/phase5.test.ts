@@ -251,7 +251,7 @@ describe('First-run setup', () => {
     expect(found.checked).toBe(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(api.updateConfig).toHaveBeenCalledWith({ databaseLocation: '/Users/me/Sermons/sermon_index.db' }));
-    await screen.findByRole('heading', { name: 'How is your library organised?' });
+    await screen.findByRole('heading', { name: 'How is your library organized?' });
     // The library already has sermons: its stored layout is kept (no save), its series folders can still be marked
     await screen.findByText(/already has 250 sermons, indexed as/);
     await fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
@@ -289,7 +289,7 @@ describe('First-run setup', () => {
     render(Welcome);
     await screen.findByText(/Found 12 Word documents/);
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'How is your library organised?' });
+    await screen.findByRole('heading', { name: 'How is your library organized?' });
     await fireEvent.click(await screen.findByRole('checkbox', { name: /Romans/ }));
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(api.updateLibraryMarkers).toHaveBeenCalledWith({ toAdd: ['/Users/me/Sermons/Romans'], toRemove: [] }));
@@ -302,7 +302,7 @@ describe('First-run setup', () => {
     render(Welcome);
     await screen.findByText(/Found 12 Word documents/);
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'How is your library organised?' });
+    await screen.findByRole('heading', { name: 'How is your library organized?' });
     await screen.findByText(/already has 250 sermons/);
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Skip for now' }));

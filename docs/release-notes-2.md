@@ -71,7 +71,7 @@ Command-line passes run as `python src/Application/Indexer/sermon_indexer.py <se
 ## What changed in each release
 
 **2.4.0** (database v9)
-- **Library layout.** First-run setup asks how the sermon folder is organised: *Location › Year › Series*, *Year › Location › Series*, *Year › Series*, *Series folders*, or *I mark series folders myself* (the `.library` folders, as before). It suggests one from your folders, shows one of your documents with what each folder means, asks when a date in the file names could be read two ways, and previews what the layout reads from a sample of documents.
+- **Library layout.** First-run setup asks how the sermon folder is organized: *Location › Year › Series*, *Year › Location › Series*, *Year › Series*, *Series folders*, or *I mark series folders myself* (the `.library` folders, as before). It suggests one from your folders, shows one of your documents with what each folder means, asks when a date in the file names could be read two ways, and previews what the layout reads from a sample of documents.
 - The index takes the series, place, year, date and title from the folders and file names where the layout says so; Claude fills in only what they don't say, and your edits still come first. With Claude off, sermons still get a date, place and title from the file system.
 - A sermon with a year but no exact date shows the year, counts in year filters and the Overview, and sorts after that year's dated sermons. A series whose documents have no part numbers is in date order.
 - Settings → **Library layout** changes the layout later: **Review changes** shows what changes in the library, and **Apply** re-applies it to every sermon without Claude, after a backup.

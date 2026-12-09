@@ -1,7 +1,7 @@
 <!--
   First-run setup (#/welcome), shown instead of the app shell: choose the
   sermon folder and where the library database lives, say how the library
-  is organised (its layout, stored in the database; or series folders
+  is organized (its layout, stored in the database; or series folders
   marked by hand), index, then land on the Overview. Each choice is saved
   as it is made, so leaving halfway keeps what was chosen. Finishing or
   skipping sets `setupComplete`, after which the app opens normally.
@@ -193,7 +193,7 @@
     }
   }
 
-  // ---- Step 2: how the library is organised (docs/library-layout-plan.md)
+  // ---- Step 2: how the library is organized (docs/library-layout-plan.md)
   // Pre-filled from layout:suggest. A library that already has sermons keeps
   // its stored layout here (Settings › Library layout changes it, showing
   // what changes); a new one stores the layout chosen when leaving the step.
@@ -395,7 +395,7 @@
       </section>
     {:else if step === 2}
       <section class="step" aria-labelledby="step-2">
-        <h2 id="step-2" tabindex="-1" bind:this={heading}>How is your library organised?</h2>
+        <h2 id="step-2" tabindex="-1" bind:this={heading}>How is your library organized?</h2>
         {#if existingSermons}
           <p class="lead">
             This library already has {plural(existingSermons, 'sermon')}, indexed as <strong>{presetLabel}</strong>.

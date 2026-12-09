@@ -2,7 +2,7 @@
 
 **Branch:** `claude/upbeat-ptolemy-8hmi8k` · **Date:** 2026-12-08 · **Status:** Done (2.4.0)
 
-Today the indexer assumes one way of organising a sermon folder: series folders marked with a `.library` file, with the preached date and location read out of each document by Claude. Other preachers organise their folders differently, for example **Location › Year › Series** or **Year › Location › Series**, and often keep the date in the file name. This plan lets the user describe their folder layout during first-run setup (and later in Settings). The index then takes series, location, year, date and title from the file system, and needs Claude only for what is in the documents themselves.
+Today the indexer assumes one way of organizing a sermon folder: series folders marked with a `.library` file, with the preached date and location read out of each document by Claude. Other preachers organize their folders differently, for example **Location › Year › Series** or **Year › Location › Series**, and often keep the date in the file name. This plan lets the user describe their folder layout during first-run setup (and later in Settings). The index then takes series, location, year, date and title from the file system, and needs Claude only for what is in the documents themselves.
 
 **How this relates to [onboarding-design.md](onboarding-design.md).** That design proposes a Claude-drafted *indexing profile* that covers everything about a library. This plan builds the folder-layout part of that profile deterministically and without Claude. It covers part of that design's Phase A (the profile layer: the `series`, `order`, `date` and `location` rules) and part of Phase B (setup with a preview, no Claude). The layout object below is meant to become the profile's `layout` section when the rest of that design is built. Nothing here blocks it.
 
@@ -154,7 +154,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
 
 ### Phase 5: The setup step
 
-Step 2 of `Welcome.svelte`, "Series folders", becomes **"How is your library organised?"**
+Step 2 of `Welcome.svelte`, "Series folders", becomes **"How is your library organized?"**
 
 - [x] **5.1 `lib/domain/LayoutEditor.svelte`:**
   - Presets: *Location › Year › Series*, *Year › Location › Series*, *Year › Series*, *Series folders*, *I mark series folders myself*. The last one is `markers` mode and shows today's `SeriesFolders` checklist, unchanged.

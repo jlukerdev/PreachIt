@@ -63,10 +63,10 @@ From 2.0 the app opens in the new interface, even if you used the original one b
 
 The classic interface is gone from 2.3: the app always opens in this one, and Settings no longer offers to switch.
 
-## 7a. Optional: describe how your sermon folder is organised
+## 7a. Optional: describe how your sermon folder is organized
 Your library keeps working as before: series are the folders marked with a `.library` file, and the date and place come from Claude. If your folders say more (for example *Location › Year › Series*, or dates in the file names), the index can take them from there instead.
 1. Go to Settings → **Library layout** (the Library card → **Series folders and layout**).
-2. Choose how the folders are organised. The page shows one of your own documents with what each folder means, and a preview of what the layout reads from a sample of them.
+2. Choose how the folders are organized. The page shows one of your own documents with what each folder means, and a preview of what the layout reads from a sample of them.
 3. Click **Review changes**. It lists what changes in the library: sermons that move to another series, gain a date, and so on.
 4. Click **Apply**. It backs the database up to `sermon_index.db.pre-layout-<date>-<time>.backup`, makes no Claude calls and reads no documents. Your edits are kept: where you edited a date, place or title, your edit still shows.
 

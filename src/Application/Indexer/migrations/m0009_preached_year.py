@@ -1,7 +1,7 @@
 """
 Version 9: a sermon can have a year without a full date.
 
-A library organised by year folders knows the year a sermon was preached even
+A library organized by year folders knows the year a sermon was preached even
 when neither the file name nor the document gives the day
 (docs/library-layout-plan.md). No date is made up for it: the year has its
 own column.

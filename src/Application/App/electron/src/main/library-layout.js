@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * How a sermon folder is organised, and what that says about each document:
+ * How a sermon folder is organized, and what that says about each document:
  * the same rules as the indexer's library_layout.py (docs/library-layout-plan.md
  * §1), for the setup preview and for library-scan.js, which must agree with
  * the indexer about which documents are in the library.
