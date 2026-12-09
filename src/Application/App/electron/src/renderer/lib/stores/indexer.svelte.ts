@@ -132,6 +132,8 @@ function exitReason(data: IndexerComplete): string {
 
 // The setup run storing the library layout (storeLibraryLayout), waiting for its end
 let layoutSetup: { resolve: () => void; reject: (error: Error) => void } | null = null;
+// A setup run picked up after a window reload: nobody waits for it
+let reloadedSetup = false;
 
 async function handleComplete(data: IndexerComplete) {
   for (const [stream, rest] of buffer.flush()) handleLine(rest, stream as 'stdout' | 'stderr');
@@ -139,6 +141,8 @@ async function handleComplete(data: IndexerComplete) {
   const step = indexer.topicStep;
   const setup = layoutSetup;
   layoutSetup = null;
+  const orphanSetup = reloadedSetup;
+  reloadedSetup = false;
   indexer.running = false;
   indexer.stopRequested = false;
   indexer.topicStep = null;
@@ -149,7 +153,8 @@ async function handleComplete(data: IndexerComplete) {
       indexer.status = 'idle';
       addLine('Library layout saved', 'success');
     } else {
-      indexer.status = 'upgrade-failed';
+      // The schema steps that ran are kept: it is the layout that wasn't stored
+      indexer.status = 'failed';
       indexer.failure = stopped ? 'stopped' : exitReason(data);
     }
     // The indexer's own error says why (e.g. sermons under another layout)
@@ -179,6 +184,18 @@ async function handleComplete(data: IndexerComplete) {
       const last = [...indexer.lines].reverse().find((l) => l.level === 'error');
       addLine(`${what} failed (${indexer.failure})`, 'error');
       toast.error(`${what} failed${last ? `: ${last.text}` : ` (${indexer.failure})`}`);
+    }
+  } else if (orphanSetup && data.migrateOnly) {
+    if (data.code === 0) {
+      indexer.status = 'idle';
+      addLine('Library layout saved', 'success');
+      toast.success('Library layout saved');
+    } else {
+      indexer.status = 'failed';
+      indexer.failure = stopped ? 'stopped' : exitReason(data);
+      const last = [...indexer.lines].reverse().find((l) => l.level === 'error');
+      addLine(`Saving the library layout failed (${indexer.failure})`, 'error');
+      toast.error(`Saving the library layout failed${last ? `: ${last.text}` : ` (${indexer.failure})`}`);
     }
   } else if (data.migrateOnly) {
     if (data.code === 0) {
@@ -232,6 +249,8 @@ export async function initIndexer() {
     indexer.upgrading = status.migrateOnly;
     indexer.status = status.migrateOnly ? 'upgrading' : 'running';
     indexer.topicStep = status.topicStep ?? null;
+    if (status.kind === 'reapply-layout') indexer.mode = 'reapply-layout';
+    reloadedSetup = status.kind === 'layout-setup';
   }
 }
 

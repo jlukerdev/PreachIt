@@ -581,3 +581,42 @@ def test_metadata_that_is_not_an_object_is_kept(tmp_path):
     [(metadata,)] = conn.execute("SELECT additional_metadata FROM sermons").fetchall()
     conn.close()
     assert json.loads(metadata)["legacy_metadata"] == ["legacy", "list"]
+
+
+def test_a_year_alone_from_claude_is_only_the_year(tmp_path):
+    # In the DATE column "2019" would become the number 2019, which can't be ordered with dates
+    docs = tmp_path / "docs"
+    write(docs, "Virtues/Alpha.docx")
+    write(docs, "Virtues/Beta.docx")
+    db_path = tmp_path / "sermon_index.db"
+    dates = {"Alpha.docx": "2019", "Beta.docx": "2019-05-05"}
+    analysis = lambda f: {"title": f[:-5], "summary": "S", "scriptures": [], "themes": [],  # noqa: E731
+                          "preached": {"date": dates[f], "location": None}}
+    run(docs, db_path, analysis, layout=SERIES_ONLY)
+    rows = sermons(db_path)
+    alpha, beta = rows["Virtues/Alpha.docx"], rows["Virtues/Beta.docx"]
+    assert (alpha["preached_date"], alpha["preached_year"], alpha["series_order"]) == (None, 2019, 2)
+    assert beta["series_order"] == 1
+    # An older row holding the number re-applies without failing
+    conn = connect(db_path)
+    conn.execute("UPDATE sermons SET preached_date = 2019, additional_metadata = NULL WHERE filename = 'Alpha.docx'")
+    conn.commit()
+    conn.close()
+    summary = reapply(docs, db_path)
+    assert summary["changed"] == 1
+    assert sermons(db_path)["Virtues/Alpha.docx"]["preached_date"] is None
+
+
+def test_reapply_layout_does_not_convert_absolute_paths(lys_library):
+    # layout:diff shows what reapply changes: converting paths would change more (the next run does it)
+    docs, db_path = lys_library
+    run(docs, db_path, layout=LYS)
+    old = f"/old/machine/{docs.name}/Grace Church/2019/Easter.docx"
+    conn = connect(db_path)
+    conn.execute("UPDATE sermons SET filepath = ? WHERE filename = 'Easter.docx'", (old,))
+    conn.commit()
+    conn.close()
+    assert reapply(docs, db_path)["notInLayout"] == 1
+    conn = connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM sermons WHERE filepath = ?", (old,)).fetchone() == (1,)
+    conn.close()

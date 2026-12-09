@@ -257,8 +257,11 @@ class EnhancedSermonIndexer:
         # Older databases (and databases indexed on another machine) store
         # absolute paths; rewrite them relative to the documents root. Also
         # before a --reindex clear, so the edits and archived flags it saves
-        # are keyed by the relative paths the re-created rows will have.
-        self._migrate_paths_to_relative()
+        # are keyed by the relative paths the re-created rows will have. Not
+        # before --reapply-layout, which changes what layout:diff showed and
+        # nothing else (the next index run converts them).
+        if not settings.reapply_layout:
+            self._migrate_paths_to_relative()
 
         # Clear all data if force reindex is enabled
         if settings.force_reindex and not settings.rebuild_search and not settings.reanalyze \
@@ -1401,7 +1404,7 @@ class EnhancedSermonIndexer:
 
     def _document_path(self, stored_path: str) -> Optional[Path]:
         """A stored (relative) document path under the sermon folder; None if it isn't relative."""
-        if Path(stored_path).is_absolute() or re.match(r"^[A-Za-z]:[\\/]|^\\\\", stored_path):
+        if library_layout.ABSOLUTE_STORED.match(stored_path):
             return None
         return Path(self.settings.documents_dir).joinpath(*stored_path.split("/"))
 
@@ -1650,15 +1653,12 @@ class EnhancedSermonIndexer:
         markers mode the .library folders are read from disk once per run. A
         path the layout doesn't take in gives nothing (all None).
         """
-        if self._document_path(stored_path) is None:
-            # An absolute path path_migration couldn't convert: its folders aren't the library's
-            return library_layout.resolve("", self.layout)
         marked = None
         if self.layout["mode"] == "markers":
             if self._marked is None:
                 self._marked = library_layout.marked_folders(self.settings.documents_dir)
             marked = self._marked
-        return library_layout.resolve(stored_path, self.layout, marked)
+        return library_layout.resolve_stored(stored_path, self.layout, marked)
 
     def _save_layout(self, commit: bool = True) -> None:
         """Store the layout this run was given (settings.library_layout), once the run has succeeded."""

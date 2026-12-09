@@ -61,6 +61,11 @@ def test_stored_document_values(case):
     assert list(L.stored_document_values(*case["row"])) == case["expect"]
 
 
+@pytest.mark.parametrize("case", DATA["resolveStored"], ids=lambda c: c["note"])
+def test_resolve_stored(case):
+    assert L.resolve_stored(case["path"], LAYOUTS[case["layout"]]) == case["expect"]
+
+
 @pytest.mark.parametrize("case", DATA["dateOrdered"], ids=lambda c: c["note"])
 def test_date_ordered(case):
     members = [tuple(m) for m in case["members"]]
@@ -110,6 +115,18 @@ def test_stored_layout():
 
 
 @pytest.mark.skipif(os.name == "nt", reason="a backslash can't be in a Windows file name")
+@pytest.mark.skipif(os.name == "nt", reason="symbolic links and pipes")
+def test_collect_skips_broken_links_and_pipes(tmp_path):
+    # As the app's scan: and reading a pipe would never end
+    tree(tmp_path, ["Real/c.docx", "Broken/b.docx"])
+    (tmp_path / "Real" / "broken.docx").symlink_to(tmp_path / "gone.docx")
+    (tmp_path / "Broken" / ".library").symlink_to(tmp_path / "gone.library")
+    os.mkfifo(tmp_path / "Real" / "fifo.docx")
+    assert sorted(d.relative for d in L.collect(tmp_path, LAYOUTS["S"])) == ["Broken/b.docx", "Real/c.docx"]
+    assert L.collect(tmp_path, L.validate(L.DEFAULT_LAYOUT)) == []
+    assert L.marked_folders(tmp_path) == set()
+
+
 def test_collect_backslash_names_and_symbolic_links(tmp_path):
     tree(tmp_path, ["Root 8\\28.docx", "Back\\slash/.library", "Back\\slash/b.docx", "Real/c.docx", "target.docx"])
     (tmp_path / "link.docx").symlink_to(tmp_path / "target.docx")

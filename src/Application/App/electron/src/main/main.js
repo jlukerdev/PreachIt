@@ -45,6 +45,7 @@ const isIndexerRunning = () => pythonProcesses.indexer !== null;
 // Whether the current run is a database upgrade (migrateOnly), not indexing
 let indexerRunIsUpgrade = false;
 let indexerTopicStep = null; // 'propose' | 'apply' while a topic step runs
+let indexerRunKind = null; // 'reapply-layout' | 'layout-setup' | null: what a reloaded renderer shows
 // Set when the config is saved mid-run; the database is then reloaded from
 // the saved config, rather than the one indexed, once the indexer exits
 let configSavedDuringIndexing = false;
@@ -507,6 +508,8 @@ function launchIndexer(options) {
     configSavedDuringIndexing = false;
     indexerRunIsUpgrade = !!options.migrateOnly;
     indexerTopicStep = options.proposeTopics ? 'propose' : options.applyTopics ? 'apply' : null;
+    indexerRunKind = options.reapplyLayout ? 'reapply-layout'
+      : options.migrateOnly && options.libraryLayout !== undefined ? 'layout-setup' : null;
 
     // Decode as UTF-8 streams so a character split across chunks survives
     pythonProcesses.indexer.stdout.setEncoding('utf8');
@@ -620,6 +623,7 @@ ipcMain.handle('get-indexer-status', async () => ({
   running: isIndexerRunning(),
   migrateOnly: isIndexerRunning() && indexerRunIsUpgrade,
   topicStep: isIndexerRunning() ? indexerTopicStep : null,
+  kind: isIndexerRunning() ? indexerRunKind : null,
 }));
 
 // Stop indexer

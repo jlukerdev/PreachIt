@@ -46,6 +46,12 @@ test('findDate takes the earliest match', () => {
   assert.equal(L.findDate('2019-03-04', null), null);
 });
 
+test('resolveStored agrees with the indexer', () => {
+  for (const c of DATA.resolveStored) {
+    assert.deepEqual(L.resolveStored(c.path, LAYOUTS[c.layout]), c.expect, c.note);
+  }
+});
+
 test('merge, storedDocumentValues and dateOrdered agree with the indexer', () => {
   for (const c of DATA.merge) {
     assert.deepEqual(L.merge({ ...DEFAULTS, ...c.resolution }, c.document), c.expect, c.note);
@@ -223,5 +229,17 @@ test('collect: a backslash in a name on macOS and Linux, and symbolic links', { 
   // A linked folder is not gone into (as os.walk), a linked file is read
   assert.deepEqual(levels.map((d) => d.relative).sort(),
     ['Back\\slash/b.docx', 'Real/c.docx', 'Root 8\\28.docx', 'link.docx', 'target.docx']);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('collect: a broken link and a pipe are not documents, as the indexer', { skip: process.platform === 'win32' }, async () => {
+  const root = tree(['Real/c.docx', 'Broken/b.docx']);
+  fs.symlinkSync(path.join(root, 'gone.docx'), path.join(root, 'Real', 'broken.docx'));
+  fs.symlinkSync(path.join(root, 'gone.library'), path.join(root, 'Broken', '.library'));
+  require('node:child_process').execFileSync('mkfifo', [path.join(root, 'Real', 'fifo.docx')]);
+  const levels = await L.collect(root, LAYOUTS.S);
+  assert.deepEqual(levels.map((d) => d.relative).sort(), ['Broken/b.docx', 'Real/c.docx']);
+  const markers = await L.collect(root, L.validate(L.DEFAULT_LAYOUT));
+  assert.deepEqual(markers.map((d) => d.relative), []);
   fs.rmSync(root, { recursive: true, force: true });
 });

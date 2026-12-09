@@ -360,6 +360,21 @@ def resolve(relative_path: str, layout: Dict, marked: Optional[Iterable[str]] = 
     return _resolve_parts(_split(relative_path), layout, marked)
 
 
+# A stored path that is absolute on any system (one path_migration couldn't convert)
+ABSOLUTE_STORED = re.compile(r"^[\\/]|^[A-Za-z]:[\\/]")
+
+
+def resolve_stored(stored_path: str, layout: Dict, marked: Optional[Iterable[str]] = None) -> Dict:
+    """
+    resolve() for a path stored in the database: relative, split on "/" only
+    (as collect() splits, so a "\\" in a file name stays in it). An absolute
+    path isn't in the library: nothing.
+    """
+    if ABSOLUTE_STORED.match(stored_path):
+        return _resolve_parts([], layout, marked)
+    return _resolve_parts([part for part in stored_path.split("/") if part], layout, marked)
+
+
 def _resolve_parts(parts: List[str], layout: Dict, marked: Optional[Iterable[str]]) -> Dict:
     """resolve() for a path already split into folders and the file name."""
     if not parts or not is_document_name(parts[-1]):
@@ -436,6 +451,11 @@ def year_of(date) -> Optional[int]:
     return None
 
 
+# A date from the document that looks like a number (a year alone, 20190304)
+# gives only its year: stored in a DATE column it would become a number.
+NUMBER_LIKE = re.compile(r"^\s*[-+]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][-+]?[0-9]+)?\s*$")
+
+
 def merge(resolution: Dict, document: Dict) -> Dict:
     """
     A sermon's indexed values from what the file system says (resolve()) and
@@ -449,11 +469,14 @@ def merge(resolution: Dict, document: Dict) -> Dict:
     """
     source = {"date": None, "location": None, "year": None, "title": None}
 
+    document_date = document.get("date")
+    if document_date is not None and not isinstance(document_date, str):
+        document_date = str(document_date)
     date = resolution.get("date")
     if date:
         source["date"] = "filename"
-    elif document.get("date"):
-        date = document["date"]
+    elif document_date and not NUMBER_LIKE.match(document_date):
+        date = document_date
         source["date"] = "document"
 
     location = resolution.get("location")
@@ -469,6 +492,9 @@ def merge(resolution: Dict, document: Dict) -> Dict:
     elif resolution.get("year") is not None:
         year = resolution["year"]
         source["year"] = "folder"
+    elif year_of(document_date) is not None:
+        year = year_of(document_date)
+        source["year"] = "document"
 
     title = document.get("title")
     if title:
@@ -520,7 +546,7 @@ def marked_folders(root) -> Set[str]:
     root = Path(root)
     marked = set()
     for folder, _, files in os.walk(root):
-        if Path(folder) != root and any(f.endswith(".library") for f in files):
+        if Path(folder) != root and _regular_files(Path(folder), (f for f in files if f.endswith(".library"))):
             marked.add(Path(folder).relative_to(root).as_posix())
     return marked
 
@@ -533,7 +559,7 @@ def date_ordered(members: List[Tuple[int, Optional[str], Optional[int], str]]) -
     """
     def key(member):
         _, date, year, filename = member
-        sort_date = date or (f"{year}-99" if year is not None else None)
+        sort_date = str(date) if date else (f"{year}-99" if year is not None else None)
         return (sort_date is None, sort_date or "", filename.casefold(), member[0])
     return {member[0]: i for i, member in enumerate(sorted(members, key=key), 1)}
 
@@ -546,6 +572,10 @@ class Document:
     relative: str           # relative to the sermon folder, "/"
     folder: Path            # the folder it is in
     resolution: Dict        # resolve()'s result
+
+
+def _regular_files(folder: Path, names) -> List[str]:
+    return [name for name in names if (folder / name).is_file()]
 
 
 def collect(root, layout: Dict) -> List[Document]:
@@ -562,6 +592,9 @@ def collect(root, layout: Dict) -> List[Document]:
     marked: Set[str] = set()
     for folder, dirs, files in os.walk(root):
         folder = Path(folder)
+        # Only regular files (a symlink to one included), as the app's scan:
+        # not a broken link or a pipe, whose read would never end
+        files = _regular_files(folder, (f for f in files if f.endswith(".library") or is_document_name(f)))
         if not markers:
             dirs[:] = sorted((d for d in dirs if not d.startswith(".")), key=str.casefold)
         elif folder != root and any(f.endswith(".library") for f in files):

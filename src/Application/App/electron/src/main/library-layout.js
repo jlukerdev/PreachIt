@@ -300,6 +300,19 @@ function resolve(relativePath, layout, { marked } = {}) {
   return resolveParts(splitPath(relativePath), layout, marked);
 }
 
+// A stored path that is absolute on any system (one path_migration couldn't convert)
+const ABSOLUTE_STORED = /^[\\/]|^[A-Za-z]:[\\/]/;
+
+/**
+ * resolve() for a path stored in the database: relative, split on "/" only
+ * (as collect() splits, so a "\\" in a file name stays in it). An absolute
+ * path isn't in the library: nothing. As the indexer's resolve_stored.
+ */
+function resolveStored(storedPath, layout, { marked } = {}) {
+  if (ABSOLUTE_STORED.test(storedPath)) return resolveParts([], layout, marked);
+  return resolveParts(storedPath.split('/').filter(Boolean), layout, marked);
+}
+
 /** resolve() for a path already split into folders and the file name. */
 function resolveParts(parts, layout, marked) {
   if (!parts.length || !isDocumentName(parts[parts.length - 1])) return empty(false);
@@ -379,6 +392,10 @@ function yearOf(date) {
   return typeof date === 'string' && /^[0-9]{4}/.test(date) ? Number(date.slice(0, 4)) : null;
 }
 
+// A date from the document that looks like a number (a year alone, 20190304)
+// gives only its year: stored in a DATE column it would become a number.
+const NUMBER_LIKE = /^\s*[-+]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][-+]?[0-9]+)?\s*$/;
+
 /**
  * A sermon's indexed values from what the file system says (resolve()) and
  * what the document says (Claude's analysis: {date, location, title}, any of
@@ -389,10 +406,11 @@ function yearOf(date) {
  */
 function merge(resolution, document) {
   const source = { date: null, location: null, year: null, title: null };
+  const documentDate = document.date === null || document.date === undefined ? null : String(document.date);
   let date = resolution.date || null;
   if (date) source.date = 'filename';
-  else if (document.date) {
-    date = document.date;
+  else if (documentDate && !NUMBER_LIKE.test(documentDate)) {
+    date = documentDate;
     source.date = 'document';
   }
   let location = resolution.location || null;
@@ -406,6 +424,9 @@ function merge(resolution, document) {
   else if (resolution.year !== null && resolution.year !== undefined) {
     year = resolution.year;
     source.year = 'folder';
+  } else if (yearOf(documentDate) !== null) {
+    year = yearOf(documentDate);
+    source.year = 'document';
   }
   let title = document.title;
   if (title) source.title = 'document';
@@ -456,13 +477,24 @@ const casefold = (text) => String(text ?? '').toUpperCase().toLowerCase();
  */
 function dateOrdered(members) {
   const key = ([id, date, year, filename]) => {
-    const sortDate = date || (year !== null && year !== undefined ? `${year}-99` : null);
+    const sortDate = date ? String(date) : year !== null && year !== undefined ? `${year}-99` : null;
     return [sortDate === null ? 1 : 0, sortDate ?? '', casefold(filename), id];
+  };
+  // Strings by code point, as Python compares them (not UTF-16 units)
+  const order = (a, b) => {
+    if (typeof a !== 'string') return a < b ? -1 : a > b ? 1 : 0;
+    const x = [...a];
+    const y = [...b];
+    for (let i = 0; i < Math.min(x.length, y.length); i += 1) {
+      const d = x[i].codePointAt(0) - y[i].codePointAt(0);
+      if (d) return d < 0 ? -1 : 1;
+    }
+    return x.length - y.length < 0 ? -1 : x.length > y.length ? 1 : 0;
   };
   const compare = (a, b) => {
     for (let i = 0; i < a.length; i += 1) {
-      if (a[i] < b[i]) return -1;
-      if (a[i] > b[i]) return 1;
+      const d = order(a[i], b[i]);
+      if (d) return d;
     }
     return 0;
   };
@@ -764,6 +796,7 @@ module.exports = {
   orderFromName,
   isDocumentName,
   resolve,
+  resolveStored,
   yearOf,
   merge,
   storedDocumentValues,

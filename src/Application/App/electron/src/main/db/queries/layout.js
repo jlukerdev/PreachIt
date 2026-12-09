@@ -214,9 +214,11 @@ async function previewLayout(folder, layout, { sample = SAMPLE_DEFAULT } = {}) {
   };
 }
 
-// An absolute path (one path_migration couldn't convert) isn't in any layout
-const isAbsoluteStored = (stored) => path.isAbsolute(stored) || /^[A-Za-z]:[\\/]|^\\\\/.test(stored);
-const same = (a, b) => (a === '' ? null : a) === (b === '' ? null : b);
+// NULL and '' are the same; a date stored as a number (an old year-only one) is its text
+const same = (a, b) => {
+  const value = (v) => (v === '' || v === undefined ? null : typeof v === 'number' ? String(v) : v);
+  return value(a) === value(b);
+};
 
 /**
  * What --reapply-layout would change in the open database, as the indexer
@@ -253,9 +255,7 @@ async function layoutDiff(svc, layout) {
   const outside = [];
   const after = new Map(); // id -> values after
   for (const row of rows) {
-    const resolution = isAbsoluteStored(row.filepath)
-      ? L.resolve('', layout)
-      : L.resolve(row.filepath, layout, { marked });
+    const resolution = L.resolveStored(row.filepath, layout, { marked });
     if (!resolution.indexed) {
       outside.push(row.filepath);
       after.set(row.id, {

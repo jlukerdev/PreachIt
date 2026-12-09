@@ -115,6 +115,26 @@ for (const [name, layout] of CASES) {
   });
 }
 
+test('layout:diff agrees with --reapply-layout on a year-only date stored as a number, and absolute paths', { skip }, async () => {
+  const file = copy();
+  let svc = await open(file);
+  const [first, second] = svc.queryAll('SELECT id FROM sermons ORDER BY id LIMIT 2');
+  svc.run('UPDATE sermons SET preached_date = 2019, additional_metadata = NULL WHERE id = ?', [first.id]);
+  svc.run("UPDATE sermons SET filepath = '/old/machine/' || ? || '/' || filepath WHERE id = ?", [path.basename(docs), second.id]);
+  const diff = await Q.IPC_HANDLERS['layout:diff'](svc, LYS);
+  svc.close();
+  const summary = reapply(file, LYS);
+  for (const key of SUMMARY) assert.deepEqual(diff[key], summary[key], key);
+  svc = await open(file);
+  try {
+    const again = await Q.IPC_HANDLERS['layout:diff'](svc, LYS);
+    assert.equal(again.changed, 0);
+    assert.equal(again.notInLayout, diff.notInLayout);
+  } finally {
+    svc.close();
+  }
+});
+
 test('layout:diff marks a change the user\'s edit hides, and gives series names', { skip }, async () => {
   const svc = await open(built.dbPath);
   try {
