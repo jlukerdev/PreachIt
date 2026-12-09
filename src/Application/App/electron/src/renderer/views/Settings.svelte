@@ -26,6 +26,7 @@
   import LoadError from '../lib/components/LoadError.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import LayoutSettings from './LayoutSettings.svelte';
+  import SeriesFolders from '../lib/domain/SeriesFolders.svelte';
   import ApiKeyField from '../lib/domain/ApiKeyField.svelte';
   import ShortcutsDialog from '../lib/shell/ShortcutsDialog.svelte';
   import TopicSettings from './TopicSettings.svelte';
@@ -292,7 +293,7 @@
             <p class="setting-label">Layout{#if layoutLabel}: {layoutLabel}{/if}</p>
             <p class="setting-hint">
               {#if !canQuery()}
-                {app.connected ? 'The database needs upgrading first.' : 'No database yet.'}
+                {app.connected ? 'The layout can be changed once the database is upgraded. Series are the folders you mark below.' : 'No database yet: series are the folders you mark below.'}
               {:else if layoutSummaryError}
                 Couldn’t load the layout: {layoutSummaryError}
               {:else if layoutSummary?.error}
@@ -304,8 +305,17 @@
               {/if}
             </p>
           </div>
-          <Button href={href('/settings/layout')}>{layoutSummary?.layout?.mode === 'markers' ? 'Series folders and layout' : 'Change layout'}</Button>
+          {#if canQuery()}
+            <Button href={href('/settings/layout')}>{layoutSummary?.layout?.mode === 'markers' ? 'Series folders and layout' : 'Change layout'}</Button>
+          {/if}
         </div>
+        {#if !canQuery()}
+          <!-- With no database yet (or one to upgrade), series folders can still be marked: they are only files -->
+          <div class="subsection">
+            <p class="setting-label">Series folders</p>
+            <SeriesFolders folder={config.sermonFolder} {active} />
+          </div>
+        {/if}
       </Card>
 
       <Card title="Database" id="database" description="The library database is a single file. It can live in a synced folder such as OneDrive, so another computer can open it too.">

@@ -6,7 +6,7 @@ import { ipcLike } from './helpers';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
 import LayoutSettings from '../../src/Application/App/electron/src/renderer/views/LayoutSettings.svelte';
-import { app } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
+import { app, invalidate } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
 import { indexer } from '../../src/Application/App/electron/src/renderer/lib/stores/indexer.svelte';
 import { describeProvenance, diffSummary, layoutKey } from '../../src/Application/App/electron/src/renderer/lib/layout';
 import type { LayoutDiff, LayoutPreview, LayoutSuggestion, LibraryLayout } from '../../src/Application/App/electron/src/renderer/lib/types';
@@ -109,6 +109,26 @@ describe('Settings › Library layout', () => {
     expect(indexer.mode).toBe('reapply-layout');
   });
 
+  it('one button reviews, then applies, so keyboard focus stays on it', async () => {
+    const button = await chooseLys();
+    button.focus();
+    await fireEvent.click(button);
+    await screen.findByText('3 sermons of 10 change.');
+    expect(screen.getByRole('button', { name: 'Apply to 10 sermons' })).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect(screen.getByRole('status').textContent).toMatch(/3 sermons of 10 change/);
+  });
+
+  it('a review is of the database as it was: a change to it asks again', async () => {
+    await fireEvent.click(await chooseLys());
+    await screen.findByRole('button', { name: 'Apply to 10 sermons' });
+    sermons = 0;
+    invalidate();
+    expect(await screen.findByRole('button', { name: 'Review changes' })).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(await screen.findByRole('button', { name: 'Save layout' })).toBeTruthy();
+  });
+
   it('a review is for the layout it was made from: another change asks again', async () => {
     await fireEvent.click(await chooseLys());
     await screen.findByRole('button', { name: 'Apply to 10 sermons' });
@@ -128,6 +148,29 @@ describe('Settings › Library layout', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Save layout' }));
     await waitFor(() => expect(api.v2.saveLayout).toHaveBeenCalledWith(expect.objectContaining({ levels: ['location', 'year', 'series'] })));
     expect(api.startIndexer).not.toHaveBeenCalled();
+  });
+
+  it('series folders ticked for markers mode are written before the review', async () => {
+    api.v2.getLayout.mockResolvedValue({ success: true, data: { layout: LYS, saved: true, error: null } });
+    api.getSubfolders.mockResolvedValue([
+      { name: 'Romans', path: '/Users/me/Sermons/Romans', relativePath: 'Romans', depth: 0, isLibrary: false },
+    ] as never);
+    try {
+      render(LayoutSettings, { active: true });
+      await fireEvent.click(await screen.findByRole('radio', { name: /I mark series folders myself/ }));
+      await fireEvent.click(await screen.findByRole('checkbox', { name: /Romans/ }));
+      expect(await screen.findByText(/Apply the series folders you ticked first/)).toBeTruthy();
+      expect((screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
+      const previews = api.v2.previewLayout.mock.calls.length;
+      await fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await waitFor(() => expect(api.updateLibraryMarkers).toHaveBeenCalled());
+      await waitFor(() => expect((screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(false));
+      // The preview reads the folders again
+      await waitFor(() => expect(api.v2.previewLayout.mock.calls.length).toBeGreaterThan(previews));
+    } finally {
+      api.v2.getLayout.mockResolvedValue({ success: true, data: { layout: MARKERS, saved: true, error: null } });
+      api.getSubfolders.mockResolvedValue([] as never);
+    }
   });
 
   it('says why the changes couldn’t be worked out', async () => {

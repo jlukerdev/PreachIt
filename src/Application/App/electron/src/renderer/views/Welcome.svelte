@@ -204,6 +204,8 @@
   let layoutLoading = $state(false);
   /** the library already has sermons: its stored layout is shown, not changed here */
   let existingSermons = $state(0);
+  // Documents to index in markers mode, counted after the series folders were written
+  let markersCount = $state<number | null>(null);
   let needsAnswer = $state(false);
   let markersChanged = $state(false);
   let editor = $state<{ applyMarkers: () => Promise<boolean> } | null>(null);
@@ -221,12 +223,14 @@
         db.suggestLayout(folder),
         database ? db.inspectDatabase(database).catch(() => null) : Promise.resolve(null),
       ]);
-      // A library with sermons: what it was indexed under (the stored layout)
-      const stored = info?.valid && info.sermons ? await db.getLayout().catch(() => null) : null;
+      // The stored layout: what a library with sermons was indexed under, or
+      // what this setup chose before it was left halfway
+      const stored = info?.valid ? await db.getLayout().catch(() => null) : null;
       if (mine !== layoutRequest) return;
       suggestion = suggested;
-      existingSermons = stored?.layout ? (info?.sermons ?? 0) : 0;
-      layout = copyLayout(stored?.layout ?? suggested.layout);
+      existingSermons = info?.valid ? (info.sermons ?? 0) : 0;
+      // A library with sermons and no readable layout (e.g. one to upgrade first) was indexed with series folders
+      layout = copyLayout(stored?.saved && stored.layout ? stored.layout : existingSermons ? DEFAULT_LAYOUT : suggested.layout);
     } catch (e) {
       if (mine !== layoutRequest) return;
       suggestion = null;
@@ -251,10 +255,17 @@
   // doesn't exist yet); a failure keeps the step open
   async function leaveStep2(next: Step) {
     leavingStep2 = true;
+    markersCount = null;
     try {
       if (editor && !(await editor.applyMarkers())) return;
       if (markers && !(await markers.apply())) return;
-      if (next === 3 && !existingSermons) {
+      // Series folders just written change what is indexed: count again
+      const folder = config?.sermonFolder;
+      if (next === 3 && layout.mode === 'markers' && folder) {
+        markersCount = await db.inspectSermonFolder(folder, copyLayout(layout)).then((i) => i.indexable).catch(() => null);
+      }
+      // Couldn't read the folder's layout: nothing is stored, and the first run reads series folders
+      if (next === 3 && !existingSermons && !layoutError) {
         try {
           await storeLibraryLayout(layout);
         } catch (e) {
@@ -262,6 +273,8 @@
           return;
         }
       }
+      // Coming back to this step reads the library again (a first run may have indexed some of it)
+      if (next === 3) layoutFor = null;
       go(next);
     } finally {
       leavingStep2 = false;
@@ -309,7 +322,7 @@
   }
 
   // What the layout reads (the preview), else what the series markers do
-  const indexable = $derived(preview?.indexed ?? folderInfo?.indexable ?? 0);
+  const indexable = $derived(markersCount ?? preview?.indexed ?? folderInfo?.indexable ?? 0);
   const sources = $derived(describeSources(layout, claudeOn));
 </script>
 

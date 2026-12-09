@@ -21,6 +21,7 @@
   import LayoutEditor from '../lib/domain/LayoutEditor.svelte';
   import LayoutPreview from '../lib/domain/LayoutPreview.svelte';
   import LibraryState from './LibraryState.svelte';
+  import { untrack } from 'svelte';
   import { db } from '../lib/api';
   import { app, canQuery, invalidate } from '../lib/stores/app.svelte';
   import { indexer, EDIT_BLOCKED_REASON, startIndexing } from '../lib/stores/indexer.svelte';
@@ -57,6 +58,10 @@
       if (mine !== request) return;
       const previous = storedKey;
       info = stored;
+      // A review was of the database as it was: the library (or the database) may have changed
+      diff = null;
+      diffFor = null;
+      diffError = null;
       // Once a layout is chosen, the guesses aren't marked or asked about again
       suggestion = suggested && stored.saved
         ? {
@@ -90,10 +95,28 @@
 
   // A review is for the draft it was made from
   const diffCurrent = $derived(!!diff && diffFor === layoutKey(draft));
+  const ready = $derived(diffCurrent && !!diff);
+
+  // Series folders (markers mode) are read from disk by the preview and the
+  // review: ticked ones are written first, and writing them re-reads both
+  let markersChanged = $state(false);
+  let markersVersion = $state(0);
+  let markersWere = false;
+  $effect(() => {
+    const now = markersChanged;
+    if (markersWere && !now) {
+      untrack(() => {
+        markersVersion += 1;
+        diff = null;
+      });
+    }
+    markersWere = now;
+  });
 
   async function review() {
     if (!draft) return;
     reviewing = true;
+    appliedHere = false;
     diffError = null;
     const value = copyLayout(draft);
     try {
@@ -193,6 +216,7 @@
           <LayoutEditor
             bind:layout={draft}
             bind:needsAnswer
+            bind:markersChanged
             {folder}
             {suggestion}
             {preview}
@@ -204,24 +228,30 @@
           {#if needsAnswer}
             <p class="hint">Answer the question about dates above to see the preview.</p>
           {:else if folder}
-            <LayoutPreview {folder} layout={draft} onpreview={(p) => (preview = p)} />
+            {#key markersVersion}
+              <LayoutPreview {folder} layout={draft} onpreview={(p) => (preview = p)} />
+            {/key}
           {/if}
         </Card>
 
         {#if changed}
           <Card title="Apply the new layout">
-            {#if diffCurrent && diff}
-              {@const parts = diffSummary(diff)}
-              {#if diff.sermons === 0}
-                <p>The library has no sermons yet: the layout is saved, and the first index run uses it.</p>
-              {:else if diff.changed === 0}
-                <p>Nothing in the library changes: {plural(diff.sermons, 'sermon')} read the same way.</p>
-              {:else}
-                <p><strong>{plural(diff.changed, 'sermon')} of {diff.sermons} change.</strong></p>
-                <ul class="parts">
-                  {#each parts as part (part)}<li>{part}</li>{/each}
-                </ul>
+            <!-- The outcome of Review is announced where the button that asked for it stays -->
+            <div role="status">
+              {#if diffCurrent && diff}
+                {#if diff.sermons === 0}
+                  <p>The library has no sermons yet: the layout is saved, and the first index run uses it.</p>
+                {:else if diff.changed === 0}
+                  <p>Nothing in the library changes: {plural(diff.sermons, 'sermon')} read the same way.</p>
+                {:else}
+                  <p><strong>{plural(diff.changed, 'sermon')} of {diff.sermons} change.</strong></p>
+                  <ul class="parts">
+                    {#each diffSummary(diff) as part (part)}<li>{part}</li>{/each}
+                  </ul>
+                {/if}
               {/if}
+            </div>
+            {#if diffCurrent && diff}
               {#if diff.notInLayout}
                 <p class="hint">{plural(diff.notInLayout, 'sermon')} aren’t in the library by this layout and are left as they are.</p>
               {/if}
@@ -249,6 +279,8 @@
                   </ul>
                 </Disclosure>
               {/if}
+            {:else if markersChanged}
+              <p class="hint">Apply the series folders you ticked first: the review reads them from the folder.</p>
             {:else}
               <p class="hint">See what changes in the library before applying it.</p>
             {/if}
@@ -256,13 +288,15 @@
               <InlineAlert kind="danger" title="Couldn’t work out the changes">{said(diffError)}</InlineAlert>
             {/if}
             <div class="actions">
-              {#if diffCurrent && diff}
-                <Button variant="primary" icon={Check} disabled={busy || applying || needsAnswer} title={busy ? EDIT_BLOCKED_REASON : undefined} onclick={apply}>
-                  {diff.sermons === 0 ? 'Save layout' : `Apply to ${plural(diff.sermons, 'sermon')}`}
-                </Button>
-              {:else}
-                <Button variant="primary" disabled={reviewing || busy || needsAnswer} onclick={review}>{reviewing ? 'Working it out…' : 'Review changes'}</Button>
-              {/if}
+              <!-- One button, Review then Apply, so keyboard focus stays on it -->
+              <Button
+                variant="primary"
+                disabled={busy || applying || reviewing || needsAnswer || markersChanged}
+                title={busy ? EDIT_BLOCKED_REASON : undefined}
+                onclick={ready ? apply : review}
+              >
+                {#if ready}{diff!.sermons === 0 ? 'Save layout' : `Apply to ${plural(diff!.sermons, 'sermon')}`}{:else}{reviewing ? 'Working it out…' : 'Review changes'}{/if}
+              </Button>
               <Button variant="ghost" disabled={applying || !info?.layout} onclick={discard}>Discard</Button>
             </div>
           </Card>

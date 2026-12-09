@@ -96,19 +96,29 @@
   function changeDate(value: LayoutDateOrder | '') {
     layout = { ...layout, filename: { ...layout.filename, date: value === '' ? null : value } };
   }
+  // Choosing the order in the menu answers the question too
+  function chooseDate(value: LayoutDateOrder | '') {
+    answered = true;
+    changeDate(value);
+  }
   const uncertainDate = $derived(
     !!suggestion && suggestion.confidence.date === 'low' && layout.filename.date === suggestion.dateOrder && !needsAnswer,
   );
 
   // ---- The date question: no silent default when the names read both ways
   const pair = $derived(suggestion?.dateAmbiguous ? monthFirst(suggestion.dateAmbiguous) : null);
-  let answer = $state<'month' | 'day' | null>(null);
+  let answered = $state(false);
+  // What the layout says now, whichever way it was chosen
+  const answer = $derived(
+    !pair ? null : layout.filename.date === pair.month ? 'month' : layout.filename.date === pair.day ? 'day' : null,
+  );
+  const asking = $derived(!!pair && layout.filename.date !== null);
   $effect(() => {
-    needsAnswer = !!pair && answer === null && layout.filename.date !== null;
+    needsAnswer = asking && !answered;
   });
   function answerDate(value: 'month' | 'day') {
     if (!pair) return;
-    answer = value;
+    answered = true;
     changeDate(value === 'month' ? pair.month : pair.day);
   }
   const question = $derived.by(() => {
@@ -128,10 +138,18 @@
   const seriesFolders = $derived<FolderEntry[]>(
     (preview?.series ?? []).map((s) => ({ name: s.folder, path: s.folder, relativePath: s.folder, depth: 0 })),
   );
-  const ticked = $derived(new Set((preview?.series ?? []).filter((s) => !s.excluded).map((s) => s.folder)));
+  // From the layout itself (as resolve() compares: case ignored), not the
+  // last preview, which lags behind a quick second click
+  const excluded = $derived(new Set(layout.notSeries.map((f) => f.toLowerCase())));
+  const ticked = $derived(
+    new Set((preview?.series ?? []).map((s) => s.folder).filter((f) => !excluded.has(f.toLowerCase()))),
+  );
   function changeSeries(next: Set<string>) {
-    const notSeries = (preview?.series ?? []).map((s) => s.folder).filter((f) => !next.has(f));
-    layout = { ...layout, notSeries };
+    const shown = new Set((preview?.series ?? []).map((s) => s.folder.toLowerCase()));
+    // Folders this preview doesn't list keep their place in notSeries
+    const kept = layout.notSeries.filter((f) => !shown.has(f.toLowerCase()));
+    const unticked = (preview?.series ?? []).map((s) => s.folder).filter((f) => !next.has(f));
+    layout = { ...layout, notSeries: [...kept, ...unticked] };
   }
 
   // ---- Markers mode: the checklist writes .library files
@@ -143,13 +161,13 @@
 </script>
 
 <div class="editor">
-  {#if pair && question}
-    <fieldset class="question">
+  {#if asking && question}
+    <fieldset class="question" {disabled}>
       <legend>How are dates written in your file names?</legend>
       <p>Is “{question.name}” from <strong>{question.month}</strong> or <strong>{question.day}</strong>?</p>
       <SegmentedControl
         label="Date order in file names"
-        value={answer ?? undefined}
+        value={answered ? (answer ?? undefined) : undefined}
         options={[
           { value: 'month', label: `Month first (${question.month})` },
           { value: 'day', label: `Day first (${question.day})` },
@@ -195,7 +213,7 @@
         {/if}
         <li class="segment">
           <span class="name" title={segments.file}><FileText size={14} aria-hidden="true" />{segments.file}</span>
-          <Select label="Date in the file names" hideLabel value={dateValue} options={DATE_OPTIONS} {disabled} onchange={changeDate} />
+          <Select label="Date in the file names" hideLabel value={dateValue} options={DATE_OPTIONS} {disabled} onchange={chooseDate} />
           {#if uncertainDate}<Badge kind="warning" title="A guess: check it against your file names">Check</Badge>{/if}
         </li>
       </ol>

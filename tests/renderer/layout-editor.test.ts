@@ -148,6 +148,47 @@ describe('the layout step', () => {
     await waitFor(() => expect(api.storeLibraryLayout).toHaveBeenCalledWith(expect.objectContaining({ mode: 'markers' })));
   });
 
+  it('choosing the date order in the menu answers the question', async () => {
+    suggested = suggestion({
+      layout: { ...LYS, filename: { date: 'MDY', title: true } }, dateOrder: 'MDY', dateAmbiguous: ['MDY', 'DMY'],
+      confidence: { levels: ['high', 'high', 'high'], date: 'low' },
+      dateExample: { name: '03-04-2019 Romans 1', MDY: { month: 3, day: 4, year: 2019 }, DMY: { month: 4, day: 3, year: 2019 } },
+    });
+    await toStep2();
+    await screen.findByText('How are dates written in your file names?');
+    const menu = screen.getByRole('combobox', { name: 'Date in the file names' }) as HTMLSelectElement;
+    menu.selectedIndex = [...menu.options].findIndex((o) => o.value === 'DMY');
+    await fireEvent.change(menu);
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByRole('radio', { name: /Day first/ }).getAttribute('aria-checked')).toBe('true');
+    // No date in the name: no question
+    menu.selectedIndex = 0;
+    await fireEvent.change(menu);
+    await waitFor(() => expect(screen.queryByText('How are dates written in your file names?')).toBeNull());
+  });
+
+  it('two folders unticked quickly are both notSeries (the preview lags behind)', async () => {
+    await toStep2();
+    await fireEvent.click(await screen.findByRole('button', { name: /Folders at the series level that aren’t series/ }));
+    await fireEvent.click(await screen.findByRole('checkbox', { name: /Grace Church\/2019\/Misc/ }));
+    await fireEvent.click(screen.getByRole('checkbox', { name: /Grace Church\/2019\/Romans/ }));
+    await waitFor(() => expect(lastPreviewed()?.notSeries).toEqual(['Grace Church/2019/Misc', 'Grace Church/2019/Romans']));
+  });
+
+  it('series folders written on Next are counted again for step 3', async () => {
+    await toStep2();
+    await fireEvent.click(await screen.findByRole('radio', { name: /I mark series folders myself/ }));
+    await fireEvent.click(await screen.findByRole('checkbox', { name: /Romans/ }));
+    api.inspectSermonFolder.mockResolvedValueOnce({
+      success: true,
+      data: { exists: true, documents: 12, indexable: 5, folders: 6, series: 1, seriesFolders: 1, databaseFile: null },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByRole('heading', { name: 'Index your sermons' });
+    expect(api.inspectSermonFolder).toHaveBeenLastCalledWith('/Users/me/Sermons', expect.objectContaining({ mode: 'markers' }));
+    expect(screen.getByText(/5 documents will be indexed/)).toBeTruthy();
+  });
+
   it('unticking a series-level folder makes it notSeries', async () => {
     await toStep2();
     await fireEvent.click(await screen.findByRole('button', { name: /Folders at the series level that aren’t series/ }));
