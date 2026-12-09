@@ -326,6 +326,8 @@
  * @property {string|null} preachedLocation
  * @property {string|null} preachedLocationWritten  as the edit or the document writes it, before merging
  * @property {{title: string|null, summary: string|null, preachedDate: string|null, preachedYear: number|null, preachedLocation: string|null}} indexed
+ * @property {{date: PreachedSourceKind, location: PreachedSourceKind, year: PreachedSourceKind, title: PreachedSourceKind}|null} preachedSource
+ *   where the indexed values came from (null: indexed before folder layouts)
  *   ... and what the indexer found, for "Edited" / revert
  * @property {boolean} edited
  * @property {string[]} editedFields  'title'|'summary'|'preached_date'|'preached_location'
@@ -621,6 +623,10 @@
  * @property {{created: Array<{folder: string, name: string}>, renamed: Array<{folder: string, from: string, to: string}>,
  *   removed: Array<{folder: string, name: string}>}} series
  * @property {string[]} notInLayoutFiles
+ */
+
+/**
+ * @typedef {'filename'|'folder'|'document'|null} PreachedSourceKind
  */
 
 module.exports = {};

@@ -125,6 +125,20 @@ function applicationPoints(metadata) {
   }).filter((p) => p && (p.point || p.description));
 }
 
+const SOURCES = ['filename', 'folder', 'document'];
+
+/**
+ * Where the indexed date, location, year and title came from (the indexer's
+ * preached_source: 'filename' | 'folder' | 'document' | null each), or null
+ * for a sermon indexed before folder layouts.
+ */
+function preachedSource(metadata) {
+  const source = metadata.preached_source;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
+  const read = (key) => (SOURCES.includes(source[key]) ? source[key] : null);
+  return { date: read('date'), location: read('location'), year: read('year'), title: read('title') };
+}
+
 function toneList(metadata) {
   const tone = metadata.tone;
   if (Array.isArray(tone)) return tone.filter((t) => typeof t === 'string');
@@ -208,6 +222,7 @@ function getSermonDetail(svc, sermonId) {
     topicsEdited: tags.some((t) => t.source === 'user'),
     rawTopics: uniqueNames(svc.statement(DETAIL_RAW_TOPICS_SQL).all({ id }).map((r) => r.raw)),
     applicationPoints: applicationPoints(metadata),
+    preachedSource: preachedSource(metadata),
     tone: toneList(metadata),
     series,
   };

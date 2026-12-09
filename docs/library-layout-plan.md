@@ -185,10 +185,10 @@ Step 2 of `Welcome.svelte`, "Series folders", becomes **"How is your library org
 
 ### Phase 6: Changing the layout later (Settings › Library)
 
-- [ ] **6.1 Settings › Library.** The same `LayoutEditor` and `LayoutPreview` go in Settings › Library, in place of the `SeriesFolders` panel, which stays as the `markers` preset.
-- [ ] **6.2 Review before applying.** Saving a changed layout shows `layout:diff`: "Series: 14 sermons move, 3 new series, 2 removed · Location: 120 change · Date: 87 gain a date". Then **Apply** runs `reapplyLayout` with the usual progress, and the views re-query on `db-changed`. It says plainly that user edits are kept and that no Claude calls are made.
-- [ ] **6.3 Where a value came from.** `SermonDetail` shows a quiet hint from `preached_source`: "Date from the file name", "Location from the folder", "from the document".
-- [ ] **6.4 Tests:** the diff summary, applying, and the hint in `SermonDetail`.
+- [x] **6.1 Settings › Library.** The same `LayoutEditor` and `LayoutPreview` go in Settings › Library, in place of the `SeriesFolders` panel, which stays as the `markers` preset. *Done as a subpage, `#/settings/layout` (`LayoutSettings.svelte`), like Topics and Locations; the Library card says which layout is in use and links to it.*
+- [x] **6.2 Review before applying.** Saving a changed layout shows `layout:diff`: "Series: 14 sermons move, 3 new series, 2 removed · Location: 120 change · Date: 87 gain a date". Then **Apply** runs `reapplyLayout` with the usual progress, and the views re-query on `db-changed`. It says plainly that user edits are kept and that no Claude calls are made.
+- [x] **6.3 Where a value came from.** `SermonDetail` shows a quiet hint from `preached_source`: "Date from the file name", "Location from the folder", "from the document".
+- [x] **6.4 Tests:** the diff summary, applying, and the hint in `SermonDetail`.
 
 ### Phase 7: Documentation and acceptance
 

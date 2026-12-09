@@ -1,9 +1,10 @@
 <!--
   Settings: one page, saved as you go (each change is saved on its own and
-  confirmed with a toast). Series folder markers are written to disk, so
-  they apply with a button. #/settings/topics is the topic vocabulary
-  (TopicSettings) and #/settings/locations the locations (LocationSettings),
-  each summarised here in a card.
+  confirmed with a toast). #/settings/topics is the topic vocabulary
+  (TopicSettings), #/settings/locations the locations (LocationSettings)
+  and #/settings/layout the library layout (LayoutSettings: series folders,
+  written to disk, are its "I mark series folders myself" choice), each
+  summarised here.
 -->
 <script lang="ts">
   import Moon from '@lucide/svelte/icons/moon';
@@ -24,7 +25,7 @@
   import InlineAlert from '../lib/components/InlineAlert.svelte';
   import LoadError from '../lib/components/LoadError.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
-  import SeriesFolders from '../lib/domain/SeriesFolders.svelte';
+  import LayoutSettings from './LayoutSettings.svelte';
   import ApiKeyField from '../lib/domain/ApiKeyField.svelte';
   import ShortcutsDialog from '../lib/shell/ShortcutsDialog.svelte';
   import TopicSettings from './TopicSettings.svelte';
@@ -37,7 +38,8 @@
   import { confirm } from '../lib/stores/dialogs.svelte';
   import { pathPlaceholders, plural } from '../lib/format';
   import { chooseExistingDatabase, chooseNewDatabase } from '../lib/database-files';
-  import type { ClaudeModel, ConfigChanges, LocationVocabulary, Theme, TopicVocabulary } from '../lib/types';
+  import { presetOf, PRESETS } from '../lib/layout';
+  import type { ClaudeModel, ConfigChanges, LayoutInfo, LocationVocabulary, Theme, TopicVocabulary } from '../lib/types';
 
   let { active }: { active: boolean } = $props();
 
@@ -185,12 +187,32 @@
 
   // ---- Topics (the summary; the page itself is TopicSettings)
   // Which page: kept while another view shows, so Settings › Topics stays as it was left
-  let subpage = $state<'topics' | 'locations' | null>(null);
+  let subpage = $state<'topics' | 'locations' | 'layout' | null>(null);
   $effect(() => {
     if (route.name !== 'settings') return;
     const page = route.params[0];
-    subpage = page === 'topics' || page === 'locations' ? page : null;
+    subpage = page === 'topics' || page === 'locations' || page === 'layout' ? page : null;
   });
+
+  // ---- Library layout (the summary; the page itself is LayoutSettings)
+  let layoutSummary = $state<LayoutInfo | null>(null);
+  let layoutSummaryError = $state<string | null>(null);
+  $effect(() => {
+    void app.dataVersion;
+    if (!active || subpage || !canQuery()) return;
+    db.getLayout()
+      .then((v) => {
+        layoutSummary = v;
+        layoutSummaryError = null;
+      })
+      .catch((e: Error) => {
+        layoutSummary = null;
+        layoutSummaryError = e.message;
+      });
+  });
+  const layoutLabel = $derived(
+    layoutSummary?.layout ? (PRESETS.find((p) => p.id === presetOf(layoutSummary!.layout!))?.label ?? 'Custom') : null,
+  );
   let topicSummary = $state<TopicVocabulary | null>(null);
   let topicSummaryError = $state<string | null>(null);
   $effect(() => {
@@ -232,6 +254,8 @@
   <TopicSettings {active} />
 {:else if subpage === 'locations'}
   <LocationSettings {active} />
+{:else if subpage === 'layout'}
+  <LayoutSettings {active} />
 {:else}
 <div class="view">
   <TopBar title="Settings" />
@@ -256,16 +280,31 @@
         </div>
       </Card>
 
-      <Card title="Library" id="library" description="The folder Preach It indexes. Subfolders marked as series become series.">
+      <Card title="Library" id="library" description="The folder Preach It indexes, and how it is organised.">
         <TextField label="Sermon folder" value={config.sermonFolder} readonly placeholder={placeholders.folder} mono>
           {#snippet trailing()}
             <Button icon={FolderOpen} disabled={busy} title={busy ? BUSY : undefined} onclick={chooseSermonFolder}>Choose…</Button>
           {/snippet}
         </TextField>
 
-        <div class="subsection">
-          <p class="setting-label">Series folders</p>
-          <SeriesFolders folder={config.sermonFolder} {active} />
+        <div class="subsection setting">
+          <div>
+            <p class="setting-label">Layout{#if layoutLabel}: {layoutLabel}{/if}</p>
+            <p class="setting-hint">
+              {#if !canQuery()}
+                {app.connected ? 'The database needs upgrading first.' : 'No database yet.'}
+              {:else if layoutSummaryError}
+                Couldn’t load the layout: {layoutSummaryError}
+              {:else if layoutSummary?.error}
+                The stored layout can’t be used: choose another.
+              {:else if layoutSummary?.layout?.mode === 'markers'}
+                Series are the folders you mark with a .library file.
+              {:else if layoutSummary}
+                Places, years and series come from your folders{layoutSummary.layout?.filename.date ? ', dates from the file names' : ''}.
+              {/if}
+            </p>
+          </div>
+          <Button href={href('/settings/layout')}>{layoutSummary?.layout?.mode === 'markers' ? 'Series folders and layout' : 'Change layout'}</Button>
         </div>
       </Card>
 

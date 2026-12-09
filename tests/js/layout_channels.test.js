@@ -135,6 +135,27 @@ test('layout:diff agrees with --reapply-layout on a year-only date stored as a n
   }
 });
 
+test('sermons:detail says where the date, location and title came from (preachedSource)', { skip }, async () => {
+  const file = copy();
+  let svc = await open(file);
+  const id = svc.queryOne("SELECT id FROM sermons WHERE filename = '2019-03-04 Romans 1.docx'").id;
+  // Indexed in markers mode: everything from the document
+  assert.deepEqual((await Q.IPC_HANDLERS['sermons:detail'](svc, id)).preachedSource,
+    { date: 'document', location: 'document', year: 'document', title: 'document' });
+  // Indexed before folder layouts: nothing to say
+  svc.run("UPDATE sermons SET additional_metadata = json_remove(additional_metadata, '$.preached_source') WHERE id = ?", [id]);
+  assert.equal((await Q.IPC_HANDLERS['sermons:detail'](svc, id)).preachedSource, null);
+  svc.close();
+  reapply(file, LYS);
+  svc = await open(file);
+  try {
+    const detail = await Q.IPC_HANDLERS['sermons:detail'](svc, id);
+    assert.deepEqual(detail.preachedSource, { date: 'filename', location: 'folder', year: 'filename', title: 'document' });
+  } finally {
+    svc.close();
+  }
+});
+
 test('layout:diff marks a change the user\'s edit hides, and gives series names', { skip }, async () => {
   const svc = await open(built.dbPath);
   try {
