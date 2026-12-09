@@ -59,7 +59,7 @@ export type {
   LayoutDiff,
 } from '../../main/db/queries/types.js';
 
-import type { ProposalPreview as Preview } from '../../main/db/queries/types.js';
+import type { ProposalPreview as Preview, LibraryLayout as Layout } from '../../main/db/queries/types.js';
 
 /** topics-proposal-get: the consolidation proposal beside the database */
 export interface ProposalFile {
@@ -157,6 +157,10 @@ export interface IndexerOptions {
   reanalyzeOnly?: string;
   proposeTopics?: boolean;
   applyTopics?: boolean;
+  /** apply the library layout again to every sermon (no Claude, no documents read) */
+  reapplyLayout?: boolean;
+  /** the layout for this run instead of the stored one; stored when it succeeds */
+  libraryLayout?: Layout;
 }
 
 export interface IndexerComplete {

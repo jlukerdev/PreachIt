@@ -91,3 +91,23 @@ describe('storeLibraryLayout', () => {
     expect(indexer.status).toBe('idle');
   });
 });
+
+describe('startIndexing: re-applying the layout', () => {
+  it('confirmed (the caller showed the changes): sends the layout as a plain copy, never Claude, even with no API key', async () => {
+    const { startIndexing } = await import('../../src/Application/App/electron/src/renderer/lib/stores/indexer.svelte');
+    const { app } = await import('../../src/Application/App/electron/src/renderer/lib/stores/app.svelte');
+    const startIndexer = vi.fn(async (_options: unknown) => ({ success: true }));
+    (window as unknown as { electronAPI: unknown }).electronAPI = ipcLike({ ...api, startIndexer });
+    Object.assign(app, {
+      config: { sermonFolder: '/S', databaseLocation: '/S/sermon_index.db', enableClaudeIntegration: true, hasApiKey: false },
+      schema: { version: 9, required: 9, needsUpgrade: false, newerThanApp: false },
+    });
+    expect(await startIndexing('reapply-layout', { libraryLayout: new Proxy(LAYOUT, {}), confirmed: true })).toBe(true);
+    expect(startIndexer).toHaveBeenCalledWith(expect.objectContaining({
+      reapplyLayout: true, libraryLayout: LAYOUT, enableClaudeIntegration: false,
+    }));
+    complete!({ code: 0, signal: null, migrateOnly: false });
+    await flush();
+    expect(indexer.running).toBe(false);
+  });
+});

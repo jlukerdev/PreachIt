@@ -9,7 +9,7 @@ import { app, invalidate, refreshDatabaseState } from './app.svelte';
 import { confirm } from './dialogs.svelte';
 import { toast } from './toasts.svelte';
 
-export type IndexMode = 'normal' | 'rebuild-search' | 'reparse-scripture' | 'reindex' | 'reanalyze-roles';
+export type IndexMode = 'normal' | 'rebuild-search' | 'reparse-scripture' | 'reindex' | 'reanalyze-roles' | 'reapply-layout';
 
 export const INDEX_MODES: Array<{ value: IndexMode; label: string; description: string; claude: 'never' | 'when-on' | 'always' }> = [
   { value: 'normal', label: 'Normal', description: 'New and changed documents only.', claude: 'when-on' },
@@ -32,6 +32,12 @@ export const INDEX_MODES: Array<{ value: IndexMode; label: string; description: 
     claude: 'when-on',
   },
   {
+    value: 'reapply-layout',
+    label: 'Re-apply the library layout',
+    description: 'Work out every sermon’s series, order, date, place and title again from its folder and file name, as the library layout says. No documents read, no Claude calls; a backup is made first and your edits are kept.',
+    claude: 'never',
+  },
+  {
     value: 'reanalyze-roles',
     label: 'Re-analyze scripture roles',
     description: 'Ask Claude which references are main texts, readings, supporting or mentions: one call per sermon that isn’t archived.',
@@ -45,6 +51,7 @@ const MODE_OPTIONS: Record<IndexMode, Partial<IndexerOptions>> = {
   'reparse-scripture': { reparseScripture: true },
   reindex: { reindex: true },
   'reanalyze-roles': { reanalyze: true, reanalyzeOnly: 'scripture-roles' },
+  'reapply-layout': { reapplyLayout: true },
 };
 
 export type RunStatus =
@@ -186,8 +193,9 @@ async function handleComplete(data: IndexerComplete) {
     }
   } else if (data.code === 0) {
     indexer.status = 'complete';
-    addLine('Indexing complete', 'success');
-    toast.success(indexer.summary ? `Indexing complete: ${describeSummary(indexer.summary)}` : 'Indexing complete');
+    const what = indexer.mode === 'reapply-layout' ? 'Library layout applied' : 'Indexing complete';
+    addLine(what, 'success');
+    toast.success(indexer.summary ? `${what}: ${describeSummary(indexer.summary)}` : what);
   } else if (stopped) {
     indexer.status = 'stopped';
     addLine('Indexing stopped', 'warning');
@@ -238,9 +246,15 @@ async function sermonCount(): Promise<number | null> {
 
 /**
  * Start an indexing run in `mode`. Checks the settings first and asks before
- * a run that calls Claude for every sermon. Resolves false if not started.
+ * a run that calls Claude for every sermon, or that re-applies the layout to
+ * every sermon (unless `confirmed`: the caller has shown what changes).
+ * `libraryLayout`: the layout for this run, stored when it succeeds (for
+ * 'reapply-layout', or a first run). Resolves false if not started.
  */
-export async function startIndexing(mode: IndexMode): Promise<boolean> {
+export async function startIndexing(
+  mode: IndexMode,
+  { libraryLayout, confirmed = false }: { libraryLayout?: LibraryLayout; confirmed?: boolean } = {},
+): Promise<boolean> {
   const config = app.config;
   if (indexer.running || !config) return false;
   if (app.schema?.newerThanApp) {
@@ -256,7 +270,8 @@ export async function startIndexing(mode: IndexMode): Promise<boolean> {
     toast.error('Re-analyzing scripture roles calls Claude. Turn on Claude in Settings → AI first.');
     return false;
   }
-  if (claudeOn && !config.hasApiKey && mode !== 'rebuild-search' && mode !== 'reparse-scripture') {
+  const usesClaude = INDEX_MODES.find((m) => m.value === mode)?.claude !== 'never';
+  if (claudeOn && !config.hasApiKey && usesClaude) {
     toast.error('Claude is on but there is no API key. Add one in Settings → AI, or turn Claude off.');
     return false;
   }
@@ -278,6 +293,15 @@ export async function startIndexing(mode: IndexMode): Promise<boolean> {
     });
     if (!ok) return false;
   }
+  if (mode === 'reapply-layout' && !confirmed) {
+    const count = await sermonCount();
+    const ok = await confirm({
+      title: 'Re-apply the library layout?',
+      message: `Series, order, dates, places and titles are worked out again from the folders and file names of ${count === null ? 'every sermon' : `all ${count} sermons`}. A backup of the database is made first; your edits, topics and archived sermons are kept.`,
+      confirmLabel: 'Re-apply',
+    });
+    if (!ok) return false;
+  }
 
   indexer.mode = mode;
   beginRun(false);
@@ -287,9 +311,11 @@ export async function startIndexing(mode: IndexMode): Promise<boolean> {
       bridge().startIndexer({
         sermonFolder: config.sermonFolder,
         databaseLocation: config.databaseLocation,
-        enableClaudeIntegration: claudeOn,
+        enableClaudeIntegration: claudeOn && usesClaude,
         reindex: false,
         ...MODE_OPTIONS[mode],
+        // a copy: IPC can't clone a $state proxy
+        ...(libraryLayout ? { libraryLayout: JSON.parse(JSON.stringify(libraryLayout)) as LibraryLayout } : {}),
       }),
     );
     return true;

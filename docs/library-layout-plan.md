@@ -150,7 +150,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
   - `layout:save` writes `index_metadata`. It goes in `WRITE_HANDLERS`, so it is refused while the indexer runs.
 - [x] **4.3 First-run storage.** The database may not exist yet when the user leaves the layout step. Create it with a `migrateOnly` run, then call `layout:save`, so the layout is stored in one place from the start. Fallback, if spawning the indexer at that point proves awkward: pass the layout as `libraryLayout` on the first run (3.1).
   - Done as one step: `store-library-layout` saves into an open, current database directly (`layout:save`), and otherwise runs the indexer with `migrateOnly`, `createDatabase` and `libraryLayout`, which creates (or upgrades) the database and stores the layout; `storeLibraryLayout()` in the indexer store waits for that run. Both refuse a library with sermons indexed under another layout.
-- [ ] **4.4 Indexer store.** Add `reapplyLayout` to `startIndexing` modes in `lib/stores/indexer.svelte.ts`, and describe its summary in `lib/indexer-output.ts`.
+- [x] **4.4 Indexer store.** Add `reapplyLayout` to `startIndexing` modes in `lib/stores/indexer.svelte.ts`, and describe its summary in `lib/indexer-output.ts`.
 
 ### Phase 5: The setup step
 

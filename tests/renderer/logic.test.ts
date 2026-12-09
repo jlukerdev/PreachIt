@@ -191,6 +191,20 @@ describe('indexer output', () => {
     expect(describeSummary({ new: 2, updated: 1, skipped: 250, errors: 1 })).toBe('2 new, 1 updated, 250 skipped, 1 error');
     expect(describeSummary({ updated: 3, skipped: 0, errors: 0, calls: 3 })).toBe('3 updated, 0 skipped, 0 errors, 3 Claude calls');
   });
+
+  it('reads and describes --reapply-layout\'s summary', () => {
+    const data = {
+      sermons: 340, changed: 12, fields: { series: 3, order: 0, date: 5, location: 1, year: 5, title: 0 },
+      seriesCreated: 2, seriesRenamed: 1, seriesRemoved: 0, notInLayout: 0, mode: 'reapply-layout',
+    };
+    expect(parseLine(JSON.stringify({ type: 'reapply-layout', level: 'info', payload: 'Applied', data }))).toEqual({
+      kind: 'summary', level: 'info', text: 'Applied', data,
+    });
+    expect(describeSummary(data)).toBe('12 of 340 sermons changed (3 series, 5 dates, 1 location, 5 years); series: 2 new, 1 renamed, 0 removed');
+    expect(describeSummary({ ...data, changed: 0, fields: {}, seriesCreated: 0, seriesRenamed: 0, notInLayout: 4 })).toBe(
+      '0 of 340 sermons changed; series: 0 new, 0 renamed, 0 removed; 4 not in the library by this layout (left as they were)',
+    );
+  });
 });
 
 describe('snippets', () => {
