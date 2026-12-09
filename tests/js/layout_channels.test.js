@@ -169,6 +169,11 @@ test('layout:suggest and layout:preview read a folder, with no database', { skip
   assert.deepEqual(suggestion.layout.levels, ['location', 'year', 'series']);
   assert.equal(suggestion.dateOrder, 'YMD');
   assert.equal(suggestion.documents, 10);
+  // Examples: the series folders (depth 3) first, one each in turn, then the other depths
+  assert.deepEqual(suggestion.examples.slice(0, 3).map((p) => p.split('/').length), [4, 4, 4]);
+  assert.equal(new Set(suggestion.examples.slice(0, 3).map((p) => p.split('/').slice(0, 3).join('/'))).size, 3);
+  assert.ok(suggestion.examples.includes('Welcome.docx'));
+  assert.equal(new Set(suggestion.examples).size, suggestion.examples.length);
 
   const preview = await h['layout:preview'](null, docs, LYS, { sample: 3 });
   assert.deepEqual([preview.documents, preview.indexed, preview.notIndexed], [10, 10, 0]);
@@ -200,4 +205,17 @@ test('layout:suggest and layout:preview read a folder, with no database', { skip
   await assert.rejects(() => h['layout:preview'](null, docs, { version: 1, mode: 'tree' }), /Unknown layout mode/);
   // Results cross IPC by structured clone: plain data only
   assert.deepEqual(structuredClone(preview), preview);
+});
+
+test('exampleDocuments: the main depth first, leaving room for the other depths', { skip }, () => {
+  const { exampleDocuments } = require(path.join(APP, 'src/main/db/queries/layout.js'));
+  const paths = [
+    ...Array.from({ length: 40 }, (_, i) => `2019/Series ${i}/a.docx`),
+    ...Array.from({ length: 5 }, (_, i) => `2019/loose ${i}.docx`),
+    'root.docx',
+  ];
+  const examples = exampleDocuments(paths);
+  assert.equal(examples.length, 18); // 16 series folders, one from each other depth
+  assert.equal(examples.filter((p) => p.split('/').length === 3).length, 16);
+  assert.ok(examples.includes('2019/loose 0.docx') && examples.includes('root.docx'));
 });

@@ -153,6 +153,8 @@ test('suggest: documents directly in year folders have no series', () => {
 test('suggest: an ambiguous date order is flagged; one day above 12 settles it', () => {
   const ambiguous = L.suggest(['Romans/03-04-2019 A.docx', 'Romans/05-06-2019 B.docx', 'Romans/07-08-19 C.docx']);
   assert.deepEqual(ambiguous.dateAmbiguous, ['MDY', 'DMY']);
+  assert.deepEqual(Object.keys(ambiguous.dateExample).sort(), ['DMY', 'MDY', 'name']);
+  assert.notDeepEqual(ambiguous.dateExample.MDY, ambiguous.dateExample.DMY);
   assert.equal(ambiguous.confidence.date, 'low');
 
   const dayFirst = L.suggest(['Romans/03-04-2019 A.docx', 'Romans/25-06-2019 B.docx']);

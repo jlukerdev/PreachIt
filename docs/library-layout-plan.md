@@ -156,25 +156,25 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
 
 Step 2 of `Welcome.svelte`, "Series folders", becomes **"How is your library organised?"**
 
-- [ ] **5.1 `lib/domain/LayoutEditor.svelte`:**
+- [x] **5.1 `lib/domain/LayoutEditor.svelte`:**
   - Presets: *Location › Year › Series*, *Year › Location › Series*, *Year › Series*, *Series folders*, *I mark series folders myself*. The last one is `markers` mode and shows today's `SeriesFolders` checklist, unchanged.
   - A real example path from the user's folder, shown as segments, each folder with a role menu (Location / Year / Series / Group / Not used) and the file name with a date-order menu. Changing a menu switches the preset to *Custom*.
   - The series-name choice and the "Title from file name" switch.
   - Pre-filled from `layout:suggest`. Low-confidence choices are marked for the user to check.
-- [ ] **5.2 Example path.** Default to a document at the most common depth. A **Show another example** button steps through other depths and folders.
-- [ ] **5.3 Ambiguous dates.** When `suggest` flags the date order as ambiguous, show it as a direct question before the preview: "Is 03-04-19 the 4th of March or the 3rd of April?" (Month first / Day first). There is no silent default.
-- [ ] **5.4 `lib/domain/LayoutPreview.svelte`:**
+- [x] **5.2 Example path.** Default to a document at the most common depth. A **Show another example** button steps through other depths and folders.
+- [x] **5.3 Ambiguous dates.** When `suggest` flags the date order as ambiguous, show it as a direct question before the preview: "Is 03-04-19 the 4th of March or the 3rd of April?" (Month first / Day first). There is no silent default.
+- [x] **5.4 `lib/domain/LayoutPreview.svelte`:**
   - ~12 documents sampled across the tree, with columns Location / Year / Date / Series / Order / Title;
   - unmatched cells marked with an icon and text, not by colour alone;
   - one summary line, e.g. "312 of 340 get a date from their name; 28 will use the document (or stay undated with Claude off)";
   - **Show unmatched** lists every document a field missed.
 
   The preview updates as the menus change (debounced `layout:preview`).
-- [ ] **5.5 Standalone sermons.** "Folders at the series level that aren't series": a `FolderTreeChecklist` of the series-level folders, all ticked, which writes `notSeries`.
-- [ ] **5.6 Step 3 wording.** Say what comes from the file system and what from the documents, for Claude on and off.
-- [ ] **5.7 Saving** when leaving the step, as step 2 does today (failure keeps the step open): 4.3, then the first run indexes with the layout.
-- [ ] **5.8 Kitchen sink.** Add `LayoutEditor` and `LayoutPreview` with stub data to `#/kitchen-sink`.
-- [ ] **5.9 Renderer tests** against a stubbed bridge wrapped in `ipcLike()`:
+- [x] **5.5 Standalone sermons.** "Folders at the series level that aren't series": a `FolderTreeChecklist` of the series-level folders, all ticked, which writes `notSeries`.
+- [x] **5.6 Step 3 wording.** Say what comes from the file system and what from the documents, for Claude on and off.
+- [x] **5.7 Saving** when leaving the step, as step 2 does today (failure keeps the step open): 4.3, then the first run indexes with the layout.
+- [x] **5.8 Kitchen sink.** Add `LayoutEditor` and `LayoutPreview` with stub data to `#/kitchen-sink`.
+- [x] **5.9 Renderer tests** against a stubbed bridge wrapped in `ipcLike()`:
   - a preset sets the levels;
   - changing a role re-runs the preview;
   - the date question appears only when the order is ambiguous;

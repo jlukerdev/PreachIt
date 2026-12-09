@@ -552,8 +552,11 @@
  * @property {{levels: Array<'high'|'low'>, date: 'high'|'low'|null}} confidence
  * @property {LayoutDateOrder|null} dateOrder
  * @property {LayoutDateOrder[]|null} dateAmbiguous  orders that read the names equally well (ask the user)
+ * @property {{name: string} & Partial<Record<LayoutDateOrder, {month: number, day: number, year: number|null}>>|null} dateExample
+ *   when ambiguous: a file name (no .docx) the two orders read differently, and each reading
  * @property {number} dateMatched     names with a date in the suggested order
  * @property {number} documents
+ * @property {string[]} examples       document paths to show as examples (most common depth first)
  */
 
 /**

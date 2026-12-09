@@ -578,7 +578,7 @@ function suggestDateOrder(stems) {
   for (const order of ORDER_PREFERENCE) {
     if (count(order) > 0 && (best === null || count(order) > count(best))) best = order;
   }
-  if (best === null) return { order: null, matched: 0, ambiguous: null, confidence: null };
+  if (best === null) return { order: null, matched: 0, ambiguous: null, example: null, confidence: null };
   let ambiguous = null;
   const swapped = SWAPPED[best];
   if (swapped && count(swapped) === count(best)) {
@@ -590,11 +590,23 @@ function suggestDateOrder(stems) {
     });
     if (differ) ambiguous = best.startsWith('M') ? [best, swapped] : [swapped, best];
   }
+  // A name the two orders read differently, to ask the user about
+  let example = null;
+  if (ambiguous) {
+    const i = stems.findIndex((_, k) => {
+      const a = reads[ambiguous[0]][k];
+      const b = reads[ambiguous[1]][k];
+      return a && b && (a.month !== b.month || a.day !== b.day);
+    });
+    const read = (m) => ({ month: m.month, day: m.day, year: m.year });
+    example = { name: stems[i], [ambiguous[0]]: read(reads[ambiguous[0]][i]), [ambiguous[1]]: read(reads[ambiguous[1]][i]) };
+  }
   const share = count(best) / stems.length;
   return {
     order: best,
     matched: count(best),
     ambiguous,
+    example,
     confidence: share >= 0.5 && !ambiguous ? 'high' : 'low',
   };
 }
@@ -704,11 +716,13 @@ function suggest(paths, { marked = 0 } = {}) {
   let dateOrder = date.order;
   let dateConfidence = date.confidence;
   let dateAmbiguous = date.ambiguous;
+  let dateExample = date.example;
   if (dateOrder === 'MD' || dateOrder === 'DM') {
     if (!levels.includes('year')) {
       dateOrder = null;
       dateConfidence = null;
       dateAmbiguous = null;
+      dateExample = null;
     } else {
       dateConfidence = 'low';
     }
@@ -726,6 +740,8 @@ function suggest(paths, { marked = 0 } = {}) {
     confidence: { levels: confidence, date: dateConfidence },
     dateOrder,
     dateAmbiguous,
+    // When ambiguous: a file name (without .docx) and how each order reads it ({month, day, year|null})
+    dateExample,
     dateMatched: date.matched,
     documents: documents.length,
   };

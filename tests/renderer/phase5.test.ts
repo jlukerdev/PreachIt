@@ -58,6 +58,18 @@ function vocabulary(): LocationVocabulary {
   };
 }
 
+const MARKERS = { version: 1, mode: 'markers', levels: [], notSeries: [], seriesName: 'folder', filename: { date: null, title: false } };
+const SUGGESTION = {
+  layout: MARKERS, confidence: { levels: [], date: null }, dateOrder: null, dateAmbiguous: null, dateExample: null,
+  dateMatched: 0, documents: 12, examples: ['Romans/Part 1.docx'],
+};
+const FIELD = { asked: false, matched: 0, unmatched: 0, unmatchedFiles: [] };
+const PREVIEW = {
+  layout: MARKERS, documents: 12, indexed: 9, notIndexed: 3, notIndexedFiles: ['Loose/a.docx'], rows: [],
+  fields: { series: FIELD, location: FIELD, year: FIELD, date: FIELD, title: FIELD, order: FIELD },
+  warnings: {}, series: [], seriesCount: 1,
+};
+
 let overview = stats();
 const api = {
   getConfig: vi.fn(),
@@ -76,6 +88,7 @@ const api = {
   getSubfolders: vi.fn(async () => []),
   updateLibraryMarkers: vi.fn(async () => ({ success: true })),
   startIndexer: vi.fn(async () => ({ success: true })),
+  storeLibraryLayout: vi.fn(async (layout: unknown) => ({ success: true, data: { saved: true, layout } })),
   listClaudeModels: vi.fn(async () => ({ success: true, models: [] })),
   libraryChanges: vi.fn(async () => ({
     success: true,
@@ -92,6 +105,9 @@ const api = {
       : { exists: false, valid: false },
   })),
   v2: {
+    suggestLayout: vi.fn(async () => ({ success: true, data: SUGGESTION })),
+    getLayout: vi.fn(async () => ({ success: true, data: { layout: MARKERS, saved: false, error: null } })),
+    previewLayout: vi.fn(async () => ({ success: true, data: PREVIEW })),
     overviewStats: vi.fn(async () => ({ success: true, data: overview })),
     locationVocabulary: vi.fn(async () => ({ success: true, data: vocabulary() })),
     mergeLocations: vi.fn(async (_names: string[], into: string) => ({ success: true, data: { into } })),
@@ -235,9 +251,12 @@ describe('First-run setup', () => {
     expect(found.checked).toBe(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(api.updateConfig).toHaveBeenCalledWith({ databaseLocation: '/Users/me/Sermons/sermon_index.db' }));
-    await screen.findByRole('heading', { name: 'Which folders are series?' });
-    await fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    await screen.findByRole('heading', { name: 'How is your library organised?' });
+    // The library already has sermons: its stored layout is kept (no save), its series folders can still be marked
+    await screen.findByText(/already has 250 sermons, indexed as/);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
     await screen.findByRole('heading', { name: 'Index your sermons' });
+    expect(api.storeLibraryLayout).not.toHaveBeenCalled();
     expect(screen.getByText(/9 documents will be indexed/)).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Start indexing' }));
     await waitFor(() => expect(api.startIndexer).toHaveBeenCalled());
@@ -270,7 +289,7 @@ describe('First-run setup', () => {
     render(Welcome);
     await screen.findByText(/Found 12 Word documents/);
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'Which folders are series?' });
+    await screen.findByRole('heading', { name: 'How is your library organised?' });
     await fireEvent.click(await screen.findByRole('checkbox', { name: /Romans/ }));
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() => expect(api.updateLibraryMarkers).toHaveBeenCalledWith({ toAdd: ['/Users/me/Sermons/Romans'], toRemove: [] }));
@@ -283,7 +302,9 @@ describe('First-run setup', () => {
     render(Welcome);
     await screen.findByText(/Found 12 Word documents/);
     await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
+    await screen.findByRole('heading', { name: 'How is your library organised?' });
+    await screen.findByText(/already has 250 sermons/);
+    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Skip for now' }));
     await waitFor(() => expect(api.updateConfig).toHaveBeenCalledWith({ setupComplete: true }));
     await waitFor(() => expect(route.name).toBe('overview'));

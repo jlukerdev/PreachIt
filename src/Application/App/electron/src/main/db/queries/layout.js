@@ -44,10 +44,54 @@ function existingFolder(folder) {
   return folder;
 }
 
-/** A suggested layout for the folder, from its document paths (library-layout.js suggest()). */
+const EXAMPLES = 24;
+
+/**
+ * Document paths to show as examples of the folder's layout: first from the
+ * depth with the most folders holding documents, then the other depths, one
+ * per folder in turn so they differ.
+ */
+function exampleDocuments(paths) {
+  const byFolder = new Map();
+  for (const relative of paths) {
+    const folder = relative.includes('/') ? relative.slice(0, relative.lastIndexOf('/')) : '';
+    if (!byFolder.has(folder)) byFolder.set(folder, []);
+    byFolder.get(folder).push(relative);
+  }
+  const depth = (folder) => (folder ? folder.split('/').length : 0);
+  const foldersAt = new Map();
+  for (const folder of byFolder.keys()) {
+    const d = depth(folder);
+    if (!foldersAt.has(d)) foldersAt.set(d, []);
+    foldersAt.get(d).push(folder);
+  }
+  // Most folders first (ties: deeper first, as the sermon folder itself says least)
+  const depths = [...foldersAt.keys()].sort((a, b) => foldersAt.get(b).length - foldersAt.get(a).length || b - a);
+  // One document from each folder in turn (up to three each at the main
+  // depth, which leaves room for the other depths)
+  const out = [];
+  for (const d of depths) {
+    const main = d === depths[0];
+    const limit = main && depths.length > 1 ? (EXAMPLES * 2) / 3 : EXAMPLES;
+    rounds: for (let round = 0; round < (main ? 3 : 1); round += 1) {
+      for (const folder of foldersAt.get(d)) {
+        const docs = byFolder.get(folder);
+        if (round < docs.length) out.push(docs[round]);
+        if (out.length >= limit) break rounds;
+      }
+    }
+    if (out.length >= EXAMPLES) break;
+  }
+  return out;
+}
+
+/**
+ * A suggested layout for the folder, from its document paths
+ * (library-layout.js suggest()), with example documents to show.
+ */
 async function suggestLayout(folder) {
   const { paths, marked } = await documentPaths(existingFolder(folder));
-  return L.suggest(paths, { marked });
+  return { ...L.suggest(paths, { marked }), examples: exampleDocuments(paths) };
 }
 
 // The fields the layout asks the file system for
@@ -346,4 +390,4 @@ function saveLibraryLayout(svc, layout) {
   return saveLayout(svc, valid);
 }
 
-module.exports = { layoutInfo, suggestLayout, previewLayout, layoutDiff, saveLibraryLayout };
+module.exports = { layoutInfo, suggestLayout, previewLayout, layoutDiff, saveLibraryLayout, exampleDocuments };
