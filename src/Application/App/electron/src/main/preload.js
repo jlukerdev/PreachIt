@@ -109,7 +109,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     // Locations (writes refused while the indexer runs); each returns null
     mergeLocations: (names, into) => ipcRenderer.invoke('locations:merge', names, into),
     separateLocation: (alias) => ipcRenderer.invoke('locations:separate', alias),
-    dismissLocationSuggestion: (names) => ipcRenderer.invoke('locations:dismiss', names)
+    dismissLocationSuggestion: (names) => ipcRenderer.invoke('locations:dismiss', names),
+    // The library layout: the stored one, a suggestion and a preview for a
+    // folder, what applying one would change (read-only); save (a write)
+    getLayout: () => ipcRenderer.invoke('layout:get'),
+    suggestLayout: (folder) => ipcRenderer.invoke('layout:suggest', folder),
+    previewLayout: (folder, layout, options) => ipcRenderer.invoke('layout:preview', folder, layout, options),
+    layoutDiff: (layout) => ipcRenderer.invoke('layout:diff', layout),
+    saveLayout: (layout) => ipcRenderer.invoke('layout:save', layout)
   },
 
   // Topic consolidation proposal beside the open database ({success, data|error})

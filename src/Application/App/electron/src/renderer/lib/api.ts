@@ -17,6 +17,10 @@ import type {
   IndexerOptions,
   IpcResult,
   LibraryChanges,
+  LayoutDiff,
+  LayoutInfo,
+  LayoutPreview,
+  LayoutSuggestion,
   LibraryLayout,
   ListSort,
   LocationCount,
@@ -92,6 +96,11 @@ interface ElectronAPI {
     mergeLocations(names: string[], into: string): Promise<IpcResult<{ into: string }>>;
     separateLocation(alias: string): Promise<IpcResult<null>>;
     dismissLocationSuggestion(names: string[]): Promise<IpcResult<null>>;
+    getLayout(): Promise<IpcResult<LayoutInfo>>;
+    suggestLayout(folder: string): Promise<IpcResult<LayoutSuggestion>>;
+    previewLayout(folder: string, layout: LibraryLayout, options?: { sample?: number }): Promise<IpcResult<LayoutPreview>>;
+    layoutDiff(layout?: LibraryLayout): Promise<IpcResult<LayoutDiff>>;
+    saveLayout(layout: LibraryLayout): Promise<IpcResult<LibraryLayout>>;
     overviewStats(options?: { today?: string; includeArchived?: boolean }): Promise<IpcResult<OverviewStats>>;
     updateSermon(sermonId: number, changes: SermonChanges): Promise<IpcResult<SermonDetail | null>>;
     revertSermonField(sermonId: number, field: EditableField): Promise<IpcResult<SermonDetail | null>>;
@@ -192,6 +201,13 @@ export const db = {
   mergeLocations: (names: string[], into: string) => unwrap(bridge().v2.mergeLocations([...names], into)),
   separateLocation: (alias: string) => unwrap(bridge().v2.separateLocation(alias)),
   dismissLocationSuggestion: (names: string[]) => unwrap(bridge().v2.dismissLocationSuggestion([...names])),
+  // The library layout (copies: IPC can't clone a $state proxy)
+  getLayout: () => unwrap(bridge().v2.getLayout()),
+  suggestLayout: (folder: string) => unwrap(bridge().v2.suggestLayout(folder)),
+  previewLayout: (folder: string, layout: LibraryLayout, options?: { sample?: number }) =>
+    unwrap(bridge().v2.previewLayout(folder, plain(layout), options)),
+  layoutDiff: (layout?: LibraryLayout) => unwrap(bridge().v2.layoutDiff(layout ? plain(layout) : undefined)),
+  saveLayout: (layout: LibraryLayout) => unwrap(bridge().v2.saveLayout(plain(layout))),
   libraryChanges: () => unwrap(bridge().libraryChanges()),
   // a copy: IPC can't clone a $state proxy
   inspectSermonFolder: (folder: string, layout?: LibraryLayout) =>

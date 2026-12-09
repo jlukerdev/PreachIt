@@ -522,4 +522,102 @@
  * @property {string|null} lastIndexed    ISO timestamp of the last indexer run
  */
 
+/**
+ * The library's layout (src/main/library-layout.js, docs/library-layout-plan.md)
+ * @typedef {'location'|'year'|'series'|'group'} LayoutRole
+ * @typedef {'YMD'|'MDY'|'DMY'|'MD'|'DM'} LayoutDateOrder
+ * @typedef {'folder'|'folderWithYear'|'folderWithLocation'} LayoutSeriesName
+ * @typedef {Object} LibraryLayout
+ * @property {1} version
+ * @property {'markers'|'levels'} mode  markers: series are folders holding a .library file;
+ *   levels: each folder level has a role
+ * @property {LayoutRole[]} levels
+ * @property {string[]} notSeries        series-level folders (relative, "/") that aren't series
+ * @property {LayoutSeriesName} seriesName
+ * @property {{date: LayoutDateOrder|null, title: boolean}} filename
+ */
+
+/**
+ * layout:get. layout is null (and error says why) when the stored one can't be used.
+ * @typedef {Object} LayoutInfo
+ * @property {LibraryLayout|null} layout  the default (markers) when none is saved
+ * @property {boolean} saved
+ * @property {string|null} error
+ */
+
+/**
+ * layout:suggest
+ * @typedef {Object} LayoutSuggestion
+ * @property {LibraryLayout} layout
+ * @property {{levels: Array<'high'|'low'>, date: 'high'|'low'|null}} confidence
+ * @property {LayoutDateOrder|null} dateOrder
+ * @property {LayoutDateOrder[]|null} dateAmbiguous  orders that read the names equally well (ask the user)
+ * @property {number} dateMatched     names with a date in the suggested order
+ * @property {number} documents
+ */
+
+/**
+ * One document as a layout reads it (layout:preview)
+ * @typedef {Object} LayoutPreviewRow
+ * @property {string} relative
+ * @property {string|null} series
+ * @property {string|null} seriesFolder
+ * @property {string|null} location
+ * @property {number|null} year
+ * @property {string|null} date
+ * @property {string|null} title
+ * @property {number|null} order
+ * @property {string[]} warnings  'yearMismatch' | 'yearFolderUnmatched'
+ */
+
+/**
+ * @typedef {Object} LayoutFieldCount
+ * @property {boolean} asked       the layout looks for it
+ * @property {number} matched
+ * @property {number} unmatched    (order: of a series' documents)
+ * @property {string[]} unmatchedFiles  first 50, only for asked fields
+ */
+
+/**
+ * layout:preview(folder, layout, {sample}): what a layout makes of a folder, no database needed
+ * @typedef {Object} LayoutPreview
+ * @property {LibraryLayout} layout   validated
+ * @property {number} documents       every Word document in the folder
+ * @property {number} indexed         those the layout reads
+ * @property {number} notIndexed
+ * @property {string[]} notIndexedFiles
+ * @property {LayoutPreviewRow[]} rows   a spread sample
+ * @property {Record<'series'|'location'|'year'|'date'|'title'|'order', LayoutFieldCount>} fields
+ * @property {Record<string, {count: number, files: string[]}>} warnings
+ * @property {Array<{folder: string, name: string, documents: number, excluded: boolean}>} series
+ *   series-level folders; excluded: left out by notSeries
+ * @property {number} seriesCount     series a run makes
+ */
+
+/**
+ * @typedef {'series'|'order'|'date'|'location'|'year'|'title'} LayoutField
+ * @typedef {Object} LayoutChange
+ * @property {number} id
+ * @property {string} filepath
+ * @property {Partial<Record<LayoutField, {from: string|number|null, to: string|number|null, edited: boolean}>>} fields
+ *   edited: the user's edit still shows instead
+ */
+
+/**
+ * layout:diff(layout?): what --reapply-layout would change (default: the stored layout)
+ * @typedef {Object} LayoutDiff
+ * @property {LibraryLayout} layout
+ * @property {number} sermons
+ * @property {number} changed
+ * @property {Record<LayoutField, number>} fields
+ * @property {number} seriesCreated
+ * @property {number} seriesRenamed
+ * @property {number} seriesRemoved
+ * @property {number} notInLayout
+ * @property {LayoutChange[]} changes   first 500
+ * @property {{created: Array<{folder: string, name: string}>, renamed: Array<{folder: string, from: string, to: string}>,
+ *   removed: Array<{folder: string, name: string}>}} series
+ * @property {string[]} notInLayoutFiles
+ */
+
 module.exports = {};

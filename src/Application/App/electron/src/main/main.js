@@ -626,18 +626,18 @@ handleDatabase('db-last-indexed', async () => {
 
 // ===== Query layer (shapes in src/main/db/queries/types.js) =====
 // search:query, scripture:*, sermons:*, series:list, locations:*,
-// stats:overview, topics:*: read-only, same {success, data|error} envelope as above
+// stats:overview, topics:*, layout:*: read-only, same {success, data|error} envelope as above
 for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
   handleDatabase(channel, async (event, ...args) => {
     try {
-      return { success: true, data: handler(databaseService, ...args) };
+      return { success: true, data: await handler(databaseService, ...args) };
     } catch (error) {
       return { success: false, error: error.message };
     }
   });
 }
 
-// Writes (sermons:*, topics:*, groups:*, suggestions:*, locations:merge|separate|dismiss):
+// Writes (sermons:*, topics:*, groups:*, suggestions:*, locations:merge|separate|dismiss, layout:save):
 // blocked while the indexer runs
 for (const [channel, handler] of Object.entries(WRITE_HANDLERS)) {
   handleDatabase(channel, async (event, ...args) => {
@@ -645,7 +645,7 @@ for (const [channel, handler] of Object.entries(WRITE_HANDLERS)) {
       return { success: false, error: INDEXER_BUSY_ERROR };
     }
     try {
-      return { success: true, data: handler(databaseService, ...args) };
+      return { success: true, data: await handler(databaseService, ...args) };
     } catch (error) {
       return { success: false, error: error.message };
     }

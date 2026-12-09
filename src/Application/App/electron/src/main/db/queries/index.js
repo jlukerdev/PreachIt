@@ -14,12 +14,14 @@ const { listLocationVocabulary } = require('./locations');
 const topicWrites = require('../topic-writes');
 const locationWrites = require('../location-writes');
 const { forgetVocabulary } = require('./suggest');
+const layout = require('./layout');
 
 const options = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 
 /**
- * IPC channel → handler(svc, ...args). main.js wraps each in the
- * {success, data|error} envelope; preload.js exposes each as a v2 method.
+ * IPC channel → handler(svc, ...args), returning the data or a promise of
+ * it. main.js wraps each in the {success, data|error} envelope; preload.js
+ * exposes each as a v2 method.
  * @type {Record<string, (svc: any, ...args: any[]) => any>}
  */
 const IPC_HANDLERS = {
@@ -38,6 +40,11 @@ const IPC_HANDLERS = {
   'topics:list': (svc, opts) => listTopics(svc, options(opts)),
   'topics:browse': (svc, params) => browseTopics(svc, options(params)),
   'topics:suggestions': (svc) => listSuggestions(svc),
+  // The library layout. suggest and preview read a folder (no database needed); async
+  'layout:get': (svc) => layout.layoutInfo(svc),
+  'layout:suggest': (svc, folder) => layout.suggestLayout(folder),
+  'layout:preview': (svc, folder, value, opts) => layout.previewLayout(folder, value, options(opts)),
+  'layout:diff': (svc, value) => layout.layoutDiff(svc, value),
 };
 
 const EDITABLE = {
@@ -140,6 +147,8 @@ const WRITE_HANDLERS = {
   'locations:merge': (svc, names, into) => locationWrites.mergeLocations(svc, names, into),
   'locations:separate': (svc, alias) => locationWrites.separateLocationAlias(svc, alias),
   'locations:dismiss': (svc, names) => locationWrites.dismissLocationSuggestion(svc, names),
+  // The library layout (refused for a library with sermons under another layout); returns it
+  'layout:save': (svc, value) => layout.saveLibraryLayout(svc, value),
 };
 
 module.exports = {

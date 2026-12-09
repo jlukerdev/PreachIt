@@ -45,6 +45,18 @@ export type {
   TopicSuggestion,
   ProposalTopic,
   ProposalPreview,
+  LayoutRole,
+  LayoutDateOrder,
+  LayoutSeriesName,
+  LibraryLayout,
+  LayoutInfo,
+  LayoutSuggestion,
+  LayoutPreviewRow,
+  LayoutFieldCount,
+  LayoutPreview,
+  LayoutField,
+  LayoutChange,
+  LayoutDiff,
 } from '../../main/db/queries/types.js';
 
 import type { ProposalPreview as Preview } from '../../main/db/queries/types.js';
@@ -169,23 +181,6 @@ export interface LibraryChanges {
   missingFiles: string[];
   unanalyzedFiles: string[];
   checkedAt: string;
-}
-
-/** What each folder level means (src/main/library-layout.js, docs/library-layout-plan.md) */
-export type LayoutRole = 'location' | 'year' | 'series' | 'group';
-export type LayoutDateOrder = 'YMD' | 'MDY' | 'DMY' | 'MD' | 'DM';
-export type LayoutSeriesName = 'folder' | 'folderWithYear' | 'folderWithLocation';
-
-/** The library's layout: how folders and file names say where, when and in which series */
-export interface LibraryLayout {
-  version: 1;
-  /** markers: series are folders holding a .library file; levels: each folder level has a role */
-  mode: 'markers' | 'levels';
-  levels: LayoutRole[];
-  /** series-level folders (relative, "/") that aren't series */
-  notSeries: string[];
-  seriesName: LayoutSeriesName;
-  filename: { date: LayoutDateOrder | null; title: boolean };
 }
 
 /** inspect-sermon-folder */

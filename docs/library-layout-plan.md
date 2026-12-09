@@ -142,7 +142,7 @@ Each phase leaves the app in a state that could ship. Phases 1–3 change nothin
   - `inspectSermonFolder(folder, layout?)` counts documents by layout, for setup before a database exists.
   - `compareWithIndex` reads the stored layout from the database.
   - Extend `tests/js/library_scan.test.js` so the scan and the indexer agree in both modes.
-- [ ] **4.2 IPC channels** in `src/main/db/queries/` and `main.js`, added to the preload, to `lib/api.ts` and to the channel parity test:
+- [x] **4.2 IPC channels** in `src/main/db/queries/` and `main.js`, added to the preload, to `lib/api.ts` and to the channel parity test:
   - `layout:get` reads the stored layout;
   - `layout:suggest` takes a folder and returns a suggested layout (read-only);
   - `layout:preview` takes a folder, a layout and a sample size, and returns sample rows, counts of matched and unmatched documents for each field, and the unmatched documents (read-only, JS);
