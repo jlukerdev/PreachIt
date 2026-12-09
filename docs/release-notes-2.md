@@ -2,11 +2,11 @@
 
 Version 2 rebuilds Preach It around a new interface and a new database format. This page covers what the move from 1.x does to your library: which database changes happen, where the backups go, and which optional passes cost Claude calls. For the click-by-click steps, see the [upgrade guide](upgrade-guide.md).
 
-**Current release: 2.3.1, database format (schema) v8.**
+**Current release: 2.4.0, database format (schema) v9.**
 
-## Your data, from 1.x to 2.3
+## Your data, from 1.x to 2.4
 
-### One upgrade, from v0 to v8
+### One upgrade, from v0 to v9
 
 A 1.x library database has no version number (v0). When 2.x opens it, a banner offers **Upgrade database**. One click applies every change below in order. Each change runs in its own transaction, so one that fails leaves the database at the version before it, and it can be retried.
 
@@ -20,6 +20,7 @@ A 1.x library database has no version number (v0). When 2.x opens it, a banner o
 | v6 | 2.1.0 | Turns every theme and category into a topic, keeping what Claude originally returned so the topics can be redone without Claude. |
 | v7 | 2.2.0 | Adds merged location names ("OGBC" = "Oak Grove Baptist Church"). Nothing is merged until you do it. |
 | v8 | 2.3.0 | Removes the six tables only the classic interface read (themes, categories, scriptures and their links). Their data has been in the newer tables since v4 and v6. The upgrade checks this first and warns about any sermon whose data only the old tables held. |
+| v9 | 2.4.0 | Adds a year to each sermon, filled in from its date, so a sermon whose folder gives a year but nothing gives an exact date still counts in its year. |
 
 What is kept through every step: every sermon, its id, your edits, archived sermons, every scripture citation (one that can't be parsed is kept as written, never dropped) and every theme and category, which become topics.
 
@@ -31,16 +32,17 @@ Every backup is written next to the database, in the same folder (for you, the O
 
 | File | Written | Kept |
 |---|---|---|
-| `sermon_index.db.pre-v<N>.backup` | By **Upgrade database** before it changes anything; `<N>` is the version it upgrades to. Going from 1.x straight to 2.3 writes one file, `pre-v8`; upgrading release by release writes one per release (`pre-v6`, `pre-v7`, `pre-v8`). | Until you delete it. A later upgrade to the same version replaces it. |
+| `sermon_index.db.pre-v<N>.backup` | By **Upgrade database** before it changes anything; `<N>` is the version it upgrades to. Going from 1.x straight to 2.4 writes one file, `pre-v9`; upgrading release by release writes one per release (`pre-v6`, `pre-v7`, `pre-v8`, `pre-v9`). | Until you delete it. A later upgrade to the same version replaces it. |
 | `sermon_index.db.pre-topics-<date>-<time>.backup` | Before each **Apply** of a topic consolidation (Settings → Topics). | A new file each time. The oldest is the library just before topics were first applied. |
+| `sermon_index.db.pre-layout-<date>-<time>.backup` | Before each **Apply** of a library layout (Settings → Library layout). | A new file each time. |
 | `sermon_index.db.backup` | Before every indexing run. | Replaced by the next run. |
 | `sermon_index.db.premigration.backup` | Once, when stored document paths were made relative to the sermon folder (1.0.x). | Until you delete it. |
 
 `sermon_index.topic_proposal.json`, written by **Propose topics**, is not a backup. It is the proposal you review before applying it.
 
-To go back, quit the app, rename `sermon_index.db` out of the way, and rename the backup you want to `sermon_index.db`. To return to 2.2, restore `pre-v8` and reinstall 2.2.
+To go back, quit the app, rename `sermon_index.db` out of the way, and rename the backup you want to `sermon_index.db`. To return to 2.3, restore `pre-v9` and reinstall 2.3; to return to 2.2, restore `pre-v8` and reinstall 2.2.
 
-**Every copy of the app that opens the library needs 2.3 before you upgrade.** OneDrive syncs the upgraded file everywhere. Version 2.2 opens a v8 database with a "newer Preach It" banner. Browsing still works, but indexing is refused, and **Open document** and **Show in folder** fail, because 2.2 still reads the removed tables. Earlier 2.x versions behave the same way with a database newer than they know.
+**Every copy of the app that opens the library needs 2.4 before you upgrade.** Version 2.3 opens a v9 database with a "newer Preach It" banner and refuses to index it. **For 2.3, the same held for v8:** OneDrive syncs the upgraded file everywhere. Version 2.2 opens a v8 database with a "newer Preach It" banner. Browsing still works, but indexing is refused, and **Open document** and **Show in folder** fail, because 2.2 still reads the removed tables. Earlier 2.x versions behave the same way with a database newer than they know.
 
 ### Settings
 
@@ -58,6 +60,7 @@ None of these are needed for the upgrade. The ones that call Claude cost one API
 | Full re-analysis | (command line only) | `--reanalyze` | One per sermon | Runs the full analysis again on every document, even unchanged ones. Your edits, archived sermons and the topics you chose for a sermon are kept. |
 | Topic consolidation | Settings → Topics → **Propose topics**, then **Apply…** | `consolidate_topics.py propose`, then `apply` | One in total | Merges the roughly 600 topics from the upgrade into one short grouped list. Applying needs no Claude and can be repeated. |
 | Full re-index | Indexing → **Full re-index** | `--reindex` | One per document, with Claude on | Clears the index and reads every document again. Edits, archived sermons, chosen topics and location merges are kept. |
+| Re-apply the library layout | Settings → Library layout → **Review changes**, then **Apply** (Indexing → **Re-apply the library layout** re-applies the stored one) | `--reapply-layout [--layout <file.json>]` | None | Takes each sermon's series, order, date, place, year and title again from its path and what Claude already read, under the chosen layout. Reads no documents. Your edits are kept. |
 | Rebuild search | Indexing → **Rebuild search** | `--rebuild-search` | None | Reads the body text again and rebuilds full-text search. |
 | Re-parse scripture | Indexing → **Re-parse scripture** | `--reparse-scripture` | None | Rebuilds the verse ranges from each citation's stored text, for example after a parser fix. |
 
@@ -66,6 +69,14 @@ Command-line passes run as `python src/Application/Indexer/sermon_indexer.py <se
 **Your prompt template.** A custom template from 1.x (`~/.sermon-index/prompt_template.txt`) keeps working. It still asks for the old "primary" flag and for themes and a category, and the app reads both. To get roles and topics from new analyses, use Settings → AI → **Reset to Default**, then merge back any wording of your own.
 
 ## What changed in each release
+
+**2.4.0** (database v9)
+- **Library layout.** First-run setup asks how the sermon folder is organised: *Location › Year › Series*, *Year › Location › Series*, *Year › Series*, *Series folders*, or *I mark series folders myself* (the `.library` folders, as before). It suggests one from your folders, shows one of your documents with what each folder means, asks when a date in the file names could be read two ways, and previews what the layout reads from a sample of documents.
+- The index takes the series, place, year, date and title from the folders and file names where the layout says so; Claude fills in only what they don't say, and your edits still come first. With Claude off, sermons still get a date, place and title from the file system.
+- A sermon with a year but no exact date shows the year, counts in year filters and the Overview, and sorts after that year's dated sermons. A series whose documents have no part numbers is in date order.
+- Settings → **Library layout** changes the layout later: **Review changes** shows what changes in the library, and **Apply** re-applies it to every sermon without Claude, after a backup.
+- A sermon's detail says quietly where its date, place and title came from.
+- An existing library keeps working as before until a layout is chosen. **Upgrade database** once (v9).
 
 **2.3.1**
 - A new app icon: an open book on the same dark shell and warm accent as the interface, replacing the one drawn before the 2.3 refresh. Windows gets it at every size the taskbar, Explorer and the installer ask for, and macOS on Apple's icon grid.

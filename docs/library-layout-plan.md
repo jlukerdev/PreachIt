@@ -1,6 +1,6 @@
 # Preach It: Library Layout Plan
 
-**Branch:** `claude/upbeat-ptolemy-8hmi8k` · **Date:** 2026-12-08 · **Status:** In progress
+**Branch:** `claude/upbeat-ptolemy-8hmi8k` · **Date:** 2026-12-08 · **Status:** Done (2.4.0)
 
 Today the indexer assumes one way of organising a sermon folder: series folders marked with a `.library` file, with the preached date and location read out of each document by Claude. Other preachers organise their folders differently, for example **Location › Year › Series** or **Year › Location › Series**, and often keep the date in the file name. This plan lets the user describe their folder layout during first-run setup (and later in Settings). The index then takes series, location, year, date and title from the file system, and needs Claude only for what is in the documents themselves.
 
@@ -192,17 +192,17 @@ Step 2 of `Welcome.svelte`, "Series folders", becomes **"How is your library org
 
 ### Phase 7: Documentation and acceptance
 
-- [ ] **7.1 Documentation.**
+- [x] **7.1 Documentation.**
   - `CLAUDE.md`: architecture (layout, `library_layout.py`/`.js`, the new channels), indexer run modes (`--layout`, `--reapply-layout`), schema (`preached_year`, `library_layout` key, `preached_document`/`preached_source`).
   - `docs/upgrade-guide.md`.
   - Release notes.
   - Mark the parts of onboarding-design.md that this plan delivers.
-- [ ] **7.2 Acceptance script** `tests/acceptance/layout.js <db copy> <sermon folder>`:
+- [x] **7.2 Acceptance script** `tests/acceptance/layout.js <db copy> <sermon folder>`:
   - in `markers` mode, re-indexing a copy of the real library gives the same series, order, dates and locations as before;
   - in `levels` mode, on a synthetic fixture library, every expected value matches.
 
-  Run it against a copy of the database, never the original.
-- [ ] **7.3 Release.** Bump the minor version in `package.json` when shipping. A new schema version means users see **Upgrade database**, as with v8.
+  Run it against a copy of the database, never the original. *Run on a copy of the real library (259 sermons): re-applying markers changes nothing, and layout:diff predicted that.*
+- [x] **7.3 Release.** Bump the minor version in `package.json` when shipping. A new schema version means users see **Upgrade database**, as with v8.
 
 ---
 

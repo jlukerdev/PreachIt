@@ -2,7 +2,7 @@
 
 Do this once. The UI refresh is finished: this guide takes a 1.x library to the current release.
 
-**Current state:** complete (Phases 0–6), app version 2.3.1, database schema v8. Phase 4 added the topic tables, Phase 5 the location names, and Phase 6 removed the classic interface and the tables only it read. [Release notes](release-notes-2.md) has what each database version changes, every backup file, and the optional Claude passes.
+**Current state:** complete (Phases 0–6, then the library layout), app version 2.4.0, database schema v9. Phase 4 added the topic tables, Phase 5 the location names, Phase 6 removed the classic interface and the tables only it read, and 2.4 adds the library layout and a year for sermons with no exact date. [Release notes](release-notes-2.md) has what each database version changes, every backup file, and the optional Claude passes.
 
 ## 1. Before you start
 1. Quit Preach It.
@@ -14,7 +14,7 @@ Do this once. The UI refresh is finished: this guide takes a 1.x library to the 
 ## 2. Build and install
 From `src/Application/App/electron`:
 ```bash
-git checkout main && git pull       # 2.3.1 is on main
+git checkout main && git pull       # 2.4.0 is on main
 ./setup.sh                          # installs dependencies and checks Node/Python
 npm test                            # should pass before you build
 npm run build:mac                   # creates dist/Preach It-<version>-arm64.dmg
@@ -22,8 +22,8 @@ npm run build:mac                   # creates dist/Preach It-<version>-arm64.dmg
 Open the DMG and drag Preach It into Applications, replacing the old app. The build is not Developer ID signed, so macOS will block the first launch. Allow it in System Settings → Privacy & Security → **Open Anyway**.
 
 ## 3. Upgrade the database
-1. Open Preach It. A banner says the database needs an upgrade (from v0, or from the version an earlier 2.x left it at, to v8).
-2. Click **Upgrade database**. Before it changes anything, it writes `sermon_index.db.pre-v8.backup` next to the database. It takes a few seconds. The last step (v8) removes tables only the classic interface read; their data is already in the newer tables, and the upgrade warns in the Indexing log if any sermon's isn't.
+1. Open Preach It. A banner says the database needs an upgrade (from v0, or from the version an earlier 2.x left it at, to v9).
+2. Click **Upgrade database**. Before it changes anything, it writes `sermon_index.db.pre-v9.backup` next to the database. It takes a few seconds. Step v8 removes tables only the classic interface read; their data is already in the newer tables, and the upgrade warns in the Indexing log if any sermon's isn't. Step v9 adds a year column, filled in from each sermon's date.
 3. Run **one normal index** with Claude off. This fills in each sermon's body text for full-text search and costs nothing.
 
 **Your API key moves to the Keychain.** On the first launch, the app encrypts the Anthropic API key from `config.json` with the macOS Keychain and removes the plain-text copy. macOS may ask to let Preach It use its "Safe Storage" Keychain item: click **Always Allow**. Because the build isn't Developer ID signed, macOS can ask again after you install a new build. If you click Deny, or the key can't be read for another reason, Settings → AI says so: enter the key again there. Settings only shows the key's last four characters from now on.
@@ -63,6 +63,15 @@ From 2.0 the app opens in the new interface, even if you used the original one b
 
 The classic interface is gone from 2.3: the app always opens in this one, and Settings no longer offers to switch.
 
+## 7a. Optional: describe how your sermon folder is organised
+Your library keeps working as before: series are the folders marked with a `.library` file, and the date and place come from Claude. If your folders say more (for example *Location › Year › Series*, or dates in the file names), the index can take them from there instead.
+1. Go to Settings → **Library layout** (the Library card → **Series folders and layout**).
+2. Choose how the folders are organised. The page shows one of your own documents with what each folder means, and a preview of what the layout reads from a sample of them.
+3. Click **Review changes**. It lists what changes in the library: sermons that move to another series, gain a date, and so on.
+4. Click **Apply**. It backs the database up to `sermon_index.db.pre-layout-<date>-<time>.backup`, makes no Claude calls and reads no documents. Your edits are kept: where you edited a date, place or title, your edit still shows.
+
+To go back, choose **I mark series folders myself** and apply again.
+
 ## 8. Check it worked
 - [ ] The upgrade banner is gone.
 - [ ] Your sermon count matches what it was before.
@@ -75,11 +84,12 @@ The classic interface is gone from 2.3: the app always opens in this one, and Se
 - [ ] Settings → AI says **Anthropic API key saved …** with the last four characters of your key, and "Encrypted with the macOS Keychain".
 - [ ] After merging in Settings → Locations, OGBC lists about 230 sermons, and clicking its count lists the same number in Sermons.
 - [ ] The Overview's Index status says what changed in the sermon folder since the last run, or "Up to date".
+- [ ] Settings → Library says **Layout: I mark series folders myself**, and Series lists the same series as before.
 
 ## 9. If something goes wrong
 1. Quit the app.
 2. Rename the broken `sermon_index.db` out of the way.
-3. Put back your copy from step 1.3, or the newest `sermon_index.db.pre-v<N>.backup` (renamed to `sermon_index.db`). To go back to 2.2, restore `pre-v8`: 2.2 can browse a v8 database but can't index it or open documents from it. If only the topic step went wrong, the oldest `sermon_index.db.pre-topics-….backup` is the database just before the first **Apply** (each later Apply leaves a newer one).
+3. Put back your copy from step 1.3, or the newest `sermon_index.db.pre-v<N>.backup` (renamed to `sermon_index.db`). To go back to 2.3, restore `pre-v9`; to go back to 2.2, restore `pre-v8`: 2.2 can browse a v8 database but can't index it or open documents from it. If only applying a library layout went wrong, restore the newest `sermon_index.db.pre-layout-….backup`. If only the topic step went wrong, the oldest `sermon_index.db.pre-topics-….backup` is the database just before the first **Apply** (each later Apply leaves a newer one).
 4. Reinstall the previous app version if you need to keep working in the meantime.
 
 ## Added by later phases
@@ -87,3 +97,4 @@ The classic interface is gone from 2.3: the app always opens in this one, and Se
 - Phase 4 (2.1.0): the topic tables come with the same **Upgrade database** step (schema v6); the topic step is section 5.
 - Phase 5 (2.2.0): the location tables come with the same **Upgrade database** step (schema v7); merging names is section 6. The API key moves into the Keychain on first launch (section 3). The new first-run setup only opens by itself when no sermon folder is set, so it never appears for an existing library (even if OneDrive hasn't synced the database yet).
 - Phase 6 (2.3.0): the classic interface is removed, and **Upgrade database** (schema v8) drops the tables only it read; nothing else to do. A library already on 2.2 sees the banner once more (7 → 8, backup `pre-v8`). On the real library every scripture citation, theme and category was confirmed to be in the newer tables first, so the upgrade warns about nothing. The classic interface's setting is removed from `config.json` the next time a setting is saved.
+- Library layout (2.4.0): **Upgrade database** once more (8 → 9, backup `pre-v9`) adds `preached_year`, filled in from the dates; nothing else to do. An existing library keeps the `.library` series folders until a layout is chosen in Settings → Library layout (section 7a). Install 2.4 on every computer that opens the library first: 2.3 shows a v9 database with the "newer Preach It" banner and refuses to index it.

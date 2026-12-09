@@ -245,6 +245,11 @@ Each phase leaves the app shippable.
 
 Phase A is worth doing even if the rest waits: it turns the hardcoded rules into tested, documented options.
 
+**Delivered by the library layout (2.4.0, [library-layout-plan.md](library-layout-plan.md)).** Without Claude and without a profile file:
+- *From phase A:* the folder-layout rules of the profile (what a series is, its order, the date and location from the path), as the `library_layout` stored in the database, with the current library as the `markers` layout and no change for existing installs. Not done: `profile.py` as a whole, skip rules, document-content rules (dates in headers), PDF/txt readers.
+- *From phase B:* setup step 2 with a heuristic draft (`layout:suggest`) and a preview of extracted values (`layout:preview`), and the layout form in Settings with a reviewed re-apply (`layout:diff`, `--reapply-layout`). Not done: `--scan`, `--preview` in the indexer, a scratch database, sample selection.
+- *Open question 3:* answered for the layout: it lives in the library database, nothing is written into the sermon folder.
+
 ## 10. Testing
 
 - **Fixture libraries** in `tests/fixtures/`: three or four small synthetic libraries with different layouts (folder-per-series with date filenames, flat folder of PDFs, manuscripts with dates in the header, a library with drafts and "FINAL v2" duplicates), each with an expected-results file.
@@ -257,6 +262,6 @@ Phase A is worth doing even if the rest waits: it turns the hardcoded rules into
 
 1. **API access model** (§8). This decides whether phase E is a settings screen or a service.
 2. **Multi-sermon files.** How common are they? Supporting `sermonsPerFile: "many"` means splitting documents into sermons, which touches the one-row-per-file assumption in `sermons.filepath`. It could be deferred to "detected and reported, not split".
-3. **Writing into the sermon folder.** Is it acceptable to create `.preachit/` in the user's documents folder, or should the profile live only in config?
+3. **Writing into the sermon folder.** Is it acceptable to create `.preachit/` in the user's documents folder, or should the profile live only in config? *For the folder layout: neither; it is stored in the library database (library-layout-plan.md).*
 4. **Topic seeding.** Should `seedTopics` replace the default topic list for a new user, or be added to it? This depends on how the topic list work on `feature/ui-refresh-ph4` settles.
 5. **Sample size.** Are 6–8 samples enough for large libraries with layouts that changed over the years? Possibly sample per era: one or two from each span of years the scan finds.
