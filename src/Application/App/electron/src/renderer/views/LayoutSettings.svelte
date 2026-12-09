@@ -237,7 +237,7 @@
         {#if changed}
           <Card title="Apply the new layout">
             <!-- The outcome of Review is announced where the button that asked for it stays -->
-            <div role="status">
+            <div class="result" role="status">
               {#if diffCurrent && diff}
                 {#if diff.sermons === 0}
                   <p>The library has no sermons yet: the layout is saved, and the first index run uses it.</p>
@@ -307,6 +307,30 @@
 </div>
 
 <style>
+  .view {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-4) var(--space-6) var(--space-8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    max-width: 880px;
+  }
+  .result {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .result:empty {
+    display: none;
+  }
   .intro {
     font-size: var(--text-13);
     color: var(--text-secondary);
