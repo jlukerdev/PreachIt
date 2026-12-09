@@ -2,9 +2,9 @@
 // progress, the log, and the controls. Lives for the app's lifetime so a
 // run keeps reporting whichever view is showing.
 
-import { bridge, check, db } from '../api';
+import { bridge, check, db, unwrap } from '../api';
 import { describeSummary, LineBuffer, parseLine, type IndexerSummary, type LogLine, type Progress } from '../indexer-output';
-import type { IndexerComplete, IndexerOptions } from '../types';
+import type { IndexerComplete, IndexerOptions, LibraryLayout } from '../types';
 import { app, invalidate, refreshDatabaseState } from './app.svelte';
 import { confirm } from './dialogs.svelte';
 import { toast } from './toasts.svelte';
@@ -123,13 +123,38 @@ function exitReason(data: IndexerComplete): string {
   return data.signal || 'the indexer did not start';
 }
 
+// The setup run storing the library layout (storeLibraryLayout), waiting for its end
+let layoutSetup: { resolve: () => void; reject: (error: Error) => void } | null = null;
+
 async function handleComplete(data: IndexerComplete) {
   for (const [stream, rest] of buffer.flush()) handleLine(rest, stream as 'stdout' | 'stderr');
   const stopped = indexer.stopRequested;
   const step = indexer.topicStep;
+  const setup = layoutSetup;
+  layoutSetup = null;
   indexer.running = false;
   indexer.stopRequested = false;
   indexer.topicStep = null;
+
+  if (setup) {
+    // Its caller reports the outcome: no toast here
+    if (data.code === 0) {
+      indexer.status = 'idle';
+      addLine('Library layout saved', 'success');
+    } else {
+      indexer.status = 'upgrade-failed';
+      indexer.failure = stopped ? 'stopped' : exitReason(data);
+    }
+    // The indexer's own error says why (e.g. sermons under another layout)
+    const reason = [...indexer.lines].reverse().find((l) => l.level === 'error')?.text;
+    if (data.code !== 0) addLine(`Saving the library layout failed (${indexer.failure})`, 'error');
+    await refreshDatabaseState();
+    indexer.upgrading = false;
+    invalidate();
+    if (data.code === 0) setup.resolve();
+    else setup.reject(new Error(reason ?? `the indexer stopped (${indexer.failure})`));
+    return;
+  }
 
   if (step) {
     const what = step === 'propose' ? 'The topic proposal' : 'Applying the topics';
@@ -335,6 +360,42 @@ export async function stopIndexing() {
     indexer.stopRequested = false;
     toast.error(`Could not stop the indexer: ${(error as Error).message}`);
   }
+}
+
+/**
+ * Store the library's layout in the configured database (first-run setup,
+ * docs/library-layout-plan.md 4.3). An open, current database takes it at
+ * once; otherwise the indexer creates (or upgrades) the database and stores
+ * it, and this resolves when that run has finished. Throws with the reason
+ * it couldn't be stored (e.g. sermons indexed under another layout).
+ */
+export async function storeLibraryLayout(layout: LibraryLayout): Promise<void> {
+  if (indexer.running) throw new Error(EDIT_BLOCKED_REASON);
+  // Set up before the call, so none of the run's output or its end is missed
+  const done = new Promise<void>((resolve, reject) => {
+    layoutSetup = { resolve, reject };
+  });
+  beginRun(true);
+  addLine('Saving the library layout (creating the library database if there is none yet)', 'info');
+  const undo = () => {
+    layoutSetup = null;
+    indexer.running = false;
+    indexer.upgrading = false;
+    indexer.status = 'idle';
+  };
+  let result: { saved: true; layout: LibraryLayout } | { started: true };
+  try {
+    result = await unwrap(bridge().storeLibraryLayout(JSON.parse(JSON.stringify(layout)) as LibraryLayout));
+  } catch (error) {
+    undo();
+    throw error;
+  }
+  if ('saved' in result) {
+    undo();
+    invalidate();
+    return;
+  }
+  await done;
 }
 
 /** Upgrade the open database's schema (the indexer with migrateOnly) */

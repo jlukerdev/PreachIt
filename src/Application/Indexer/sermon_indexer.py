@@ -82,6 +82,8 @@ class IndexerSettings:
     # Recompute every sermon's series, order, date, location, year and
     # file-name title from its path and the stored analysis (no Claude), then exit
     reapply_layout: bool = False
+    # With migrate_only: a missing database is created (first-run setup) instead of refused
+    create_database: bool = False
 
 
 class OutputHandler:
@@ -222,7 +224,10 @@ class EnhancedSermonIndexer:
         # Raises MigrationError, leaving the database at its prior version.
         self.schema_versions = self._run_migrations()
 
-        if settings.migrate_only or settings.reparse_scripture or settings.propose_topics or settings.apply_topics:
+        if settings.reparse_scripture or settings.propose_topics or settings.apply_topics:
+            return
+        # An upgrade can also store the library's layout (first-run setup)
+        if settings.migrate_only and settings.library_layout is None:
             return
 
         # The folder layout, before anything is cleared or written: an invalid
@@ -245,6 +250,9 @@ class EnhancedSermonIndexer:
                 raise LayoutConflict(
                     "This library already has sermons, indexed under another layout: apply the new layout "
                     "with reapplyLayout (--reapply-layout), which updates every sermon, or re-index")
+        if settings.migrate_only:
+            self._save_layout()
+            return
 
         # Older databases (and databases indexed on another machine) store
         # absolute paths; rewrite them relative to the documents root. Also
@@ -1719,9 +1727,11 @@ def main():
                 ("reanalyze", reanalyze)) if on]):
             problem = f"reapplyLayout can't be combined with {', '.join(others)}"
         elif options.get('libraryLayout') is not None and (others := [name for name, on in (
-                ("migrateOnly", migrate_only), ("reparseScripture", options.get('reparseScripture')),
+                ("reparseScripture", options.get('reparseScripture')),
                 ("rebuildSearch", options.get('rebuildSearch')), ("reanalyze", reanalyze)) if on]):
-            problem = (f"libraryLayout is for an indexing run or reapplyLayout, not {', '.join(others)}")
+            problem = (f"libraryLayout is for an indexing run, migrateOnly or reapplyLayout, not {', '.join(others)}")
+        elif options.get('createDatabase') and not migrate_only:
+            problem = "createDatabase needs migrateOnly"
         elif reanalyze_only is not None and not reanalyze:
             problem = "reanalyzeOnly needs reanalyze"
         elif reanalyze:
@@ -1771,6 +1781,7 @@ def main():
             claude_model=claude_model,
             library_layout=layout,
             reapply_layout=reapply,
+            create_database=bool(options.get('createDatabase')) and migrate_only,
         )
     else:
         # Standard CLI usage
@@ -1820,8 +1831,8 @@ def main():
                 parser.error(f"{flag} and --reindex can't be combined")
         if args.only is not None and not args.reanalyze:
             parser.error("--only needs --reanalyze")
-        if args.layout and modes and modes != ["--reapply-layout"]:
-            parser.error(f"--layout is for an indexing run or --reapply-layout, not {modes[0]}")
+        if args.layout and modes and modes[0] not in ("--reapply-layout", "--migrate-only"):
+            parser.error(f"--layout is for an indexing run, --migrate-only or --reapply-layout, not {modes[0]}")
         if args.reanalyze and reanalyze_only_error(args.only):
             parser.error(reanalyze_only_error(args.only))
         if not args.documents_dir and not args.migrate_only and not args.reparse_scripture:
@@ -1859,8 +1870,9 @@ def main():
         sys.exit(1)
 
     if settings.migrate_only or settings.reparse_scripture or settings.propose_topics or settings.apply_topics:
-        # Upgrading a database that isn't there would silently create a new one
-        if not Path(settings.db_path).is_file():
+        # Upgrading a database that isn't there would silently create a new
+        # one; first-run setup asks for that (createDatabase)
+        if not Path(settings.db_path).is_file() and not (settings.migrate_only and settings.create_database):
             output.send(f"Database not found: {settings.db_path}", level="error")
             sys.exit(1)
     elif not Path(settings.documents_dir).is_dir():

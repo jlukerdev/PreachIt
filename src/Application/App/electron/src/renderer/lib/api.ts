@@ -71,6 +71,7 @@ interface ElectronAPI {
   stopIndexer(): Promise<Ok>;
   getIndexerStatus(): Promise<{ running: boolean; migrateOnly: boolean; topicStep?: 'propose' | 'apply' | null }>;
   upgradeDatabase(): Promise<Ok>;
+  storeLibraryLayout(layout: LibraryLayout): Promise<IpcResult<{ saved: true; layout: LibraryLayout } | { started: true }>>;
   onIndexerOutput(callback: (data: string) => void): Unsubscribe;
   onIndexerError(callback: (data: string) => void): Unsubscribe;
   onIndexerComplete(callback: (data: IndexerComplete) => void): Unsubscribe;

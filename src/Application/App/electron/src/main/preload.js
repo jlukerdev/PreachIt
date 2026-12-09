@@ -48,6 +48,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getIndexerStatus: () => ipcRenderer.invoke('get-indexer-status'),
   // Upgrade the open database's schema (runs the indexer with migrateOnly)
   upgradeDatabase: () => ipcRenderer.invoke('upgrade-database'),
+  // First-run setup: store the library layout, creating the database if
+  // needed ({success, data: {saved, layout} | {started}}; started: wait for
+  // indexer-complete)
+  storeLibraryLayout: (layout) => ipcRenderer.invoke('store-library-layout', layout),
 
   // Event listeners (each returns an unsubscribe function)
   onIndexerOutput: (callback) => subscribe('indexer-output', callback),

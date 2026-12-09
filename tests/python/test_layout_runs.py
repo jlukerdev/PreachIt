@@ -87,17 +87,54 @@ def test_a_new_layout_for_a_library_with_sermons_needs_reapply(tmp_path):
     conn.close()
 
 
-@pytest.mark.parametrize("extra", [{"migrateOnly": True}, {"reparseScripture": True}, {"rebuildSearch": True},
+@pytest.mark.parametrize("extra", [{"reparseScripture": True}, {"rebuildSearch": True},
                                    {"reanalyze": True, "enableClaudeIntegration": True}])
-def test_a_layout_only_goes_with_a_run_or_reapply(tmp_path, extra):
+def test_a_layout_only_goes_with_a_run_an_upgrade_or_reapply(tmp_path, extra):
     options = dict({"sermonFolder": str(tmp_path), "databaseLocation": str(tmp_path / "x.db"),
                     "libraryLayout": LYS}, **extra)
     result = cli(json.dumps(options))
-    assert result.returncode == 1 and "libraryLayout is for an indexing run or reapplyLayout" in result.stdout
+    assert result.returncode == 1 and "libraryLayout is for an indexing run, migrateOnly or reapplyLayout" in result.stdout
     layout_file = tmp_path / "layout.json"
     layout_file.write_text(json.dumps(LYS))
-    result = cli(str(tmp_path), "-d", str(tmp_path / "x.db"), "--layout", str(layout_file), "--migrate-only")
+    result = cli(str(tmp_path), "-d", str(tmp_path / "x.db"), "--layout", str(layout_file), "--rebuild-search")
     assert result.returncode == 2 and "--layout is for an indexing run" in result.stderr
+
+
+def test_first_run_setup_creates_the_database_and_stores_the_layout(tmp_path):
+    db_path = tmp_path / "new" / "sermon_index.db"
+    db_path.parent.mkdir()
+    # Without createDatabase an upgrade never makes a database
+    result = cli(json.dumps({"databaseLocation": str(db_path), "migrateOnly": True, "libraryLayout": LYS}))
+    assert result.returncode == 1 and "Database not found" in result.stdout and not db_path.exists()
+    result = cli(json.dumps({"databaseLocation": str(db_path), "migrateOnly": True, "createDatabase": True,
+                             "libraryLayout": LYS}))
+    assert result.returncode == 0, result.stdout + result.stderr
+    conn = connect(db_path)
+    assert library_layout.get_layout(conn) == library_layout.validate(LYS)
+    assert conn.execute("SELECT COUNT(*) FROM sermons").fetchone() == (0,)
+    conn.close()
+    # Another layout before anything is indexed is fine; the first run then uses it
+    other = dict(LYS, seriesName="folderWithYear")
+    result = cli(json.dumps({"databaseLocation": str(db_path), "migrateOnly": True, "createDatabase": True,
+                             "libraryLayout": other}))
+    assert result.returncode == 0, result.stdout + result.stderr
+    conn = connect(db_path)
+    assert library_layout.get_layout(conn) == library_layout.validate(other)
+    conn.close()
+    result = cli(json.dumps({"sermonFolder": str(tmp_path), "databaseLocation": str(db_path), "createDatabase": True}))
+    assert result.returncode == 1 and "createDatabase needs migrateOnly" in result.stdout
+
+
+def test_an_upgrade_with_another_layout_is_refused_for_a_library_with_sermons(tmp_path):
+    docs = tmp_path / "docs"
+    write(docs, "A.docx")
+    db_path = tmp_path / "sermon_index.db"
+    run(docs, db_path)
+    result = cli(json.dumps({"databaseLocation": str(db_path), "migrateOnly": True, "libraryLayout": LYS}))
+    assert result.returncode == 1 and "already has sermons" in result.stdout
+    result = cli(json.dumps({"databaseLocation": str(db_path), "migrateOnly": True,
+                             "libraryLayout": library_layout.DEFAULT_LAYOUT}))
+    assert result.returncode == 0
 
 
 def test_an_invalid_layout_stops_the_run_before_anything_is_written(tmp_path):

@@ -6,6 +6,7 @@ const DatabaseService = require('../utils/databaseService');
 const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries');
 const { compareWithIndex, inspectSermonFolder } = require('./library-scan');
 const { getStoredLayout } = require('./db/layout-store');
+const { validate: validateLayout } = require('./library-layout');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer =====
@@ -579,6 +580,38 @@ ipcMain.handle('upgrade-database', async () => {
     return { success: false, error: 'No database is open' };
   }
   return launchIndexer({ databaseLocation: databaseService.dbPath, migrateOnly: true });
+});
+
+// First-run setup (docs/library-layout-plan.md 4.3): store the library's
+// layout in the configured database, so it is kept in one place from the
+// start. A database that is open and current takes it directly (layout:save,
+// refused for sermons indexed under another layout); otherwise the indexer
+// creates the database (or upgrades it) and stores the layout, as a
+// migrateOnly run whose end the renderer waits for (indexer-complete).
+// data: {saved: true, layout} or {started: true}
+ipcMain.handle('store-library-layout', async (event, layout) => {
+  if (isIndexerRunning()) return { success: false, error: INDEXER_BUSY_ERROR };
+  try {
+    const valid = validateLayout(layout);
+    const location = configManager.get('databaseLocation');
+    if (!location || !path.isAbsolute(location)) throw new Error('Choose where the library database goes first');
+    refreshDatabaseFile();
+    if (databaseService.isConnected() && databaseService.dbPath
+        && path.resolve(databaseService.dbPath) === path.resolve(location) && fs.existsSync(location)) {
+      const schema = databaseService.getSchemaStatus();
+      if (schema.newerThanApp) throw new Error('This library database was made by a newer version of Preach It');
+      if (!schema.needsUpgrade) {
+        return { success: true, data: { saved: true, layout: WRITE_HANDLERS['layout:save'](databaseService, valid) } };
+      }
+    }
+    if (!fs.existsSync(path.dirname(location))) throw new Error(`Folder not found: ${path.dirname(location)}`);
+    const started = launchIndexer({
+      databaseLocation: location, migrateOnly: true, createDatabase: true, libraryLayout: valid,
+    });
+    return started.success ? { success: true, data: { started: true } } : started;
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
 });
 
 // Lets a (re)loaded renderer pick up a run that is already in progress, and
