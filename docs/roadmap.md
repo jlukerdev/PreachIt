@@ -1,41 +1,39 @@
 # Roadmap
 
-What is planned after 2.5.0. This page captures intent only: what we want and why. Implementation planning happens per item when work starts.
+What is planned after 2.5.1. This page captures intent only: what we want and why. Implementation planning happens per item when work starts.
 
-## v-next
+## v-next (done: 2.5.0 and 2.5.1)
 
-### Ask your library (in progress)
-
-The AI chat (`feature/ask-your-library`, plan in [ai-chat-plan.md](ai-chat-plan.md)) has an open PR and ships in v-next.
+Ask your library shipped in 2.5.0 (plan in [ai-chat-plan.md](ai-chat-plan.md)); the rest of this section shipped in 2.5.1 (plan in [v-next-plan.md](v-next-plan.md)).
 
 ### Release branching (done)
 
 - `main` is the mainline development branch; the `release` branch carries released versions.
 - GitHub Actions publish a **prerelease** (`v<version>-pre.<run number>`) on every push to `main`, and a **release** (`v<version>`) when a push to `release` has a version with no release yet. See `BUILD_INSTRUCTIONS.md`.
-- Still open: protect the `release` branch on GitHub, and decide whether old prereleases get pruned.
+- The `release` branch is protected like `main` (ruleset `protect-release`: no deletion, no force push), and CI keeps only the newest five prereleases.
 
-### Settings cleanup
+### Settings cleanup (done)
 
 Most settings sit on one long page. Split them into tabs, one per setting namespace.
 
 - For each namespace, inspect the current UI and tidy it: group related controls, sharpen labels, cut visual noise.
 - **Topics** and **Locations** move into the same tab as the Library settings, since they are part of managing the library.
 
-### Indexing options
+### Indexing options (done)
 
 The indexing options are confusing shown all together.
 
 - Keep the common options visible and put the advanced ones in a dropdown.
 - Reword options where it makes them clearer, without adding wordiness.
 
-### Search: "Try" examples
+### Search: "Try" examples (done)
 
 The example searches on the Search screen are useful, but there is no way to get rid of them.
 
 - Let the user hide them.
 - Let the user bring them back later.
 
-### Topics view
+### Topics view (done)
 
 - Make group names more prominent in the list.
 - Make groups collapsible, with expand all / collapse all buttons.

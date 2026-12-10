@@ -20,8 +20,14 @@
   import { formatDateTime } from '../lib/format';
   import { href } from '../lib/router.svelte';
 
+  const COMMON_MODES = INDEX_MODES.filter((m) => !m.advanced);
+  const ADVANCED_MODES = INDEX_MODES.filter((m) => m.advanced);
+  const isAdvanced = (value: IndexMode) => ADVANCED_MODES.some((m) => m.value === value);
+
   let mode = $state<IndexMode>(indexer.mode);
   let logOpen = $state(false);
+  // Open from the start when the chosen mode is an advanced one (the last run's, say)
+  let advancedOpen = $state(isAdvanced(indexer.mode));
 
   // Show the log as soon as a run starts or fails
   $effect(() => {
@@ -90,13 +96,18 @@
           {:else}
             Off
           {/if}
-          · <a href={href('/settings')}>Settings</a>
+          · <a href={href('/settings/ai')}>Settings</a>
         </dd>
       </dl>
     </Card>
 
     <Card title="Run">
-      <RadioGroup legend="Mode" hideLegend options={INDEX_MODES} bind:value={mode} disabled={indexer.running} />
+      <RadioGroup legend="Mode" hideLegend options={COMMON_MODES} bind:value={mode} disabled={indexer.running} />
+      <Disclosure label="Advanced" meta={!advancedOpen && isAdvanced(mode) ? `${selected?.label} chosen` : undefined} bind:open={advancedOpen}>
+        <div class="advanced">
+          <RadioGroup legend="Advanced modes" hideLegend options={ADVANCED_MODES} bind:value={mode} disabled={indexer.running} />
+        </div>
+      </Disclosure>
       {#if callsClaude && !indexer.running}
         <InlineAlert kind="info">This mode calls Claude ({config?.claudeModel}); API usage is billed to your key.</InlineAlert>
       {/if}
@@ -163,6 +174,9 @@
   }
   .warn {
     color: var(--warning-fg);
+  }
+  .advanced {
+    padding-top: var(--space-2);
   }
   .buttons {
     display: flex;

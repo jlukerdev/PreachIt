@@ -168,7 +168,7 @@
 </script>
 
 {#snippet crumbs()}
-  <Breadcrumbs items={[{ label: 'Settings', href: href('/settings') }, { label: 'Locations' }]} />
+  <Breadcrumbs items={[{ label: 'Settings', href: href('/settings') }, { label: 'Library', href: href('/settings/library') }, { label: 'Locations' }]} />
 {/snippet}
 
 <div class="view">

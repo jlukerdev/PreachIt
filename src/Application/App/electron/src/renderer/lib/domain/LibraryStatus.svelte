@@ -93,7 +93,7 @@
   {:else if !checked}
     <p class="line subtle"><Spinner size={14} label="Checking the sermon folder" /> Checking the sermon folder…</p>
   {:else if !changes}
-    <p class="line subtle">Choose your sermon folder in <a href={href('/settings')}>Settings</a> to see what’s new in it.</p>
+    <p class="line subtle">Choose your sermon folder in <a href={href('/settings/library')}>Settings</a> to see what’s new in it.</p>
   {:else if !summary && !unanalyzed}
     <p class="line ok">
       <CircleCheck size={16} aria-hidden="true" />

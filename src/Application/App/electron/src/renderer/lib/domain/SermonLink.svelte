@@ -1,11 +1,28 @@
 <!--
-  A sermon the chat cites ([[sermon:123]]): a link to it in Sermons, showing
-  its title (and year), looked up once per sermon while the library data is
-  unchanged. A sermon that isn't in the library shows as "Unknown sermon"; one
-  whose lookup failed stays a plain link to it.
+  A sermon the chat cites ([[sermon:123]]): a link to it, showing its title
+  (and year), looked up once per sermon while the library data is unchanged.
+  The link goes to Sermons unless a parent set another target with
+  setSermonLinkTarget (the Ask view opens the sermon in its own pane). A
+  sermon that isn't in the library shows as "Unknown sermon"; one whose lookup
+  failed stays a plain link to it.
 -->
 <script lang="ts" module>
+  import { getContext, setContext } from 'svelte';
   import { db } from '../api';
+
+  export interface SermonLinkTarget {
+    /** where a link to this sermon goes */
+    href: (id: number) => string;
+    /** the sermon is the one showing (marked as current) */
+    current?: (id: number) => boolean;
+  }
+
+  const TARGET = Symbol('sermon-link-target');
+
+  /** Where the sermon links below this component go (call during component init) */
+  export function setSermonLinkTarget(target: SermonLinkTarget): void {
+    setContext(TARGET, target);
+  }
 
   export interface SermonLabel {
     title: string;
@@ -45,6 +62,10 @@
 
   let { id }: { id: number } = $props();
 
+  const target = getContext<SermonLinkTarget | undefined>(TARGET);
+  const link = $derived(target ? target.href(id) : href('/sermons', { id }));
+  const current = $derived(!!target?.current?.(id));
+
   let label = $state<SermonLabel | null>(null);
   let loaded = $state(false);
 
@@ -72,7 +93,7 @@
 {#if loaded && !label}
   <span class="unknown" title={`Sermon ${id} isn’t in the library`}>Unknown sermon</span>
 {:else}
-  <a class="sermon" href={href('/sermons', { id })}>
+  <a class="sermon" class:current href={link} aria-current={current ? 'true' : undefined}>
     {#if label}<cite>{label.title}</cite>{#if label.year}<span class="year"> ({label.year})</span>{/if}{#if label.archived}<span class="year"> · archived</span>{/if}{:else}<span class="loading">Sermon {id}</span>{/if}
   </a>
 {/if}
@@ -84,8 +105,13 @@
     text-decoration-color: color-mix(in srgb, var(--accent-fg) 45%, transparent);
     text-underline-offset: 2px;
   }
-  .sermon:hover {
+  .sermon:hover,
+  .sermon.current {
     text-decoration-color: currentColor;
+  }
+  .sermon.current {
+    background: var(--bg-selected);
+    border-radius: var(--radius-sm);
   }
   cite {
     font-style: italic;

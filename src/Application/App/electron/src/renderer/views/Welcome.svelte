@@ -388,7 +388,7 @@
         {/if}
 
         <footer class="actions">
-          <Button variant="ghost" onclick={() => finish('/settings')}>Skip setup</Button>
+          <Button variant="ghost" onclick={() => finish('/settings/library')}>Skip setup</Button>
           <span class="grow"></span>
           <Button variant="primary" disabled={!!folderProblem || !databasePath || inspecting || saving} onclick={saveStep1}>Next</Button>
         </footer>

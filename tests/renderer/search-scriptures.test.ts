@@ -19,6 +19,8 @@ import {
   addRecentSearch,
   recentSearches,
   clearRecentSearches,
+  searchExamples,
+  setSearchExamplesHidden,
   EMPTY_SEARCH_FILTERS,
 } from '../../src/Application/App/electron/src/renderer/lib/stores/search.svelte';
 import { route, startRouter } from '../../src/Application/App/electron/src/renderer/lib/router.svelte';
@@ -180,6 +182,7 @@ beforeEach(async () => {
   searchState.scrollTop = 0;
   palette.open = false;
   clearRecentSearches();
+  setSearchExamplesHidden(false);
   vi.clearAllMocks();
 });
 
@@ -324,6 +327,39 @@ describe('Search page', () => {
     await waitFor(() =>
       expect(api.v2.search).toHaveBeenLastCalledWith({ q: 'Rom 8', filters: { testament: 'OT' }, sort: 'newest', limit: 50 }),
     );
+  });
+});
+
+describe('Search examples', () => {
+  it('Hide examples hides them, remembered on this computer; Show search examples brings them back', async () => {
+    await goTo('#/search');
+    const view = render(Search, { active: true });
+    expect(screen.getByRole('button', { name: 'Rom 8' })).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Hide examples' }));
+    expect(screen.queryByRole('button', { name: 'Rom 8' })).toBeNull();
+    expect(localStorage.getItem('preachit.searchExamplesHidden')).toBe('1');
+    // Focus isn't lost: it moves to the button that takes the place of the one pressed
+    const show = screen.getByRole('button', { name: 'Show search examples' });
+    await waitFor(() => expect(document.activeElement).toBe(show));
+
+    // Still hidden after the page is shown again
+    view.unmount();
+    render(Search, { active: true });
+    expect(screen.queryByRole('button', { name: 'Rom 8' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Show search examples' }));
+    expect(screen.getByRole('button', { name: 'Rom 8' })).toBeTruthy();
+    expect(searchExamples.hidden).toBe(false);
+    expect(localStorage.getItem('preachit.searchExamplesHidden')).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide examples' })));
+  });
+
+  it('hiding the examples leaves recent searches', async () => {
+    addRecentSearch('hope');
+    setSearchExamplesHidden(true);
+    await goTo('#/search');
+    render(Search, { active: true });
+    expect(screen.getByRole('button', { name: 'hope' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rom 8' })).toBeNull();
   });
 });
 

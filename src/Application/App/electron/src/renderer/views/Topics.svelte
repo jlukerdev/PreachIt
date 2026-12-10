@@ -1,7 +1,8 @@
 <!--
   Topics (§5.3): the topic vocabulary on the left (by group, A–Z or most
   used, filterable, with sermon counts), the sermons for the chosen topics on
-  the right. Topics combine: All (sermons with every one) or Any. Optional
+  the right. Groups can be collapsed (remembered on this computer, shown open
+  while the list is filtered). Topics combine: All (sermons with every one) or Any. Optional
   words narrow the result as on the Search page; year and book narrow it
   further. Counts on the left follow the current result, so a count is what
   choosing that topic would give. #/topics?t=Hope|Grief&match=any&q=…&sermon=12
@@ -10,6 +11,9 @@
   import Tags from '@lucide/svelte/icons/tags';
   import FilterX from '@lucide/svelte/icons/filter-x';
   import Settings2 from '@lucide/svelte/icons/settings-2';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import ChevronsDownUp from '@lucide/svelte/icons/chevrons-down-up';
+  import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
   import TopBar from '../lib/shell/TopBar.svelte';
   import SplitView from '../lib/shell/SplitView.svelte';
   import SearchField from '../lib/components/SearchField.svelte';
@@ -36,6 +40,7 @@
   import { onShortcut } from '../lib/shortcuts';
   import { resultKeys } from '../lib/result-keys';
   import { plural, shortcutLabel } from '../lib/format';
+  import { groupKey, loadCollapsedGroups, saveCollapsedGroups } from '../lib/topic-groups';
   import type { Filters, SermonRow, TextHit, TopicBrowseResult, TopicSummary, TopicVocabulary } from '../lib/types';
 
   let { active }: { active: boolean } = $props();
@@ -183,6 +188,30 @@
   });
   const shownCount = $derived(order === 'groups' ? groupedList.reduce((n, g) => n + g.topics.length, 0) : flatList.length);
 
+  // ---- collapsed groups (by name, kept on this computer); a filtered list shows every group open
+  let collapsed = $state(loadCollapsedGroups());
+  const filtering = $derived(listQuery.trim().length > 0);
+  const isOpen = (group: { id: number | null; name: string }) => filtering || !collapsed.includes(groupKey(group));
+  function setCollapsed(keys: string[]) {
+    collapsed = keys;
+    saveCollapsedGroups(keys);
+  }
+  function toggleGroup(group: { id: number | null; name: string }) {
+    const key = groupKey(group);
+    setCollapsed(collapsed.includes(key) ? collapsed.filter((k) => k !== key) : [...collapsed, key]);
+  }
+  // Every group, not only those shown, so a group hidden by the filters stays as it was set
+  const allGroupKeys = $derived(
+    vocabulary
+      ? [...vocabulary.groups.map((g) => groupKey({ id: g.id, name: g.name })), ...(vocabulary.ungrouped.length ? [groupKey({ id: null, name: '' })] : [])]
+      : [],
+  );
+  const anyCollapsed = $derived(groupedList.some((g) => !isOpen(g)));
+  const anyOpen = $derived(groupedList.some((g) => isOpen(g)));
+  const expandAll = () => setCollapsed([]);
+  const collapseAll = () => setCollapsed([...allGroupKeys]);
+  const chosenIn = (topics: TopicSummary[]) => topics.filter((t) => isSelected(t.name)).length;
+
   // ---- the result
   const hits = $derived(result && wantsHits ? result.hits : []);
   const textHits = $derived(result?.q ? (hits as TextHit[]) : null);
@@ -287,6 +316,30 @@
               { value: 'count', label: 'Most used' },
             ]}
           />
+          {#if order === 'groups' && groupedList.length > 1}
+            <div class="group-tools">
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={ChevronsUpDown}
+                disabled={!anyCollapsed}
+                title={filtering ? 'Groups show open while the list is filtered' : undefined}
+                onclick={expandAll}
+              >
+                Expand all
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={ChevronsDownUp}
+                disabled={!anyOpen || filtering}
+                title={filtering ? 'Groups show open while the list is filtered' : undefined}
+                onclick={collapseAll}
+              >
+                Collapse all
+              </Button>
+            </div>
+          {/if}
         </div>
         <div class="list-scroll">
           {#if vocabularyError}
@@ -306,13 +359,30 @@
               <p class="note">{listQuery ? `No topics match “${listQuery}”.` : 'No topics have sermons under these filters.'}</p>
             {:else if order === 'groups'}
               {#each groupedList as group (group.id ?? 'none')}
+                {@const open = isOpen(group)}
+                {@const chosen = open ? 0 : chosenIn(group.topics)}
+                {@const listId = `topic-group-${group.id ?? 'other'}`}
                 <section class="group" aria-label={group.name}>
                   <h2>
-                    <span>{group.name}</span>
-                    {#if group.id !== null && result}<span class="count tabular" title="Sermons with any topic in this group">{group.count}</span>{/if}
+                    <button
+                      type="button"
+                      class="group-toggle"
+                      aria-expanded={open}
+                      aria-controls={listId}
+                      title={filtering ? 'Groups show open while the list is filtered' : undefined}
+                      disabled={filtering}
+                      onclick={() => toggleGroup(group)}
+                    >
+                      <span class="chevron" class:open><ChevronRight size={14} aria-hidden="true" /></span>
+                      <span class="group-name">{group.name}</span>
+                      {#if chosen}<span class="chosen-count">{chosen} chosen</span>{/if}
+                      {#if group.id !== null && result}<span class="count tabular" title="Sermons with any topic in this group">{group.count}</span>{/if}
+                    </button>
                   </h2>
-                  <ul class="topics">
-                    {#each group.topics as topic (topic.id)}{@render topicButton(topic)}{/each}
+                  <ul class="topics" id={listId} hidden={!open}>
+                    {#if open}
+                      {#each group.topics as topic (topic.id)}{@render topicButton(topic)}{/each}
+                    {/if}
                   </ul>
                 </section>
               {/each}
@@ -501,18 +571,63 @@
     overflow-y: auto;
     padding: var(--space-2) var(--space-2) var(--space-6);
   }
+  .group-tools {
+    display: flex;
+    gap: var(--space-1);
+    margin: 0 calc(-1 * var(--space-2));
+  }
   .group + .group {
-    margin-top: var(--space-3);
+    margin-top: var(--space-2);
   }
   .group h2 {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
+    position: sticky;
+    top: calc(-1 * var(--space-2));
+    z-index: 1;
     margin: 0;
-    padding: var(--space-1) var(--space-2);
-    font-size: var(--text-12);
+    background: var(--bg-surface);
+  }
+  .group-toggle {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-1);
+    border: none;
+    border-bottom: 1px solid var(--border-default);
+    border-radius: 0;
+    background: none;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--text-14);
     font-weight: var(--weight-semibold);
+    text-align: left;
+    cursor: pointer;
+  }
+  .group-toggle:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .group-toggle:disabled {
+    cursor: default;
+  }
+  .group-name {
+    flex: 1;
+    min-width: 0;
+  }
+  .chevron {
+    display: inline-flex;
     color: var(--text-tertiary);
+    transition: transform var(--motion-fast) var(--ease-standard);
+  }
+  .chevron.open {
+    transform: rotate(90deg);
+  }
+  .chosen-count {
+    font-size: var(--text-12);
+    font-weight: var(--weight-medium);
+    color: var(--topic);
+  }
+  .group .topics {
+    padding-top: var(--space-1);
   }
   .topics {
     list-style: none;
