@@ -1,4 +1,4 @@
-// Ask your library, Phase 6 (docs/ai-chat-plan.md): the chat view against a
+// Ask your library, Phase 6: the chat view against a
 // fake main process wrapped in ipcLike(): asking, the streamed answer and its
 // activity lines, Stop, stored chats (open, rename, delete), sermon links,
 // the usage line, the palette's question; and the pieces it is built from

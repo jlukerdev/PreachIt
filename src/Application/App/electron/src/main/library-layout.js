@@ -2,8 +2,8 @@
 
 /**
  * How a sermon folder is organized, and what that says about each document:
- * the same rules as the indexer's library_layout.py (docs/library-layout-plan.md
- * §1), for the setup preview and for library-scan.js, which must agree with
+ * the same rules as the indexer's library_layout.py,
+ * for the setup preview and for library-scan.js, which must agree with
  * the indexer about which documents are in the library.
  * tests/fixtures/layout_cases.json keeps the two in step: a change here
  * needs the same change there.

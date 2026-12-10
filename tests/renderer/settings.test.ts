@@ -1,4 +1,4 @@
-// Settings (2.5.1, docs/v-next-plan.md Phase 1): three tabs in the address
+// Settings: three tabs in the address
 // (#/settings/general, /library, /ai), the library's own pages under the
 // Library tab, and the links into each tab. Against a fake main process
 // wrapped in ipcLike().

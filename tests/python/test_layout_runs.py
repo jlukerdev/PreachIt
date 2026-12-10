@@ -1,4 +1,4 @@
-"""The indexer and the library layout (docs/library-layout-plan.md, Phase 3).
+"""The indexer and the library layout.
 
 Libraries are built on disk in a temporary folder; Claude is never called
 (analysis is stubbed, as in test_indexer_runs.py).

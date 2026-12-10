@@ -1,5 +1,7 @@
-# Tests every pull request and every push to main or release, and builds the
-# macOS and Windows installers for the two branches:
+# Tests every pull request and every push to main or release. A push to either
+# branch also builds the macOS and Windows installers, but only when it changes
+# something under src/ (a docs-only or tests-only push builds and publishes
+# nothing):
 #   main     the mainline branch. Every push publishes a GitHub prerelease
 #            v<version>-pre.<run number>, version being package.json's, and
 #            deletes all but the newest five prereleases (and their tags).
@@ -30,6 +32,33 @@ env:
   PYTHON_VERSION: '3.13'
 
 jobs:
+  # Whether a push touched anything under src/. Manual runs always count as yes.
+  # If the previous commit can't be compared (a new branch, a force push), it
+  # counts as yes too.
+  changes:
+    name: Check for changes under src
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      src: ${{ steps.diff.outputs.src }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          src=true
+          if [ "$EVENT" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            if git diff --quiet "$BEFORE" "$GITHUB_SHA" -- src/; then
+              src=false
+            fi
+          fi
+          echo "src=$src" >> "$GITHUB_OUTPUT"
+          echo "Changes under src/: $src" >> "$GITHUB_STEP_SUMMARY"
+
   test:
     name: Tests
     runs-on: ubuntu-latest
@@ -68,8 +97,11 @@ jobs:
 
   version:
     name: Work out the version
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release')
-    needs: test
+    if: >-
+      github.event_name != 'pull_request'
+      && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release')
+      && needs.changes.outputs.src == 'true'
+    needs: [test, changes]
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}

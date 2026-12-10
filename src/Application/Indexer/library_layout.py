@@ -1,7 +1,7 @@
 """
 How a sermon folder is organized, and what that says about each document.
 
-A *layout* describes the folder structure (docs/library-layout-plan.md §1):
+A *layout* describes the folder structure:
 
 - ``markers`` mode is the original behaviour: series are the folders marked
   with a ``.library`` file, named from the last two parts of their path;

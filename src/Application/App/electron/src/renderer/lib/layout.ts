@@ -1,4 +1,4 @@
-// The library layout in the interface (docs/library-layout-plan.md): presets,
+// The library layout in the interface: presets,
 // a folder's role, the example path, and what comes from where. The rules
 // themselves live in the main process (src/main/library-layout.js); this is
 // only what the editor needs to show and change a layout.

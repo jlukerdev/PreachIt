@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Phase 4 acceptance (docs/ui-refresh-plan.md, Phase 4) against a COPY of the
+// Phase 4 acceptance against a COPY of the
 // real library with the consolidation proposal applied
 // (consolidate_topics.py apply -d <copy>): never point it at the original. It
 // writes one user topic choice to the copy to check that applying keeps it.

@@ -601,7 +601,7 @@ ipcMain.handle('upgrade-database', async () => {
   return launchIndexer({ databaseLocation: databaseService.dbPath, migrateOnly: true });
 });
 
-// First-run setup (docs/library-layout-plan.md 4.3): store the library's
+// First-run setup: store the library's
 // layout in the configured database, so it is kept in one place from the
 // start. A database that is open and current takes it directly (layout:save,
 // refused for sermons indexed under another layout); otherwise the indexer

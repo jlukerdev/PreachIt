@@ -193,7 +193,7 @@
     }
   }
 
-  // ---- Step 2: how the library is organized (docs/library-layout-plan.md)
+  // ---- Step 2: how the library is organized
   // Pre-filled from layout:suggest. A library that already has sermons keeps
   // its stored layout here (Settings › Library layout changes it, showing
   // what changes); a new one stores the layout chosen when leaving the step.

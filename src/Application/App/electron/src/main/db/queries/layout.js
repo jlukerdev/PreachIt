@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The library layout channels (docs/library-layout-plan.md, 4.2):
+ * The library layout channels:
  * - layout:get      the stored layout,
  * - layout:suggest  a suggested layout for a folder (read-only),
  * - layout:preview  what a layout makes of a folder's documents (read-only),

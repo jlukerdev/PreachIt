@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Ask your library, Phase 7 (docs/ai-chat-plan.md): measure the chat on a COPY
+// Ask your library, Phase 7: measure the chat on a COPY
 // of the real library, never the original. Runs questions through the same
 // tool loop the app uses (src/main/chat/agent.js) and reports, per question,
 // the tool calls, steps, tokens, estimated cost and time, and the answer.

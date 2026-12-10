@@ -1,5 +1,4 @@
-// Storing the library layout at first-run setup (docs/library-layout-plan.md
-// 4.3): an open database takes it at once; otherwise the indexer creates the
+// Storing the library layout at first-run setup: an open database takes it at once; otherwise the indexer creates the
 // database and stores it, and storeLibraryLayout waits for that run.
 import { ipcLike } from './helpers';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

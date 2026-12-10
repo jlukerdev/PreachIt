@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Library layout acceptance (docs/library-layout-plan.md 7.2).
+// Library layout acceptance.
 //
 //   node tests/acceptance/layout.js <copy of sermon_index.db at v9> <sermon folder>
 //

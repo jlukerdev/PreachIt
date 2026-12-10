@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Phase 5 acceptance (docs/ui-refresh-plan.md, Phase 5) against a COPY of the
+// Phase 5 acceptance against a COPY of the
 // real library at schema v7 (sermon_indexer.py -d <copy> --migrate-only):
 // never point it at the original. It merges and separates location names in
 // the copy. With the sermon folder, it also checks what changed in the folder

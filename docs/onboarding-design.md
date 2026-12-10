@@ -245,7 +245,7 @@ Each phase leaves the app shippable.
 
 Phase A is worth doing even if the rest waits: it turns the hardcoded rules into tested, documented options.
 
-**Delivered by the library layout (2.4.0, [library-layout-plan.md](library-layout-plan.md)).** Without Claude and without a profile file:
+**Delivered by the library layout (2.4.0).** Without Claude and without a profile file:
 - *From phase A:* the folder-layout rules of the profile (what a series is, its order, the date and location from the path), as the `library_layout` stored in the database, with the current library as the `markers` layout and no change for existing installs. Not done: `profile.py` as a whole, skip rules, document-content rules (dates in headers), PDF/txt readers.
 - *From phase B:* setup step 2 with a heuristic draft (`layout:suggest`) and a preview of extracted values (`layout:preview`), and the layout form in Settings with a reviewed re-apply (`layout:diff`, `--reapply-layout`). Not done: `--scan`, `--preview` in the indexer, a scratch database, sample selection.
 - *Open question 3:* answered for the layout: it lives in the library database, nothing is written into the sermon folder.

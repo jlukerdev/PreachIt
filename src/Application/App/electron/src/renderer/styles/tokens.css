@@ -1,5 +1,5 @@
 /*
- * Design tokens (§4.1 of docs/ui-refresh-plan.md). Components use only the
+ * Design tokens. Components use only the
  * semantic tokens (--bg-*, --text-*, --accent*, …), never raw colours.
  *
  * The theme comes from <html data-theme="dark|light">, set by theme.svelte.ts

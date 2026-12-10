@@ -1,4 +1,4 @@
-// Ask your library, Phase 1 (docs/ai-chat-plan.md): the chat shows only
+// Ask your library, Phase 1: the chat shows only
 // while it is available (turned on, Claude on, a readable API key): the
 // sidebar item, ⌘7, the palette entries and #/ask; and Settings › AI, where
 // Claude's switch is now "Enable Claude integration". Against a fake main

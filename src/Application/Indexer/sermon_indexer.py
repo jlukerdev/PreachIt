@@ -1814,7 +1814,7 @@ def main():
                            help="Apply the library layout again to every sermon (series, order, date, location, "
                                 "year, title from the file name) without Claude, then exit; backs up first")
         parser.add_argument("--layout", metavar="FILE",
-                           help="The library's folder layout (a JSON file, docs/library-layout-plan.md) for this "
+                           help="The library's folder layout for this "
                                 "run instead of the stored one; stored when the run succeeds")
 
         args = parser.parse_args()

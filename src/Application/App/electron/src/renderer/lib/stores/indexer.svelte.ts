@@ -430,8 +430,7 @@ export async function stopIndexing() {
 }
 
 /**
- * Store the library's layout in the configured database (first-run setup,
- * docs/library-layout-plan.md 4.3). An open, current database takes it at
+ * Store the library's layout in the configured database (first-run setup). An open, current database takes it at
  * once; otherwise the indexer creates (or upgrades) the database and stores
  * it, and this resolves when that run has finished. Throws with the reason
  * it couldn't be stored (e.g. sermons indexed under another layout).

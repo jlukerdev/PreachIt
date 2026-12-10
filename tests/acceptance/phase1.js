@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Phase 1 acceptance (docs/ui-refresh-plan.md §6) against a schema-v5 COPY of
+// Phase 1 acceptance against a schema-v5 COPY of
 // the real library: never point it at the original (it opens read/write,
 // like the app, but only reads).
 //

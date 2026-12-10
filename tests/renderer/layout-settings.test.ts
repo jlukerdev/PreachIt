@@ -1,4 +1,4 @@
-// Settings › Library layout (docs/library-layout-plan.md Phase 6) against a
+// Settings › Library layout against a
 // fake main process: change the layout, review what it changes
 // (layout:diff), apply it (the indexer's reapplyLayout); and the helpers
 // behind the review and the detail pane's "where it came from" line.

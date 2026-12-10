@@ -1,6 +1,6 @@
 <!--
   Settings › Library layout (#/settings/layout): how the sermon folder is
-  organized, changed after setup (docs/library-layout-plan.md Phase 6). The
+  organized, changed after setup. The
   same editor and preview as first-run setup, on a draft; "Review changes"
   shows what re-applying the layout would change in the library
   (layout:diff), and Apply runs it (the indexer's reapplyLayout: no Claude,

@@ -1,5 +1,5 @@
 // First-run setup, step 2 "How is your library organized?"
-// (docs/library-layout-plan.md Phase 5) against a fake main process: a new
+// against a fake main process: a new
 // library (no database yet), pre-filled from layout:suggest.
 import { ipcLike } from './helpers';
 import { describe, it, expect, vi, beforeEach } from 'vitest';

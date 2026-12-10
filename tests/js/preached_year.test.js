@@ -1,7 +1,7 @@
 'use strict';
 
 // A sermon with a year but no date (schema v9 preached_year; from a year
-// folder, docs/library-layout-plan.md): it counts in its year, sorts after
+// folder): it counts in its year, sorts after
 // that year's dated sermons, and is not "undated". Uses the query fixture
 // (tests/fixtures/make_query_db.py) with two changes made here:
 //   sermon 10: no date, year 2019 (in the Holidays: Easter series with 6 and 7)

@@ -4,12 +4,12 @@ What is planned after 2.5.1. This page captures intent only: what we want and wh
 
 ## v-next (done: 2.5.0 and 2.5.1)
 
-Ask your library shipped in 2.5.0 (plan in [ai-chat-plan.md](ai-chat-plan.md)); the rest of this section shipped in 2.5.1 (plan in [v-next-plan.md](v-next-plan.md)).
+Ask your library shipped in 2.5.0 and the rest of this section in 2.5.1.
 
 ### Release branching (done)
 
 - `main` is the mainline development branch; the `release` branch carries released versions.
-- GitHub Actions publish a **prerelease** (`v<version>-pre.<run number>`) on every push to `main`, and a **release** (`v<version>`) when a push to `release` has a version with no release yet. See `BUILD_INSTRUCTIONS.md`.
+- GitHub Actions publish a **prerelease** (`v<version>-pre.<run number>`) on every push to `main` that changes `src/`, and a **release** (`v<version>`) when a push to `release` has a version with no release yet. See `BUILD_INSTRUCTIONS.md`.
 - The `release` branch is protected like `main` (ruleset `protect-release`: no deletion, no force push), and CI keeps only the newest five prereleases.
 
 ### Settings cleanup (done)

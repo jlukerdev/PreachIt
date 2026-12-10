@@ -1,4 +1,4 @@
-// Indexing (2.5.1, docs/v-next-plan.md Phase 2): only the everyday run is
+// Indexing: only the everyday run is
 // shown; the other modes sit under Advanced, which opens on its own when an
 // advanced mode is the chosen one. Against a fake main process wrapped in
 // ipcLike().

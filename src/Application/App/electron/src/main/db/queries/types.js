@@ -9,7 +9,7 @@
  *   (IpcResult<T> below); `data` is the return value of the query function.
  * - Field names are camelCase (the legacy `db-*` channels keep snake_case).
  * - Dates are 'YYYY-MM-DD' strings or null. A sermon with no date may still
- *   have a year (`year`: from a year folder, docs/library-layout-plan.md); it
+ *   have a year (from a year folder); it
  *   counts in that year, sorts after that year's dated sermons and shows as
  *   the year. Undated means no date and no year.
  * - Archived sermons are left out everywhere unless `filters.includeArchived`
@@ -525,7 +525,7 @@
  */
 
 /**
- * The library's layout (src/main/library-layout.js, docs/library-layout-plan.md)
+ * The library's layout (src/main/library-layout.js)
  * @typedef {'location'|'year'|'series'|'group'} LayoutRole
  * @typedef {'YMD'|'MDY'|'DMY'|'MD'|'DM'} LayoutDateOrder
  * @typedef {'folder'|'folderWithYear'|'folderWithLocation'} LayoutSeriesName

@@ -1,5 +1,5 @@
 <!--
-  Describe how the sermon folder is organized (docs/library-layout-plan.md):
+  Describe how the sermon folder is organized:
   a preset, or a role for each folder level shown on a real example path,
   the date order in the file names, the series name and whether titles come
   from file names. "I mark series folders myself" is today's behaviour and
