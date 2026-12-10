@@ -205,7 +205,7 @@ class ConfigManager {
     for (const key of SECRET_KEYS) delete out[key];
     // As the chat's availability rule (src/main/chat/availability.js) reads it
     out.hasApiKey = typeof config.apiKey === 'string' && config.apiKey.trim() !== '';
-    out.apiKeyHint = config.apiKey ? config.apiKey.slice(-4) : null;
+    out.apiKeyHint = out.hasApiKey ? config.apiKey.trim().slice(-4) : null;
     out.apiKeyStorage = this.canEncrypt() && !this.encryptFailed ? 'keychain' : 'file';
     // Saved encrypted but not readable here (keychain access refused)
     out.apiKeyUnreadable = !config.apiKey && !!config.apiKeyEncrypted;

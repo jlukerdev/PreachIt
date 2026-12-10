@@ -1,6 +1,6 @@
 # Preach It: Ask Your Library (AI Chat) Plan
 
-**Date:** 2026-12-09 · **Status:** In progress (Phase 1 done) · tasks in [§6](#6-phases-and-tasks)
+**Date:** 2026-12-09 · **Status:** In progress (Phases 1–2 done) · tasks in [§6](#6-phases-and-tasks)
 
 An in-app chat where the user asks questions about their own sermon library in plain words, and Claude answers by searching and reading the local database through tools. Examples:
 
@@ -163,9 +163,9 @@ The chat needs Claude, so it is off until the user turns it on, and it disappear
 
 ### Phase 2: Queries
 
-- [ ] **2.1 `sermonText(svc, id, {offset, maxChars})`** over `sermon_text.body`: `{id, title, text, offset, nextOffset, totalChars}`, breaking at a paragraph boundary near `maxChars` (default 12 000). Archived sermons are readable by id but flagged.
-- [ ] **2.2 `searchSnippets(svc, {q, sermonIds?, limit})`**: FTS5 `snippet(sermons_fts, 6, '«', '»', '…', 32)` (column 6 is `body`), the query built only through `src/main/db/fts.js`, the shared filter clause for archived handling. Plain text out (the markers are for Claude, not HTML).
-- [ ] **2.3 Types** in `queries/types.js`; **tests** in `tests/js` against the fixture databases: paging reaches the end exactly, `nextOffset` is `null` at the end, snippets respect `sermonIds` and `limit`, an FTS syntax character in `q` doesn't throw.
+- [x] **2.1 `sermonText(svc, id, {offset, maxChars})`** over `sermon_text.body`: `{id, title, text, offset, nextOffset, totalChars}`, breaking at a paragraph boundary near `maxChars` (default 12 000). Archived sermons are readable by id but flagged.
+- [x] **2.2 `searchSnippets(svc, {q, sermonIds?, limit})`**: FTS5 `snippet(sermons_fts, 6, '«', '»', '…', 32)` (column 6 is `body`), the query built only through `src/main/db/fts.js`, the shared filter clause for archived handling. Plain text out (the markers are for Claude, not HTML).
+- [x] **2.3 Types** in `queries/types.js`; **tests** in `tests/js` against the fixture databases: paging reaches the end exactly, `nextOffset` is `null` at the end, snippets respect `sermonIds` and `limit`, an FTS syntax character in `q` doesn't throw.
 
 ### Phase 3: Tools
 
