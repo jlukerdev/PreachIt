@@ -490,7 +490,7 @@
           {/if}
           <Switch
             label="Analyze sermons with Claude"
-            description="Adds a summary, topics, the main texts and application points. One API call per new or changed document, billed to your Anthropic API key. You can turn it on later."
+            description="Adds a summary, topics, the main texts and application points. One API call per new or changed document, billed to your Anthropic API key. You can turn it on later with Enable Claude integration in Settings › AI."
             bind:checked={claudeOn}
             onchange={setClaude}
           />

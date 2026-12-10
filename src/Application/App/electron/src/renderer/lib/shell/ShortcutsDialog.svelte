@@ -3,6 +3,7 @@
   import Kbd from '../components/Kbd.svelte';
   import { modLabel } from '../format';
   import { app } from '../stores/app.svelte';
+  import { chatStatus } from '../chat';
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
   const mod = $derived(modLabel(app.info?.platform));
@@ -13,7 +14,9 @@
       name: 'Everywhere',
       items: [
         [join('K'), 'Search (the Search page’s box when it is open)'],
-        [`${join('1')} – ${join('6')}`, 'Overview, Search, Scriptures, Topics, Sermons, Series'],
+        chatStatus(app.config).available
+          ? [`${join('1')} – ${join('7')}`, 'Overview, Search, Scriptures, Topics, Sermons, Series, Ask']
+          : [`${join('1')} – ${join('6')}`, 'Overview, Search, Scriptures, Topics, Sermons, Series'],
         [join(','), 'Settings'],
         [`${join('[')}  ${join(']')}`, 'Back / forward'],
         [join('/'), 'This list'],

@@ -17,7 +17,10 @@ const UPDATABLE_KEYS = {
   claudeModel: isString,
   libraryFolders: (v) => Array.isArray(v) && v.every(isString),
   theme: (v) => ['dark', 'light', 'system'].includes(v),
-  setupComplete: isBoolean
+  setupComplete: isBoolean,
+  // Ask your library (src/main/chat): on only when the user turns it on
+  enableChat: isBoolean,
+  chatModel: (v) => isString(v) && v.trim() !== ''
 };
 
 // Keys the renderer never sees (publicConfig): the API key, and its
@@ -60,7 +63,10 @@ class ConfigManager {
       // 'dark' | 'light' | 'system'
       theme: 'dark',
       // Set once the first-run setup is done (or a library was already open)
-      setupComplete: false
+      setupComplete: false,
+      // Ask your library: the chat (needs Claude and an API key as well)
+      enableChat: false,
+      chatModel: 'claude-opus-5-5'
     };
     // Encrypts the API key at rest (Electron safeStorage, set by main once the
     // app is ready); until then, or where the OS offers no keychain, the key
@@ -197,7 +203,8 @@ class ConfigManager {
   publicConfig(config = this.load()) {
     const out = { ...config };
     for (const key of SECRET_KEYS) delete out[key];
-    out.hasApiKey = !!config.apiKey;
+    // As the chat's availability rule (src/main/chat/availability.js) reads it
+    out.hasApiKey = typeof config.apiKey === 'string' && config.apiKey.trim() !== '';
     out.apiKeyHint = config.apiKey ? config.apiKey.slice(-4) : null;
     out.apiKeyStorage = this.canEncrypt() && !this.encryptFailed ? 'keychain' : 'file';
     // Saved encrypted but not readable here (keychain access refused)

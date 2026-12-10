@@ -4,6 +4,9 @@
 
 import type {
   AppConfig,
+  ChatEvent,
+  ChatSummary,
+  Conversation,
   AppInfo,
   BookStat,
   ChapterStats,
@@ -82,6 +85,17 @@ interface ElectronAPI {
   onIndexerComplete(callback: (data: IndexerComplete) => void): Unsubscribe;
   onDatabaseChanged(callback: (data: { reason: string; connected: boolean }) => void): Unsubscribe;
   onNavigateHistory(callback: (direction: 'back' | 'forward') => void): Unsubscribe;
+  chat: {
+    send(payload: { conversationId?: string | null; question: string }): Promise<IpcResult<{ conversationId: string }> & { reason?: 'off' | 'claude-off' | 'no-key' }>;
+    stop(conversationId?: string | null): Promise<IpcResult<boolean>>;
+    list(): Promise<IpcResult<ChatSummary[]>>;
+    count(): Promise<IpcResult<number>>;
+    get(id: string): Promise<IpcResult<Conversation | null>>;
+    rename(id: string, title: string): Promise<IpcResult<Conversation>>;
+    delete(id: string): Promise<IpcResult<boolean>>;
+    deleteAll(): Promise<IpcResult<number>>;
+  };
+  onChatEvent(callback: (event: ChatEvent) => void): Unsubscribe;
   database: {
     isConnected(): Promise<boolean>;
     schemaStatus(): Promise<IpcResult<SchemaStatus | null>>;
@@ -186,6 +200,16 @@ export const topicAdmin = {
   unreject: (name: string) => unwrap(bridge().v2.unrejectSuggestion(name)),
   revealProposal: () => check(bridge().topicsProposal.reveal()),
   discardProposal: () => check(bridge().topicsProposal.discard()),
+};
+
+/** Ask your library: stored chats (send and stop go through bridge().chat, for their reason) */
+export const chats = {
+  list: () => unwrap(bridge().chat.list()),
+  count: () => unwrap(bridge().chat.count()),
+  get: (id: string) => unwrap(bridge().chat.get(id)),
+  rename: (id: string, title: string) => unwrap(bridge().chat.rename(id, title)),
+  delete: (id: string) => unwrap(bridge().chat.delete(id)),
+  deleteAll: () => unwrap(bridge().chat.deleteAll()),
 };
 
 /** Query layer (read) and sermon writes, unwrapped */

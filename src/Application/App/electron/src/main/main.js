@@ -7,6 +7,8 @@ const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries'
 const { compareWithIndex, inspectSermonFolder } = require('./library-scan');
 const { getStoredLayout } = require('./db/layout-store');
 const { validate: validateLayout } = require('./library-layout');
+const { createChatStore } = require('./chat/store');
+const { createChatService } = require('./chat/service');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer =====
@@ -388,7 +390,10 @@ async function reloadDatabaseForConfig(config) {
 // {success, data: config} with the config as saved.
 ipcMain.handle('update-config', async (event, changes) => {
   try {
+    const before = configManager.load();
     const config = configManager.update(changes);
+    // Claude turned off or the key cleared: stop a chat that is answering
+    chatService.configChanged(before, config);
     if ('theme' in changes) {
       applyTheme(config.theme);
       if (mainWindow) mainWindow.setBackgroundColor(windowBackground());
@@ -839,6 +844,26 @@ ipcMain.handle('reveal-document', async (event, sermonId) => {
     return { success: false, error: error.message };
   }
 });
+
+// ===== Ask your library (src/main/chat) =====
+// Chats are stored under the config folder, never in the library database.
+// chat:send is refused unless the chat is available (chatStatus); the API key
+// goes from the saved config straight to the SDK client here, never over IPC.
+// Progress streams to the window as chat-event ({conversationId, type, …}).
+const chatService = createChatService({
+  loadConfig: () => configManager.load(),
+  store: createChatStore(path.join(configManager.configDir, 'chats')),
+  emit: (event) => sendToWindow('chat-event', event),
+});
+
+ipcMain.handle('chat:send', async (event, payload) => chatService.send(payload));
+ipcMain.handle('chat:stop', async (event, conversationId) => chatService.stop(conversationId));
+ipcMain.handle('chat:list', async () => chatService.list());
+ipcMain.handle('chat:count', async () => chatService.count());
+ipcMain.handle('chat:get', async (event, id) => chatService.get(id));
+ipcMain.handle('chat:rename', async (event, id, title) => chatService.rename(id, title));
+ipcMain.handle('chat:delete', async (event, id) => chatService.delete(id));
+ipcMain.handle('chat:deleteAll', async () => chatService.deleteAll());
 
 // Handle any uncaught exceptions
 process.on('uncaughtException', (error) => {

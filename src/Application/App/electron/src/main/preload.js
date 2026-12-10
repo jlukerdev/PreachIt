@@ -70,6 +70,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
     lastIndexed: () => ipcRenderer.invoke('db-last-indexed')
   },
 
+  // Ask your library: the chat ({success, data|error}). send is refused
+  // ({success: false, error, reason}) unless the chat is available
+  chat: {
+    send: (payload) => ipcRenderer.invoke('chat:send', payload),
+    stop: (conversationId) => ipcRenderer.invoke('chat:stop', conversationId),
+    list: () => ipcRenderer.invoke('chat:list'),
+    count: () => ipcRenderer.invoke('chat:count'),
+    get: (id) => ipcRenderer.invoke('chat:get', id),
+    rename: (id, title) => ipcRenderer.invoke('chat:rename', id, title),
+    delete: (id) => ipcRenderer.invoke('chat:delete', id),
+    deleteAll: () => ipcRenderer.invoke('chat:deleteAll')
+  },
+  // A conversation's progress: {conversationId, type, …} (lib/api.ts ChatEvent)
+  onChatEvent: (callback) => subscribe('chat-event', callback),
+
   // Query layer. Each returns {success, data|error}; argument
   // and data shapes: src/main/db/queries/types.js
   v2: {

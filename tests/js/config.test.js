@@ -157,3 +157,33 @@ test('update: setupComplete is a boolean setting', () => {
     assert.throws(() => config.update({ setupComplete: 'yes' }), /Invalid value/);
   });
 });
+
+test('chat settings: off by default, Opus 5.5 for the chat, the indexer\'s model separate', () => {
+  withConfig((config, file) => {
+    const loaded = config.load();
+    assert.equal(loaded.enableChat, false);
+    assert.equal(loaded.chatModel, 'claude-opus-5-5');
+    assert.notEqual(loaded.claudeModel, undefined);
+    assert.equal(config.publicConfig().enableChat, false);
+    config.update({ enableChat: true, chatModel: 'claude-sonnet-5-5' });
+    const saved = onDisk(file);
+    assert.deepEqual([saved.enableChat, saved.chatModel], [true, 'claude-sonnet-5-5']);
+    assert.notEqual(saved.claudeModel, 'claude-sonnet-5-5');
+  });
+});
+
+test('a key that is only spaces counts as no key, as the chat\'s availability rule reads it', () => {
+  withConfig((config, file) => {
+    fs.writeFileSync(file, JSON.stringify({ apiKey: '   ' }));
+    assert.equal(config.publicConfig().hasApiKey, false);
+  });
+});
+
+test('chat settings: checked like the others', () => {
+  withConfig((config) => {
+    assert.throws(() => config.update({ enableChat: 'yes' }), /Invalid value for enableChat/);
+    assert.throws(() => config.update({ chatModel: '' }), /Invalid value for chatModel/);
+    assert.throws(() => config.update({ chatModel: 5 }), /Invalid value for chatModel/);
+    assert.equal(config.load().enableChat, false);
+  });
+});

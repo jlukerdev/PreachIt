@@ -14,6 +14,8 @@
   import Tag from '@lucide/svelte/icons/tag';
   import FileText from '@lucide/svelte/icons/file-text';
   import CornerDownLeft from '@lucide/svelte/icons/corner-down-left';
+  import MessagesSquare from '@lucide/svelte/icons/messages-square';
+  import { chatStatus } from '../chat';
   import Badge from '../components/Badge.svelte';
   import Highlight from '../components/Highlight.svelte';
   import Kbd from '../components/Kbd.svelte';
@@ -131,6 +133,7 @@
   });
   const entities = $derived(result?.entities ?? { topics: [], series: [] });
 
+  const chatOn = $derived(chatStatus(app.config).available);
   const options = $derived.by((): Option[] => {
     const out: Option[] = [];
     const text = q.trim();
@@ -140,6 +143,7 @@
       }
       out.push({ kind: 'link', hash: href('/scriptures'), label: 'Browse Scriptures', icon: BookOpen, group: 'go' });
       out.push({ kind: 'link', hash: href('/search'), label: 'Open the Search page', icon: SearchIcon, group: 'go' });
+      if (chatOn) out.push({ kind: 'link', hash: href('/ask'), label: 'Ask your library', icon: MessagesSquare, group: 'go' });
       return out;
     }
     if (passage && passage.display) {
@@ -154,6 +158,8 @@
       out.push({ kind: 'link', hash: topicsHref([t.name]), label: t.name, icon: Tag, group: 'names' });
     }
     out.push({ kind: 'link', hash: href('/search', { q: text }), label: `See all results for “${text}”`, icon: SearchIcon, group: 'all' });
+    // Ask your library, with the question filled in (only while the chat is available)
+    if (chatOn) out.push({ kind: 'link', hash: href('/ask', { q: text }), label: `Ask about “${text}”`, icon: MessagesSquare, group: 'ask' });
     return out;
   });
   const indexOf = (option: Option) => options.indexOf(option);
@@ -226,7 +232,7 @@
     text: 'Text matches',
     names: 'Series and topics',
   };
-  const groupsShown = $derived(['recent', 'go', 'passage', 'text', 'names', 'all'].filter((g) => groupOptions(g).length));
+  const groupsShown = $derived(['recent', 'go', 'passage', 'text', 'names', 'all', 'ask'].filter((g) => groupOptions(g).length));
   const openKey = $derived(shortcutLabel('↵', app.info?.platform));
 </script>
 
@@ -291,7 +297,7 @@
 
     <div class="list" id="{id}-list" role="listbox" aria-label="Results" bind:this={list}>
       {#each groupsShown as group (group)}
-        <div class="group" role="group" aria-labelledby={group === 'all' ? undefined : `${id}-g-${group}`} aria-label={group === 'all' ? 'More' : undefined}>
+        <div class="group" role="group" aria-labelledby={GROUP_TITLES[group] ? `${id}-g-${group}` : undefined} aria-label={GROUP_TITLES[group] ? undefined : group === 'ask' ? 'Ask' : 'More'}>
           {#if GROUP_TITLES[group]}
             <div class="group-title" id="{id}-g-{group}">
               {GROUP_TITLES[group]}

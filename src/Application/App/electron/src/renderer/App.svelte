@@ -23,6 +23,8 @@
   import Topics from './views/Topics.svelte';
   import KitchenSink from './views/KitchenSink.svelte';
   import Welcome from './views/Welcome.svelte';
+  import Ask from './views/Ask.svelte';
+  import ChatOff from './lib/domain/ChatOff.svelte';
   import { route, startRouter, navigate, navigateHash, viewHref, back, forward } from './lib/router.svelte';
   import { app, initApp, updateConfig } from './lib/stores/app.svelte';
   import { firstRunAction } from './lib/first-run';
@@ -30,11 +32,12 @@
   import { dialogs } from './lib/stores/dialogs.svelte';
   import { palette, openPalette } from './lib/stores/palette.svelte';
   import { bridge } from './lib/api';
-  import { MAIN_NAV } from './lib/nav';
+  import { ASK_NAV, mainNav } from './lib/nav';
+  import { chatStatus } from './lib/chat';
   import { inTextField, runShortcut } from './lib/shortcuts';
   import { isMac } from './lib/format';
 
-  const VIEWS = ['overview', 'search', 'scriptures', 'topics', 'sermons', 'series', 'indexing', 'settings', 'kitchen-sink', 'welcome'];
+  const VIEWS = ['overview', 'search', 'scriptures', 'topics', 'sermons', 'series', 'ask', 'indexing', 'settings', 'kitchen-sink', 'welcome'];
 
   let collapsed = $state(localStorage.getItem('preachit.sidebarCollapsed') === '1');
   $effect(() => localStorage.setItem('preachit.sidebarCollapsed', collapsed ? '1' : '0'));
@@ -45,10 +48,13 @@
   $effect(() => {
     if (current !== 'welcome') visited[current] = true;
   });
+  // The chat shows only while it is available; once it isn't, its kept-alive
+  // view is unmounted (nothing stays subscribed to chat-event)
+  const chatOn = $derived(chatStatus(app.config).available);
 
   // The page title follows the view (for the window switcher)
   $effect(() => {
-    const item = MAIN_NAV.find((n) => n.name === current);
+    const item = [...mainNav(app.config), ASK_NAV].find((n) => n.name === current);
     const name = item?.label ?? (current === 'indexing' ? 'Indexing' : current === 'settings' ? 'Settings' : current === 'welcome' ? 'Setup' : '');
     document.title = name ? `${name} · Preach It` : 'Preach It';
   });
@@ -98,7 +104,7 @@
     if (modalOpen()) return;
 
     if (mod && !event.shiftKey && !event.altKey) {
-      const nav = MAIN_NAV.find((n) => n.shortcut === key);
+      const nav = mainNav(app.config).find((n) => n.shortcut === key);
       if (nav) {
         event.preventDefault();
         // Back to where that view was left, like its sidebar link
@@ -179,6 +185,8 @@
       {#if visited.topics}<div class="view" data-view="topics" hidden={current !== 'topics'}><Topics active={current === 'topics'} /></div>{/if}
       {#if visited.sermons}<div class="view" data-view="sermons" hidden={current !== 'sermons'}><Sermons active={current === 'sermons'} /></div>{/if}
       {#if visited.series}<div class="view" data-view="series" hidden={current !== 'series'}><Series active={current === 'series'} /></div>{/if}
+      {#if visited.ask && chatOn}<div class="view" data-view="ask" hidden={current !== 'ask'}><Ask active={current === 'ask'} /></div>{/if}
+      {#if current === 'ask' && !chatOn}<div class="view" data-view="ask"><ChatOff /></div>{/if}
       {#if visited.indexing}<div class="view" data-view="indexing" hidden={current !== 'indexing'}><Indexing /></div>{/if}
       {#if visited.settings}<div class="view" data-view="settings" hidden={current !== 'settings'}><Settings active={current === 'settings'} /></div>{/if}
       {#if visited['kitchen-sink']}<div class="view" data-view="kitchen-sink" hidden={current !== 'kitchen-sink'}><KitchenSink /></div>{/if}

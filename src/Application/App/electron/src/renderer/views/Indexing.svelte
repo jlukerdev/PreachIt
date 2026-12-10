@@ -46,7 +46,7 @@
   const blocked = $derived(
     !config?.sermonFolder ? 'Choose your sermon folder in Settings first.'
       : app.schema?.newerThanApp ? 'This database was made by a newer version of Preach It.'
-      : mode === 'reanalyze-roles' && !claudeOn ? 'Turn on Claude in Settings → AI to use this mode.'
+      : mode === 'reanalyze-roles' && !claudeOn ? 'Turn on Enable Claude integration in Settings → AI to use this mode.'
       : null,
   );
   const progress = $derived(indexer.progress);
