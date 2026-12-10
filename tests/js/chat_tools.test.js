@@ -299,6 +299,12 @@ test('bad inputs come back as errors Claude can act on', { skip }, async () => {
   }
 });
 
+test('an optional field sent as null is left out; a required one is still required', () => {
+  const schema = { type: 'object', properties: { query: { type: 'string' }, series_id: { type: 'integer' } }, required: ['query'], additionalProperties: false };
+  assert.deepEqual(validate(schema, { query: 'grief', series_id: null }), { ok: true, value: { query: 'grief' } });
+  assert.match(validate(schema, { query: null }).error, /query must be text/);
+});
+
 test('enum values match whatever their case, given back as the schema spells them', () => {
   const schema = { type: 'object', properties: { sort: { type: 'string', enum: ['newest', 'oldest'] } }, required: [], additionalProperties: false };
   assert.deepEqual(validate(schema, { sort: 'Newest' }), { ok: true, value: { sort: 'newest' } });

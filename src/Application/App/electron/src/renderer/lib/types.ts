@@ -293,7 +293,6 @@ export type ChatEvent = { conversationId: string | null } & (
   | { type: 'text'; text: string; step: number }
   /** the answer is finished (status done, stopped, refused, max-tokens or error) */
   | { type: 'done'; turn: ChatTurn }
-  | { type: 'error'; error: string; turn?: ChatTurn | null }
   /** the chat became unavailable (Claude off, key cleared, chat turned off) */
   | { type: 'disabled'; reason: 'off' | 'claude-off' | 'no-key' }
 );

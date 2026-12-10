@@ -10,7 +10,7 @@
   step's), activity (one per tool call), done.
 -->
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import MessagesSquare from '@lucide/svelte/icons/messages-square';
   import Plus from '@lucide/svelte/icons/plus';
   import Pencil from '@lucide/svelte/icons/pencil';
@@ -212,10 +212,6 @@
         }
         void loadList();
         break;
-      case 'error':
-        if (live && live.conversationId === event.conversationId) live = null;
-        sendError = event.error;
-        break;
       case 'disabled':
         live = null;
         // The shell shows why once the settings are read again
@@ -224,8 +220,19 @@
     }
   }
 
+  // Chats can be deleted elsewhere (Settings › AI › Delete all chats): look
+  // again each time the view is shown, and leave an open chat that's gone
+  async function refreshOnShow() {
+    await loadList();
+    const id = currentId;
+    if (!id || listError || live || route.name !== 'ask') return;
+    if (!list.some((chat) => chat.id === id)) await navigate('/ask', { replace: true });
+  }
+  $effect(() => {
+    if (active) untrack(() => void refreshOnShow());
+  });
+
   onMount(() => {
-    void loadList();
     const unsubscribe = bridge().onChatEvent(onEvent);
     return unsubscribe;
   });

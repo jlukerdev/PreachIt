@@ -1,7 +1,8 @@
 <!--
   A sermon the chat cites ([[sermon:123]]): a link to it in Sermons, showing
   its title (and year), looked up once per sermon while the library data is
-  unchanged. A sermon that isn't in the library shows as "Unknown sermon".
+  unchanged. A sermon that isn't in the library shows as "Unknown sermon"; one
+  whose lookup failed stays a plain link to it.
 -->
 <script lang="ts" module>
   import { db } from '../api';
@@ -15,7 +16,7 @@
   const cache = new Map<number, Promise<SermonLabel | null>>();
   let cacheVersion = -1;
 
-  /** The label for a sermon (null: not in the library) */
+  /** The label for a sermon (null: not in the library; rejects when the lookup fails) */
   export function sermonLabel(id: number, version: number): Promise<SermonLabel | null> {
     if (version !== cacheVersion) {
       cache.clear();
@@ -27,9 +28,10 @@
       pending = Promise.resolve()
         .then(() => db.sermonDetail(id))
         .then((d) => (d ? { title: d.title || d.filename, year: d.year ?? null, archived: !!d.archived } : null))
-        .catch(() => {
+        .catch((e: unknown) => {
+          // Not cached, so the next look tries again
           cache.delete(id);
-          return null;
+          throw e;
         });
       cache.set(id, pending);
     }
@@ -50,11 +52,17 @@
     const version = app.dataVersion;
     let current = true;
     loaded = false;
-    void sermonLabel(id, version).then((value) => {
-      if (!current) return;
-      label = value;
-      loaded = true;
-    });
+    sermonLabel(id, version).then(
+      (value) => {
+        if (!current) return;
+        label = value;
+        loaded = true;
+      },
+      () => {
+        // A failed lookup isn't "unknown": the link to it stays
+        if (current) label = null;
+      },
+    );
     return () => {
       current = false;
     };

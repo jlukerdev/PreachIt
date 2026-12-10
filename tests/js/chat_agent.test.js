@@ -192,6 +192,47 @@ test('stop while a tool runs: stopped, no more requests, every tool call answere
   assert.ok(result.activity.every((a) => a.done));
 });
 
+test('stop landing inside the tool step: the preamble to the tool calls isn’t kept as the answer', { skip }, async () => {
+  // A runner that fails the tool step itself on Stop (as a slow tool can),
+  // before the next step starts
+  const controller = new AbortController();
+  const message = {
+    content: [{ type: 'text', text: 'Let me check. ' }, { type: 'tool_use', id: 't1', name: 'search_sermons', input: { query: 'grace' } }],
+    stop_reason: 'tool_use',
+    usage: { input_tokens: 10, output_tokens: 5 },
+  };
+  const runner = {
+    async *[Symbol.asyncIterator]() {
+      const listeners = [];
+      yield {
+        on: (event, listener) => { if (event === 'text') listeners.push(listener); },
+        finalMessage: async () => {
+          for (const listener of listeners) listener('Let me check. ');
+          return message;
+        },
+      };
+    },
+    generateToolResponse: async () => {
+      controller.abort();
+      throw new Error('Request was aborted.');
+    },
+  };
+  const result = await A.runChat({
+    client: { beta: { messages: { toolRunner: () => runner } } },
+    model: 'claude-opus-5-5',
+    history: [],
+    question: 'Grace?',
+    database: () => db,
+    config: () => ({}),
+    emit: () => {},
+    signal: controller.signal,
+    date: '2026-12-09',
+  });
+  assert.equal(result.status, 'stopped');
+  assert.equal(result.answer, '');
+  assert.deepEqual(result.messages.at(-1).content.map((r) => r.tool_use_id), ['t1']);
+});
+
 test('stop while the answer streams: stopped, the partial reply not kept', { skip }, async () => {
   const { result } = await ask([reply({ text: 'A long answer that is being written' })], {
     onEvent: (event, controller) => {

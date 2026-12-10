@@ -141,6 +141,18 @@ describe('the answer’s Markdown (lib/chat.ts)', () => {
     expect(link.textContent).toContain('(2024)');
     expect(await screen.findByText('Unknown sermon')).toBeTruthy();
   });
+
+  it('a sermon whose lookup fails stays a link to it, not “Unknown sermon”', async () => {
+    api.v2.sermonDetail.mockImplementationOnce(async () => {
+      throw new Error('The database is busy');
+    });
+    render(ChatAnswer, { text: 'See [[sermon:7]].' });
+    await waitFor(() => expect(api.v2.sermonDetail).toHaveBeenCalledWith(7));
+    await tick();
+    const link = screen.getByRole('link', { name: /Sermon 7/ });
+    expect(link.getAttribute('href')).toBe('#/sermons?id=7');
+    expect(screen.queryByText('Unknown sermon')).toBeNull();
+  });
 });
 
 describe('activity lines and cost (lib/chat.ts)', () => {
@@ -304,6 +316,25 @@ describe('the Ask view', () => {
     await waitFor(() => expect((screen.getByRole('textbox', { name: 'Your question' }) as HTMLTextAreaElement).value).toBe('grief'));
     await waitFor(() => expect(route.query.q).toBeUndefined());
     expect(api.chat.send).not.toHaveBeenCalled();
+  });
+
+  it('chats deleted elsewhere (Settings › AI) are gone when the view is shown again', async () => {
+    await goTo(`#/ask?chat=${CHAT.id}`);
+    const view = render(Ask, { active: true });
+    const nav = await screen.findByRole('navigation', { name: 'Chats' });
+    await within(nav).findByRole('link', { name: /Have I preached on grace\?/ });
+    await view.rerender({ active: false });
+    const [list, get] = [api.chat.list.getMockImplementation()!, api.chat.get.getMockImplementation()!];
+    api.chat.list.mockImplementation(async () => ({ success: true, data: [] }));
+    api.chat.get.mockImplementation(async () => ({ success: true, data: null }));
+    try {
+      await view.rerender({ active: true });
+      await waitFor(() => expect(within(nav).queryByRole('link', { name: /Have I preached on grace\?/ })).toBeNull());
+      await waitFor(() => expect(location.hash).toBe('#/ask'));
+    } finally {
+      api.chat.list.mockImplementation(list);
+      api.chat.get.mockImplementation(get);
+    }
   });
 
   it('stored chats: listed, opened, renamed and deleted (after asking)', async () => {

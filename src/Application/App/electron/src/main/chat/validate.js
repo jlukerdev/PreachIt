@@ -38,8 +38,10 @@ function validate(schema, value, where = 'input') {
       for (const key of schema.required || []) {
         if (value[key] === undefined) return fail(`${where === 'input' ? '' : `${where}.`}${key} is required`);
       }
+      const required = schema.required || [];
       for (const [key, sub] of Object.entries(properties)) {
-        if (value[key] === undefined) continue;
+        // An optional field sent as null (common without strict mode) is left out
+        if (value[key] === undefined || (value[key] === null && !required.includes(key))) continue;
         const checked = validate(sub, value[key], where === 'input' ? key : `${where}.${key}`);
         if (!checked.ok) return checked;
         out[key] = checked.value;

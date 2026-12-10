@@ -107,6 +107,18 @@ test('sermonText: a long run with no line break still breaks between words', { s
   }
 });
 
+test('sermonText: a blank body is no text, and its length agrees with sermonTextLength', { skip }, () => {
+  db.db.prepare('UPDATE sermon_text SET body = ? WHERE sermon_id = 9').run('\n\n  \n');
+  try {
+    const page = Q.sermonText(db, 9);
+    assert.deepEqual([page.hasText, page.text, page.totalChars, page.nextOffset], [false, '', 0, null]);
+    assert.equal(Q.sermonTextLength(db, 9), page.totalChars);
+  } finally {
+    db.db.prepare('UPDATE sermon_text SET body = ? WHERE sermon_id = 9')
+      .run('We read through Romans, chapter by chapter, from law to grace.');
+  }
+});
+
 test('searchSnippets: the words around each match, marked « », plain text', { skip }, () => {
   const result = Q.searchSnippets(db, { q: 'prodigal' });
   assert.deepEqual(result.hits.map((h) => h.id), [2]); // 4 is archived

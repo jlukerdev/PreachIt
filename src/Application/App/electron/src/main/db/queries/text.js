@@ -70,7 +70,9 @@ function pageEnd(body, start, limit) {
 function sermonText(svc, id, options = {}) {
   const row = svc.statement(TEXT_SQL).get({ id: positiveId(id) });
   if (!row) return null;
-  const body = row.body ?? '';
+  // A document that gave no text can still have a row: blank counts as none
+  const hasText = typeof row.body === 'string' && row.body.trim() !== '';
+  const body = hasText ? row.body : '';
   const total = body.length;
   const maxChars = intOption(options.maxChars, MIN_PAGE_CHARS, MAX_PAGE_CHARS, PAGE_CHARS);
   let offset = intOption(options.offset, 0, total, 0);
@@ -85,8 +87,7 @@ function sermonText(svc, id, options = {}) {
     date: row.preached_date ?? null,
     year: row.preached_year ?? null,
     archived: !!row.archived,
-    // A document that gave no text can still have an empty row
-    hasText: typeof row.body === 'string' && row.body.trim() !== '',
+    hasText,
     text: body.slice(offset, end),
     offset,
     nextOffset: end < total ? end : null,

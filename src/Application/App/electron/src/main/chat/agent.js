@@ -122,6 +122,8 @@ async function runChat({ client, model, history, question, database, config, emi
   let step = 0;
   /** What each step has streamed so far: on Stop, the answer is the step being written */
   const streamed = [];
+  /** The step still being written (null once it ends: its words then lead into tool calls) */
+  let writing = null;
 
   const report = (entry) => emit({ type: 'activity', activity: { ...entry } });
 
@@ -179,6 +181,7 @@ async function runChat({ client, model, history, question, database, config, emi
     for await (const stream of runner) {
       const thisStep = step++;
       streamed[thisStep] = '';
+      writing = thisStep;
       stream.on('text', (text) => {
         streamed[thisStep] += text;
         emit({ type: 'text', text, step: thisStep });
@@ -188,6 +191,7 @@ async function runChat({ client, model, history, question, database, config, emi
       messages.push({ role: 'assistant', content: message.content });
       lastStop = message.stop_reason;
       const hasToolCalls = message.content.some((b) => b.type === 'tool_use');
+      writing = null;
       if (!hasToolCalls) answer = textOf(message.content);
       if (message.stop_reason === 'refusal') {
         status = 'refused';
@@ -236,10 +240,10 @@ async function runChat({ client, model, history, question, database, config, emi
       error = describeError(caught, model);
     }
   }
-  if (status === 'stopped' && !answer && streamed.length) {
+  if (status === 'stopped' && !answer && writing !== null) {
     // What the step in progress was writing when it stopped, so it isn't lost
-    // (an earlier step's words were a preamble to its tool calls, not an answer)
-    answer = streamed[streamed.length - 1];
+    // (a finished step's words were a preamble to its tool calls, not an answer)
+    answer = streamed[writing];
   }
   if (status === 'refused') {
     // A refused turn isn't kept in the conversation: its reply can be empty
