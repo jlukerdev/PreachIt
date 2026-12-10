@@ -1,9 +1,10 @@
 // Phase 4 against a fake main process: the Topics view (choose and combine
-// topics, All/Any, related topics, counts that follow the result), the
+// topics, All/Any, related topics, counts that follow the result; 2.5.1:
+// collapsible groups), the
 // Settings › Topics page (vocabulary edits, the review queue, the
 // consolidation proposal and Apply through the indexer), and the helpers.
 import { ipcLike } from './helpers';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/svelte';
 import Topics from '../../src/Application/App/electron/src/renderer/views/Topics.svelte';
 import TopicSettings from '../../src/Application/App/electron/src/renderer/views/TopicSettings.svelte';
@@ -237,6 +238,84 @@ describe('Topics view', () => {
     render(Topics, { active: true });
     const link = await screen.findByRole('link', { name: /Consolidate them in Settings/ });
     expect(link.getAttribute('href')).toBe('#/settings/topics');
+  });
+});
+
+describe('Topics view: collapsible groups', () => {
+  const KEY = 'preachit.topicGroupsCollapsed';
+  const list = () => screen.getByRole('complementary', { name: 'Topic list' });
+  const header = (name: string) => within(list()).getByRole('button', { name: new RegExp(`^${name}`) });
+
+  beforeEach(() => {
+    localStorage.removeItem(KEY);
+    // A sermon with Missions, so both groups show
+    TAGS[5] = ['Missions'];
+  });
+  afterEach(() => {
+    delete TAGS[5];
+    localStorage.removeItem(KEY);
+  });
+
+  it('a group heading collapses and expands its topics, remembered on this computer', async () => {
+    await goTo('#/topics');
+    const view = render(Topics, { active: true });
+    await within(await screen.findByRole('complementary', { name: 'Topic list' })).findByRole('button', { name: /Missions/ });
+    expect(header('Christian Life').getAttribute('aria-expanded')).toBe('true');
+    await fireEvent.click(header('Christian Life'));
+    expect(header('Christian Life').getAttribute('aria-expanded')).toBe('false');
+    expect(within(list()).queryByRole('button', { name: /Hope/ })).toBeNull();
+    expect(within(list()).getByRole('button', { name: /Missions/ })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(['Christian Life']);
+
+    view.unmount();
+    render(Topics, { active: true });
+    await within(await screen.findByRole('complementary', { name: 'Topic list' })).findByRole('button', { name: /Missions/ });
+    expect(header('Christian Life').getAttribute('aria-expanded')).toBe('false');
+    await fireEvent.click(header('Christian Life'));
+    expect(within(list()).getByRole('button', { name: /Hope/ })).toBeTruthy();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('Collapse all and Expand all', async () => {
+    await goTo('#/topics');
+    render(Topics, { active: true });
+    await within(await screen.findByRole('complementary', { name: 'Topic list' })).findByRole('button', { name: /Missions/ });
+    const expand = screen.getByRole('button', { name: 'Expand all' }) as HTMLButtonElement;
+    const collapse = screen.getByRole('button', { name: 'Collapse all' }) as HTMLButtonElement;
+    expect(expand.disabled).toBe(true);
+    await fireEvent.click(collapse);
+    expect(header('Christian Life').getAttribute('aria-expanded')).toBe('false');
+    expect(header('Church').getAttribute('aria-expanded')).toBe('false');
+    expect(collapse.disabled).toBe(true);
+    await fireEvent.click(expand);
+    expect(header('Christian Life').getAttribute('aria-expanded')).toBe('true');
+    expect(header('Church').getAttribute('aria-expanded')).toBe('true');
+    // Only shown when the list is arranged by group
+    await fireEvent.click(screen.getByRole('radio', { name: 'A–Z' }));
+    expect(screen.queryByRole('button', { name: 'Expand all' })).toBeNull();
+  });
+
+  it('a collapsed group says how many of its topics are chosen', async () => {
+    localStorage.setItem(KEY, JSON.stringify(['Christian Life']));
+    await goTo('#/topics?t=Hope|Suffering');
+    render(Topics, { active: true });
+    await screen.findByRole('button', { name: /Sermon 1/ });
+    expect(header('Christian Life').textContent).toContain('2 chosen');
+  });
+
+  it('filtering the list shows every group open, without changing what is remembered', async () => {
+    localStorage.setItem(KEY, JSON.stringify(['Christian Life']));
+    await goTo('#/topics');
+    render(Topics, { active: true });
+    await within(await screen.findByRole('complementary', { name: 'Topic list' })).findByRole('button', { name: /Missions/ });
+    expect(within(list()).queryByRole('button', { name: /Hope/ })).toBeNull();
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Filter topics' }), { target: { value: 'hop' } });
+    expect(await within(list()).findByRole('button', { name: /Hope/ })).toBeTruthy();
+    expect(header('Christian Life').getAttribute('aria-expanded')).toBe('true');
+    expect((header('Christian Life') as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.input(screen.getByRole('searchbox', { name: 'Filter topics' }), { target: { value: '' } });
+    expect(header('Christian Life').getAttribute('aria-expanded')).toBe('false');
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual(['Christian Life']);
   });
 });
 
