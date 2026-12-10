@@ -1,6 +1,6 @@
 # Preach It 2.x: release notes
 
-Version 2 rebuilds Preach It around a new interface and a new database format. This page covers what the move from 1.x does to your library: which database changes happen, where the backups go, and which optional passes cost Claude calls. For the click-by-click steps, see the [upgrade guide](upgrade-guide.md).
+Version 2 rebuilds Preach It around a new interface and a new database format. This page covers what the move from 1.x does to your library: which database changes happen, where the backups go, and which optional passes cost Claude calls.
 
 **Current release: 2.5.0, database format (schema) v9.**
 
