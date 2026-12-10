@@ -6,6 +6,7 @@ import { ipcLike } from './helpers';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
 import Settings from '../../src/Application/App/electron/src/renderer/views/Settings.svelte';
+import LibraryState from '../../src/Application/App/electron/src/renderer/views/LibraryState.svelte';
 import { app } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
 import { route, startRouter } from '../../src/Application/App/electron/src/renderer/lib/router.svelte';
 import { settingsPage } from '../../src/Application/App/electron/src/renderer/lib/settings-tabs';
@@ -29,6 +30,7 @@ const api = {
   listClaudeModels: vi.fn(async () => ({ success: true, models: [{ id: 'claude-haiku-4-5', displayName: 'Claude Haiku 4.5' }] })),
   getPromptTemplate: vi.fn(async () => 'Analyze {text}'),
   getDefaultPromptTemplate: vi.fn(async () => 'Analyze {text}'),
+  savePromptTemplate: vi.fn(async (_text: string) => true),
   getSubfolders: vi.fn(async () => []),
   getIndexerStatus: vi.fn(async () => ({ running: false, migrateOnly: false })),
   chat: { count: vi.fn(async () => ({ success: true, data: 0 })) },
@@ -115,5 +117,49 @@ describe('Settings tabs', () => {
     expect(screen.getByRole('link', { name: 'Manage topics' }).getAttribute('href')).toBe('#/settings/topics');
     expect(screen.getByRole('link', { name: 'Manage locations' }).getAttribute('href')).toBe('#/settings/locations');
     expect((await screen.findByRole('link', { name: 'Series folders and layout' })).getAttribute('href')).toBe('#/settings/layout');
+  });
+
+  it('arrow keys move through the tabs without adding history; a click adds it', async () => {
+    await goTo('#/settings');
+    render(Settings, { active: true });
+    const before = history.length;
+    await fireEvent.keyDown(tab('General'), { key: 'ArrowRight' });
+    await waitFor(() => expect(location.hash).toBe('#/settings/library'));
+    await fireEvent.keyDown(tab('Library'), { key: 'ArrowRight' });
+    await waitFor(() => expect(location.hash).toBe('#/settings/ai'));
+    expect(history.length).toBe(before);
+    await fireEvent.click(tab('General'));
+    await waitFor(() => expect(location.hash).toBe('#/settings/general'));
+    expect(history.length).toBe(before + 1);
+  });
+
+  it('an edited prompt is saved when the AI tab is left, even without a blur, and only once', async () => {
+    await goTo('#/settings/ai');
+    render(Settings, { active: true });
+    const box = (await screen.findByRole('textbox', { name: /Prompt template/ })) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.value).toBe('Analyze {text}'));
+    await fireEvent.input(box, { target: { value: 'Analyze this sermon: {text}' } });
+    await fireEvent.blur(box);
+    await fireEvent.click(tab('Library'));
+    await waitFor(() => expect(location.hash).toBe('#/settings/library'));
+    await tick();
+    expect(api.savePromptTemplate).toHaveBeenCalledTimes(1);
+    expect(api.savePromptTemplate).toHaveBeenCalledWith('Analyze this sermon: {text}');
+
+    // No blur at all: leaving still saves
+    await fireEvent.click(tab('AI'));
+    const again = (await screen.findByRole('textbox', { name: /Prompt template/ })) as HTMLTextAreaElement;
+    await fireEvent.input(again, { target: { value: 'Read {text}' } });
+    await fireEvent.click(tab('General'));
+    await waitFor(() => expect(api.savePromptTemplate).toHaveBeenLastCalledWith('Read {text}'));
+  });
+});
+
+describe('ways into Settings', () => {
+  it('the library screens’ Open Settings goes to the Library tab', async () => {
+    Object.assign(app, { connected: false, schema: null });
+    await goTo('#/sermons');
+    render(LibraryState, { children: (() => {}) as never });
+    expect(screen.getByRole('link', { name: 'Open Settings' }).getAttribute('href')).toBe('#/settings/library');
   });
 });

@@ -66,7 +66,8 @@
       tab = page.name;
     }
   });
-  const onTab = (next: SettingsTab) => void navigate(`/settings/${next}`);
+  // Clicking a tab adds a history entry; moving through them with the arrow keys replaces it
+  const onTab = (next: SettingsTab, how: { keyboard: boolean }) => void navigate(`/settings/${next}`, { replace: how.keyboard });
 
   async function save(changes: ConfigChanges, message: string) {
     try {
@@ -177,6 +178,8 @@
   let modelStatus = $state('');
   let prompt = $state('');
   let savedPrompt = '';
+  // The text being saved, so a blur and leaving the tab don't save it twice
+  let savingPrompt: string | null = null;
   let defaultPrompt = $state('');
   let aiLoaded = false;
   let promptError = $state<string | null>(null);
@@ -217,13 +220,24 @@
     void loadModels();
   });
 
+  // Leaving the AI tab (another tab, a subpage, another view) unmounts it, and
+  // the prompt field's blur may not come first: save an edit here, and drop a
+  // key typed but not saved, whose field forgets it
+  $effect(() => {
+    if (!aiShown) return;
+    return () => {
+      void savePrompt();
+      apiKeyDraft = '';
+    };
+  });
+
   const modelOptions = $derived(
     models.map((m) => ({ value: m.id, label: m.displayName && m.displayName !== m.id ? `${m.displayName} (${m.id})` : m.id })),
   );
   const customPrompt = $derived(prompt.trim() !== '' && prompt !== defaultPrompt);
 
   async function savePrompt() {
-    if (prompt === savedPrompt) return;
+    if (prompt === savedPrompt || prompt === savingPrompt) return;
     if (!prompt.trim()) {
       toast.error('The prompt template can’t be empty. Use Reset to go back to the default.');
       return;
@@ -231,14 +245,18 @@
     if (!prompt.includes('{text}')) {
       toast.warning('The template has no {text} placeholder, so Claude won’t see the sermon.');
     }
+    const text = prompt;
+    savingPrompt = text;
     let ok = false;
     try {
-      ok = await bridge().savePromptTemplate(prompt);
+      ok = await bridge().savePromptTemplate(text);
     } catch {
       ok = false;
+    } finally {
+      savingPrompt = null;
     }
     if (ok) {
-      savedPrompt = prompt;
+      savedPrompt = text;
       toast.success('Prompt template saved');
     } else {
       toast.error('Couldn’t save the prompt template');
