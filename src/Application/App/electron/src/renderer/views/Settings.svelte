@@ -35,7 +35,6 @@
   import { chatOffMessage, chatStatus } from '../lib/chat';
   import { app, canQuery, updateConfig } from '../lib/stores/app.svelte';
   import { href, route, setQuery } from '../lib/router.svelte';
-  import { untrack } from 'svelte';
   import { indexer } from '../lib/stores/indexer.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
@@ -199,11 +198,11 @@
     return status.available ? null : chatOffMessage(status.reason, status.keyUnreadable);
   });
   const chatAvailable = $derived(chatStatus(config).available);
-  const chatModelOptions = $derived.by(() => {
-    const current = config?.chatModel;
-    const list = modelOptions.length ? modelOptions : [];
-    return current && !list.some((o) => o.value === current) ? [...list, { value: current, label: current }] : list;
-  });
+  // The loaded models, plus the saved one when the list doesn't have it
+  const withSaved = (current: string | undefined) =>
+    current && !modelOptions.some((o) => o.value === current) ? [...modelOptions, { value: current, label: current }] : modelOptions;
+  const chatModelOptions = $derived(withSaved(config?.chatModel));
+  const examineModelOptions = $derived(withSaved(config?.examineModel));
   let savedChats = $state<number | null>(null);
   $effect(() => {
     void app.dataVersion;
@@ -234,9 +233,11 @@
   // #/settings?section=ai (from the chat's "Open Settings"): scroll to that
   // card once, then drop the query, so saving a setting or coming back to
   // Settings later doesn't jump there again
+  // Loaded once: tracked, so a section asked for before the config arrived is still shown
+  const configLoaded = $derived(!!app.config);
   $effect(() => {
     const section = route.name === 'settings' && !route.params[0] ? route.query.section : undefined;
-    if (!active || !section || !untrack(() => app.config)) return;
+    if (!active || !section || !configLoaded) return;
     requestAnimationFrame(() => document.getElementById(String(section))?.scrollIntoView?.({ block: 'start' }));
     void setQuery({ section: null }, { replace: true });
   });
@@ -429,6 +430,13 @@
               value={config.chatModel}
               hint="Answers your questions, deciding what to search and read."
               onchange={(model) => save({ chatModel: model }, 'Model saved')}
+            />
+            <Select
+              label="Model for checking many sermons"
+              options={examineModelOptions.length ? examineModelOptions : [{ value: config.examineModel, label: config.examineModel }]}
+              value={config.examineModel}
+              hint="Reads each candidate sermon when a question needs many checked. A smaller model keeps deep questions cheap."
+              onchange={(model) => save({ examineModel: model }, 'Model saved')}
             />
             <p class="setting-hint">What the chat reads from your library (summaries, passages of sermon text) is sent to Anthropic to answer.</p>
           {/if}

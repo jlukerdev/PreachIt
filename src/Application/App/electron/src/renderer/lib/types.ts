@@ -99,6 +99,8 @@ export interface AppConfig {
   enableChat: boolean;
   /** the chat's model (claudeModel is the indexer's) */
   chatModel: string;
+  /** examine_sermons' model: reads each candidate sermon when a question needs many checked */
+  examineModel: string;
   windowBounds?: { x: number; y: number; width: number; height: number };
 }
 
@@ -115,6 +117,7 @@ export type ConfigChanges = { apiKey?: string } & Partial<
     | 'theme'
     | 'enableChat'
     | 'chatModel'
+    | 'examineModel'
   >
 >;
 

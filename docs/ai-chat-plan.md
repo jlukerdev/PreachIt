@@ -1,6 +1,6 @@
 # Preach It: Ask Your Library (AI Chat) Plan
 
-**Date:** 2026-12-09 · **Status:** In progress (Phases 1–3 done) · tasks in [§6](#6-phases-and-tasks)
+**Date:** 2026-12-09 · **Status:** In progress (Phases 1–4 done) · tasks in [§6](#6-phases-and-tasks)
 
 An in-app chat where the user asks questions about their own sermon library in plain words, and Claude answers by searching and reading the local database through tools. Examples:
 
@@ -177,11 +177,11 @@ The chat needs Claude, so it is off until the user turns it on, and it disappear
 
 ### Phase 4: `examine_sermons`
 
-- [ ] **4.1 `src/main/chat/examine.js`**: for up to 50 ids, one call per sermon on the configured `examineModel` (4.5; default `claude-haiku-5-5`), concurrency 5, with the sermon's text (first ~30k chars) and the question; structured output `{relevant: 'yes'|'no'|'partly', quote, note}`. A sermon that fails or is refused comes back as `relevant: 'unknown'` with the reason, not as an error for the whole tool (Haiku 5.5 has no server-side fallback).
-- [ ] **4.2 Abort and progress:** honours the conversation's `AbortSignal`; emits `activity` progress ("Checked 12 of 38").
-- [ ] **4.3 Usage:** returns its token usage to the agent loop so the per-answer cost line includes it.
-- [ ] **4.4 Tests** with a stubbed client: concurrency limit, the cap, a failure in one sermon, abort, and that each call uses the configured `examineModel`.
-- [ ] **4.5 Model setting for `examine_sermons`.**
+- [x] **4.1 `src/main/chat/examine.js`**: for up to 50 ids, one call per sermon on the configured `examineModel` (4.5; default `claude-haiku-5-5`), concurrency 5, with the sermon's text (first ~30k chars) and the question; structured output `{relevant: 'yes'|'no'|'partly', quote, note}`. A sermon that fails or is refused comes back as `relevant: 'unknown'` with the reason, not as an error for the whole tool (Haiku 5.5 has no server-side fallback).
+- [x] **4.2 Abort and progress:** honours the conversation's `AbortSignal`; emits `activity` progress ("Checked 12 of 38").
+- [x] **4.3 Usage:** returns its token usage to the agent loop so the per-answer cost line includes it.
+- [x] **4.4 Tests** with a stubbed client: concurrency limit, the cap, a failure in one sermon, abort, and that each call uses the configured `examineModel`.
+- [x] **4.5 Model setting for `examine_sermons`.**
   - Config: `examineModel` (string, default `'claude-haiku-5-5'`) in `defaultConfig` and `UPDATABLE_KEYS` (`src/utils/config.js`), and in `AppConfig` / `ConfigChanges` (`lib/types.ts`).
   - Settings › AI, shown with the other chat settings while **Ask your library** is on (1.4): a `Select` **Model for checking many sermons** with the hint "Reads each candidate sermon when a question needs many checked. A smaller model keeps deep questions cheap." Options from the same `listClaudeModels` list as **Chat model**; a saved model missing from the list still shows (as the indexing model does today). Saved with `updateConfig`, toast "Model saved".
   - `examine.js` reads it from the config at the start of each `examine_sermons` call, so a change applies to the next question without restarting. The refusal handling in 4.1 covers models with and without the server-side fallback: send `fallbacks: "default"` only for models that accept it (Opus 5.5, Sonnet 5.5, Fable); Haiku 5.5 doesn't.

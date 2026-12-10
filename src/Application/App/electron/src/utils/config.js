@@ -20,7 +20,9 @@ const UPDATABLE_KEYS = {
   setupComplete: isBoolean,
   // Ask your library (src/main/chat): on only when the user turns it on
   enableChat: isBoolean,
-  chatModel: (v) => isString(v) && v.trim() !== ''
+  chatModel: (v) => isString(v) && v.trim() !== '',
+  // examine_sermons: reads each candidate sermon for the chat
+  examineModel: (v) => isString(v) && v.trim() !== ''
 };
 
 // Keys the renderer never sees (publicConfig): the API key, and its
@@ -66,7 +68,8 @@ class ConfigManager {
       setupComplete: false,
       // Ask your library: the chat (needs Claude and an API key as well)
       enableChat: false,
-      chatModel: 'claude-opus-5-5'
+      chatModel: 'claude-opus-5-5',
+      examineModel: 'claude-haiku-5-5'
     };
     // Encrypts the API key at rest (Electron safeStorage, set by main once the
     // app is ready); until then, or where the OS offers no keychain, the key

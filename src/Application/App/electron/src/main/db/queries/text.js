@@ -85,7 +85,8 @@ function sermonText(svc, id, options = {}) {
     date: row.preached_date ?? null,
     year: row.preached_year ?? null,
     archived: !!row.archived,
-    hasText: row.body !== null && row.body !== undefined,
+    // A document that gave no text can still have an empty row
+    hasText: typeof row.body === 'string' && row.body.trim() !== '',
     text: body.slice(offset, end),
     offset,
     nextOffset: end < total ? end : null,
@@ -97,12 +98,16 @@ const BODY_INDEX = fts.FTS_COLUMNS.indexOf('body');
 const MARKS = `'${fts.MARK_OPEN}', '${fts.MARK_CLOSE}'`;
 
 /** snippet() output as plain text with « » around the matches */
-const LENGTH_SQL = 'SELECT length(body) AS n FROM sermon_text WHERE sermon_id = :id';
+const LENGTH_SQL = 'SELECT body FROM sermon_text WHERE sermon_id = :id';
 
-/** How many characters of text a sermon has (0 for none), without reading it */
+/**
+ * How many characters of text a sermon has (0 for none), counted as
+ * sermonText counts them (UTF-16 code units, not SQLite's code points), so
+ * it agrees with totalChars and the page offsets.
+ */
 function sermonTextLength(svc, id) {
   const row = svc.statement(LENGTH_SQL).get({ id: positiveId(id) });
-  return row && row.n ? row.n : 0;
+  return row && typeof row.body === 'string' && row.body.trim() !== '' ? row.body.length : 0;
 }
 
 function readableSnippet(text) {
@@ -197,7 +202,7 @@ function searchSnippets(svc, params = {}) {
 }
 
 const SUMMARIES_SQL = `
-SELECT s.id, s.summary, (st.sermon_id IS NOT NULL) AS has_text
+SELECT s.id, s.summary, (trim(IFNULL(st.body, '')) <> '') AS has_text
 FROM v_sermons s
 LEFT JOIN sermon_text st ON st.sermon_id = s.id
 WHERE s.id IN (SELECT value FROM json_each(:ids))

@@ -36,6 +36,7 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     sermonFolder: '/Users/me/Sermons', databaseLocation: '/Users/me/.sermon-index/sermon_index.db',
     lastIndexTime: null, version: '1.0.0', enableClaudeIntegration: true, claudeModel: 'claude-haiku-4-5',
     libraryFolders: [], theme: 'dark', setupComplete: true, enableChat: true, chatModel: 'claude-opus-5-5',
+    examineModel: 'claude-haiku-5-5',
     ...overrides,
   };
 }
@@ -232,6 +233,20 @@ describe('Settings › AI', () => {
     expect(screen.getByText(/is sent to Anthropic/)).toBeTruthy();
     await fireEvent.change(model, { target: { selectedIndex: 1 } });
     expect(api.updateConfig).toHaveBeenLastCalledWith({ chatModel: 'claude-haiku-4-5' });
+  });
+
+  it('the model for checking many sermons: shown only with the chat on, saved, and a saved model missing from the list kept', async () => {
+    app.config = config({ enableChat: false });
+    render(Settings, { active: true });
+    expect(screen.queryByRole('combobox', { name: 'Model for checking many sermons' })).toBeNull();
+    app.config = config();
+    const select = (await screen.findByRole('combobox', { name: 'Model for checking many sermons' })) as HTMLSelectElement;
+    // claude-haiku-5-5 isn't in the loaded list: still shown, and chosen
+    await waitFor(() => expect([...select.options].map((o) => o.value)).toContain('claude-haiku-5-5'));
+    expect(select.value).toBe('claude-haiku-5-5');
+    expect(screen.getByText(/A smaller model keeps deep questions cheap/)).toBeTruthy();
+    await fireEvent.change(select, { target: { value: 'claude-opus-5-5' } });
+    expect(api.updateConfig).toHaveBeenLastCalledWith({ examineModel: 'claude-opus-5-5' });
   });
 
   it('Delete all chats asks first', async () => {

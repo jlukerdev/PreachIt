@@ -4,7 +4,7 @@
 // (src/main/db/queries), {name, description, inputSchema, strict,
 // handler(svc, input, ctx)}. All read-only. Ordered as a search goes,
 // cheapest first: cast a wide net, see matches in context, structured
-// lookups, read one sermon, check many (examine_sermons, Phase 4).
+// lookups, read one sermon, check many (examine_sermons, in examine.js).
 //
 // runTool() is how every call runs: the input checked against the schema
 // (validate.js), the database looked up fresh (OneDrive may have replaced the
@@ -21,6 +21,7 @@
 const Q = require('../db/queries');
 const { validate } = require('./validate');
 const { sermonRow, capped, scrub, truncate, htmlSnippetToText, when } = require('./shape');
+const { EXAMINE_TOOL } = require('./examine');
 
 // ----- shared schema pieces
 
@@ -73,6 +74,20 @@ function topicNames(svc, names) {
     for (const n of aliased.length ? aliased : [name]) if (!out.includes(n)) out.push(n);
   }
   return out;
+}
+
+const TOPIC_EXISTS_SQL = 'SELECT name FROM topics WHERE name = :name';
+
+/**
+ * topicNames(), keeping only names of topics that exist; none is an error
+ * (as a filter it would match nothing, and say nothing about why)
+ */
+function knownTopics(svc, names) {
+  const found = topicNames(svc, names).filter((name) => svc.statement(TOPIC_EXISTS_SQL).get({ name }));
+  if (!found.length) {
+    throw new Error(`No topic is called ${names.map((n) => `“${n.trim()}”`).join(' or ')}: list_topics has the names`);
+  }
+  return found;
 }
 
 const summariesFor = (svc, rows) => Q.sermonSummaries(svc, rows.map((r) => r.id));
@@ -268,7 +283,10 @@ const TOOLS = [
     }),
     handler(svc, input) {
       const filters = filtersFrom(input);
-      if (input.topic) filters.topic = input.topic;
+      if (input.topic) {
+        filters.topic = knownTopics(svc, [input.topic]);
+        filters.topicMatch = 'any';
+      }
       if (input.book) filters.bookId = bookId(svc, input.book).id;
       const rows = Q.listSermons(svc, { filters, sort: input.sort });
       const list = capped(rows, clamp(input.limit, 1, 200, 50));
@@ -437,6 +455,8 @@ const TOOLS = [
       };
     },
   },
+  // Last: the most expensive way to look, after the searches have found candidates
+  EXAMINE_TOOL,
 ];
 
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

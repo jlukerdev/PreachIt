@@ -163,11 +163,12 @@ test('chat settings: off by default, Opus 5.5 for the chat, the indexer\'s model
     const loaded = config.load();
     assert.equal(loaded.enableChat, false);
     assert.equal(loaded.chatModel, 'claude-opus-5-5');
+    assert.equal(loaded.examineModel, 'claude-haiku-5-5');
     assert.notEqual(loaded.claudeModel, undefined);
     assert.equal(config.publicConfig().enableChat, false);
-    config.update({ enableChat: true, chatModel: 'claude-sonnet-5-5' });
+    config.update({ enableChat: true, chatModel: 'claude-sonnet-5-5', examineModel: 'claude-sonnet-5-5' });
     const saved = onDisk(file);
-    assert.deepEqual([saved.enableChat, saved.chatModel], [true, 'claude-sonnet-5-5']);
+    assert.deepEqual([saved.enableChat, saved.chatModel, saved.examineModel], [true, 'claude-sonnet-5-5', 'claude-sonnet-5-5']);
     assert.notEqual(saved.claudeModel, 'claude-sonnet-5-5');
   });
 });
@@ -184,6 +185,7 @@ test('chat settings: checked like the others', () => {
     assert.throws(() => config.update({ enableChat: 'yes' }), /Invalid value for enableChat/);
     assert.throws(() => config.update({ chatModel: '' }), /Invalid value for chatModel/);
     assert.throws(() => config.update({ chatModel: 5 }), /Invalid value for chatModel/);
+    assert.throws(() => config.update({ examineModel: ' ' }), /Invalid value for examineModel/);
     assert.equal(config.load().enableChat, false);
   });
 });

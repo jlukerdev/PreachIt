@@ -117,7 +117,8 @@ test('the tool list: unique names, schemas the API takes, within the strict-mode
   assert.ok(strict <= 20, `${strict} strict tools`);
   assert.ok(optional <= 24, `${optional} optional parameters across strict tools`);
   for (const [name] of CALLS) assert.ok(T.BY_NAME.has(name));
-  assert.deepEqual([...new Set(CALLS.map(([n]) => n))].sort(), names.slice().sort());
+  // examine_sermons needs a client: tests/js/chat_examine.test.js
+  assert.deepEqual([...new Set(CALLS.map(([n]) => n)), 'examine_sermons'].sort(), names.slice().sort());
 });
 
 for (const [name, input] of CALLS) {
@@ -250,6 +251,34 @@ test('get_sermon: text length without reading the text; archived series parts le
     assert.deepEqual(one.series.sermons.map((s) => s.id), [1, 3]);
   } finally {
     db.statement('UPDATE sermons SET archived = 0 WHERE id = 9').run();
+  }
+});
+
+test('list_sermons by topic: any case, an alias, or an error for no such topic', { skip }, async () => {
+  const grace = await data('list_sermons', { topic: 'GRACE' });
+  assert.ok(grace.total >= 1);
+  db.statement("INSERT INTO topic_aliases (alias, topic_id) SELECT 'Unmerited Favour', id FROM topics WHERE name = 'Grace'").run();
+  try {
+    assert.equal((await data('list_sermons', { topic: 'unmerited favour' })).total, grace.total);
+  } finally {
+    db.statement("DELETE FROM topic_aliases WHERE alias = 'Unmerited Favour'").run();
+  }
+  const unknown = await call('list_sermons', { topic: 'Forgivness' });
+  assert.equal(unknown.isError, true);
+  assert.match(unknown.content, /No topic is called “Forgivness”/);
+});
+
+test('get_sermon’s text length counts as get_sermon_text does (UTF-16), and empty text is none', { skip }, async () => {
+  const original = db.statement('SELECT body FROM sermon_text WHERE sermon_id = 2').get().body;
+  try {
+    db.statement('UPDATE sermon_text SET body = ? WHERE sermon_id = 2').run(`${original} 🙏🙏`);
+    const page = await data('get_sermon_text', { id: 2 });
+    assert.equal((await data('get_sermon', { id: 2 })).text_chars, page.total_chars);
+    db.statement("UPDATE sermon_text SET body = '' WHERE sermon_id = 2").run();
+    assert.equal((await data('get_sermon', { id: 2 })).text_chars, 0);
+    assert.match((await data('get_sermon_text', { id: 2 })).note, /No text/);
+  } finally {
+    db.statement('UPDATE sermon_text SET body = ? WHERE sermon_id = 2').run(original);
   }
 });
 
