@@ -19,7 +19,7 @@
   <EmptyState icon={MessagesSquare} title="The chat is off">
     {chatOffMessage(status.reason, status.keyUnreadable)}.
     {#snippet actions()}
-      <Button variant="primary" href={href('/settings', { section: 'ai' })}>Open Settings</Button>
+      <Button variant="primary" href={href('/settings/ai')}>Open Settings</Button>
     {/snippet}
   </EmptyState>
 </div>

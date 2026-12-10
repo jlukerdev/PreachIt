@@ -168,7 +168,7 @@ describe('where the chat shows', () => {
     await renderApp();
     expect(await screen.findByText('The chat is off')).toBeTruthy();
     expect(screen.getByText(/The saved API key can’t be read here: enter it again/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open Settings' }).getAttribute('href')).toBe('#/settings?section=ai');
+    expect(screen.getByRole('link', { name: 'Open Settings' }).getAttribute('href')).toBe('#/settings/ai');
   });
 
   it('the Ask view is unmounted (and the notice shown) when Claude is turned off', async () => {
@@ -206,6 +206,7 @@ describe('where the chat shows', () => {
 
 describe('Settings › AI', () => {
   const switchNamed = (name: string) => screen.getByRole('switch', { name });
+  beforeEach(() => goTo('#/settings/ai'));
 
   it('Claude’s switch is “Enable Claude integration”, its model the indexing model', async () => {
     render(Settings, { active: true });
@@ -276,18 +277,5 @@ describe('Settings › AI', () => {
     expect((ask as HTMLButtonElement).disabled).toBe(false);
     await fireEvent.click(ask);
     expect(api.updateConfig).toHaveBeenCalledWith({ enableChat: false });
-  });
-
-  it('#/settings?section=ai scrolls to the AI card once, then drops the query', async () => {
-    await goTo('#/settings?section=ai');
-    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
-    render(Settings, { active: true });
-    await waitFor(() => expect(location.hash).toBe('#/settings'));
-    expect(scrolled.mock.contexts).toContain(document.getElementById('ai'));
-    scrolled.mockClear();
-    app.config = config({ theme: 'light' });
-    await tick();
-    expect(scrolled).not.toHaveBeenCalled();
-    scrolled.mockRestore();
   });
 });

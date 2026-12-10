@@ -90,7 +90,7 @@
           {:else}
             Off
           {/if}
-          · <a href={href('/settings')}>Settings</a>
+          · <a href={href('/settings/ai')}>Settings</a>
         </dd>
       </dl>
     </Card>
