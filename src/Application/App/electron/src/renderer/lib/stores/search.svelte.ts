@@ -80,3 +80,15 @@ export function clearRecentSearches() {
   recentSearches.items = [];
   localStorage.removeItem(RECENT_KEY);
 }
+
+// ---- the Search page's "Try" examples: shown until hidden (kept on this computer)
+
+const EXAMPLES_HIDDEN_KEY = 'preachit.searchExamplesHidden';
+
+export const searchExamples = $state({ hidden: localStorage.getItem(EXAMPLES_HIDDEN_KEY) === '1' });
+
+export function setSearchExamplesHidden(hidden: boolean) {
+  searchExamples.hidden = hidden;
+  if (hidden) localStorage.setItem(EXAMPLES_HIDDEN_KEY, '1');
+  else localStorage.removeItem(EXAMPLES_HIDDEN_KEY);
+}

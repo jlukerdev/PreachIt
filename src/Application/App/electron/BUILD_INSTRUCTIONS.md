@@ -107,10 +107,12 @@ To update the bundled Python version, change `PYTHON_VERSION` and `PBS_RELEASE` 
 
 Two long-lived branches: `main` is the mainline development branch and `release` carries released versions. `.github/workflows/ci.yml` runs the whole test suite (`npm test`, on Ubuntu) on every pull request and every push to `main` or `release`. A push to either branch then builds the macOS arm64 `.dmg` and the Windows x64 installer (on GitHub's macOS and Windows runners, each with its bundled Python) and publishes them as a GitHub release. Creating the release creates the tag on that commit.
 
-- **`main` publishes prereleases.** Every push builds `v<version>-pre.<run number>` (for example `v2.6.0-pre.42`), marked as a prerelease on GitHub, where `<version>` is the `version` in `package.json`. The installers carry that version too. Nothing needs bumping: use these to try what is on `main`.
+- **`main` publishes prereleases.** Every push builds `v<version>-pre.<run number>` (for example `v2.6.0-pre.42`), marked as a prerelease on GitHub, where `<version>` is the `version` in `package.json`. The installers carry that version too. Nothing needs bumping: use these to try what is on `main`. Only the newest five prereleases are kept: each one published deletes the older ones and their tags.
 - **`release` publishes releases.** A push whose `package.json` `version` has no `v<version>` release yet builds and publishes release `v<version>`. A push that leaves the version unchanged only runs the tests. The notes are generated from the pull requests merged since the last full release (prereleases don't count).
 
 To release: bump `version` in `package.json` on `main` (in a pull request or a commit), then merge `main` into `release` (a pull request from `main` to `release`, or `git push origin main:release` when `release` is an ancestor of `main`). A failing test or build publishes nothing; fix it and push again (or re-run the workflow from the Actions tab).
+
+Both branches are protected by repository rulesets (`protect-main`, `protect-release`): neither can be deleted or force-pushed. Fast-forward pushes, such as `git push origin main:release`, are allowed.
 
 The builds are not signed with a certificate: the macOS app is ad-hoc signed (`build/afterSign-mac.js`), so a downloaded `.dmg` still needs the Gatekeeper workaround, and Windows SmartScreen warns about the installer.
 

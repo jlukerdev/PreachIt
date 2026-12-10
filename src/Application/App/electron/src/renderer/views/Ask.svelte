@@ -5,7 +5,8 @@
   stays subscribed to chat-event once Claude is turned off.
 
   #/ask?chat=<id> opens a stored chat; #/ask?q=<text> (the palette's "Ask
-  about…") fills in the question. Main runs the answer and streams it here as
+  about…") fills in the question; &sermon=<id> shows a sermon the answer
+  cites in a pane beside the chat (its links point there, not to Sermons). Main runs the answer and streams it here as
   chat-event: started, text (per step of the loop; the answer is the last
   step's), activity (one per tool call), done.
 -->
@@ -31,13 +32,17 @@
   import Skeleton from '../lib/components/Skeleton.svelte';
   import ChatAnswer from '../lib/domain/ChatAnswer.svelte';
   import ChatActivity from '../lib/domain/ChatActivity.svelte';
+  import SermonDetail from '../lib/domain/SermonDetail.svelte';
+  import { setSermonLinkTarget } from '../lib/domain/SermonLink.svelte';
+  import SplitView from '../lib/shell/SplitView.svelte';
   import LibraryState from './LibraryState.svelte';
   import { bridge, chats } from '../lib/api';
   import { chatOffMessage, splitFollowUps, usageLine } from '../lib/chat';
   import { app, reloadConfig } from '../lib/stores/app.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
-  import { href, navigate, route, setQuery } from '../lib/router.svelte';
+  import { addNavigationGuard, href, navigate, route, setQuery } from '../lib/router.svelte';
+  import { onShortcut } from '../lib/shortcuts';
   import { formatDateTime } from '../lib/format';
   import type { ChatActivity as Activity, ChatEvent, ChatSummary, ChatTurn, Conversation, SuggestedQuestions } from '../lib/types';
 
@@ -99,6 +104,37 @@
       void setQuery({ q: null }, { replace: true });
       void tick().then(() => questionBox?.focus());
     }
+  });
+
+  // ---- A cited sermon, in the pane beside the chat (#/ask?chat=<id>&sermon=<id>)
+  let selectedId = $state<number | null>(null);
+  let detailDirty = $state(false);
+  $effect(() => {
+    if (!active || route.name !== 'ask') return;
+    selectedId = Number(route.query.sermon) || null;
+  });
+
+  const sermonHref = (id: number) => href('/ask', { chat: currentId, sermon: id });
+  setSermonLinkTarget({ href: sermonHref, current: (id) => id === selectedId });
+
+  const openFromPane = (id: number) => void navigate('/ask', { query: { chat: currentId, sermon: id } });
+  const closePane = () => void navigate('/ask', { query: { chat: currentId }, replace: true });
+
+  $effect(() =>
+    addNavigationGuard(
+      (next) =>
+        detailDirty &&
+        selectedId !== null &&
+        (next === null || (next.name === 'ask' && (Number(next.query.sermon) || null) !== selectedId)),
+    ),
+  );
+
+  $effect(() => {
+    if (!active) return;
+    return onShortcut('escape', () => {
+      if (selectedId === null) return false;
+      closePane();
+    });
   });
 
   // ---- The answer in progress
@@ -425,110 +461,119 @@
         {/if}
       </nav>
 
-      <section class="chat" aria-label="Conversation">
-        <div class="transcript" bind:this={transcript} onscroll={onScroll}>
-          {#if conversationError}
-            <LoadError title="Couldn’t open the chat" message={conversationError} retry={() => currentId && loadConversation(currentId)} />
-          {:else if currentId && !conversation && !liveHere}
-            <div class="turns"><Skeleton lines={4} /></div>
-          {:else if !turns.length}
-            <EmptyState icon={MessagesSquare} title="Ask your library">
-              Ask questions about your sermons in plain words.
-              {#snippet actions()}
-                <div class="suggest">
-                  {#if suggestions}
-                    <ul class="examples" aria-label="Suggested questions">
-                      {#each suggestions.questions as suggestion (suggestion.question)}
-                        <li>
-                          <button type="button" class="example" onclick={() => ask(suggestion.question)} disabled={sending || running || busyElsewhere}>
-                            <span class="example-question">{suggestion.question}</span>
-                            {#if suggestion.shows}<span class="example-shows">{suggestion.shows}</span>{/if}
-                          </button>
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                  {#if suggestError}<InlineAlert kind="danger" live>{suggestError}</InlineAlert>{/if}
-                  <div class="suggest-row">
-                    <Button icon={Sparkles} variant={suggestions ? 'ghost' : 'secondary'} onclick={suggestQuestions} disabled={suggesting}>
-                      {suggesting ? 'Thinking of questions…' : suggestions ? 'Suggest others' : 'Suggest questions'}
-                    </Button>
-                    {#if suggestionCost}<span class="usage tabular">{suggestionCost}</span>{/if}
-                  </div>
-                  {#if !suggestions && !suggesting}
-                    <p class="suggest-hint">Not sure what to ask? Claude can look over your library and suggest questions that show what it can do.</p>
-                  {/if}
-                  {#if suggesting}<p class="visually-hidden" role="status">Claude is suggesting questions</p>{/if}
-                </div>
-              {/snippet}
-            </EmptyState>
-          {:else}
-            <ol class="turns">
-              {#each turns as { turn, live: isLive }, i (i)}
-                {@const note = isLive ? null : statusNote(turn)}
-                {@const usage = isLive ? '' : usageLine(turn.usage, turn.model, turn.examineModel)}
-                {@const answer = isLive ? liveAnswer : turn.answer}
-                {@const parts = splitFollowUps(answer)}
-                {@const lastTurn = i === turns.length - 1}
-                <li class="turn">
-                  <p class="question">{turn.question}</p>
-                  <ChatActivity activity={turn.activity} running={isLive} />
-                  {#if parts.body}
-                    <ChatAnswer text={parts.body} streaming={isLive} />
-                  {:else if isLive}
-                    <p class="thinking" role="status">Thinking…</p>
-                  {/if}
-                  {#if note}<InlineAlert kind={note.kind}>{note.text}</InlineAlert>{/if}
-                  {#if !isLive && (turn.answer || usage)}
-                    <div class="turn-footer">
-                      {#if usage}<p class="usage tabular">{usage}</p>{/if}
-                      {#if turn.answer}<Button size="sm" variant="ghost" icon={Copy} onclick={() => copyAnswer(i)}>Copy answer</Button>{/if}
+      <SplitView open={selectedId !== null} label="Sermon details" storageKey="preachit.askDetailWidth">
+        {#snippet main()}
+          <section class="chat" aria-label="Conversation">
+            <div class="transcript" bind:this={transcript} onscroll={onScroll}>
+              {#if conversationError}
+                <LoadError title="Couldn’t open the chat" message={conversationError} retry={() => currentId && loadConversation(currentId)} />
+              {:else if currentId && !conversation && !liveHere}
+                <div class="turns"><Skeleton lines={4} /></div>
+              {:else if !turns.length}
+                <EmptyState icon={MessagesSquare} title="Ask your library">
+                  Ask questions about your sermons in plain words.
+                  {#snippet actions()}
+                    <div class="suggest">
+                      {#if suggestions}
+                        <ul class="examples" aria-label="Suggested questions">
+                          {#each suggestions.questions as suggestion (suggestion.question)}
+                            <li>
+                              <button type="button" class="example" onclick={() => ask(suggestion.question)} disabled={sending || running || busyElsewhere}>
+                                <span class="example-question">{suggestion.question}</span>
+                                {#if suggestion.shows}<span class="example-shows">{suggestion.shows}</span>{/if}
+                              </button>
+                            </li>
+                          {/each}
+                        </ul>
+                      {/if}
+                      {#if suggestError}<InlineAlert kind="danger" live>{suggestError}</InlineAlert>{/if}
+                      <div class="suggest-row">
+                        <Button icon={Sparkles} variant={suggestions ? 'ghost' : 'secondary'} onclick={suggestQuestions} disabled={suggesting}>
+                          {suggesting ? 'Thinking of questions…' : suggestions ? 'Suggest others' : 'Suggest questions'}
+                        </Button>
+                        {#if suggestionCost}<span class="usage tabular">{suggestionCost}</span>{/if}
+                      </div>
+                      {#if !suggestions && !suggesting}
+                        <p class="suggest-hint">Not sure what to ask? Claude can look over your library and suggest questions that show what it can do.</p>
+                      {/if}
+                      {#if suggesting}<p class="visually-hidden" role="status">Claude is suggesting questions</p>{/if}
                     </div>
-                  {/if}
-                  {#if lastTurn && !isLive && turn.status === 'done' && parts.followUps.length}
-                    <ul class="followups" aria-label="Suggested follow-up questions">
-                      {#each parts.followUps as followUp (followUp)}
-                        <li><button type="button" class="example" onclick={() => ask(followUp)} disabled={sending || running || busyElsewhere}>{followUp}</button></li>
-                      {/each}
-                    </ul>
-                  {/if}
-                </li>
-              {/each}
-            </ol>
-          {/if}
-        </div>
-
-        <form
-          class="composer"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void ask();
-          }}
-        >
-          {#if sendError}<InlineAlert kind="danger" live>{sendError}</InlineAlert>{/if}
-          {#if busyElsewhere}<p class="busy" role="status">Another chat is still being answered: ask here once it’s done.</p>{/if}
-          <div class="composer-row">
-            <div class="grow">
-              <Textarea
-                label="Your question"
-                hideLabel
-                rows={2}
-                bind:value={question}
-                bind:element={questionBox}
-                placeholder={currentId ? 'Ask a follow-up…' : 'Ask about your sermons…'}
-                onkeydown={onKeydown}
-                maxlength={4000}
-              />
+                  {/snippet}
+                </EmptyState>
+              {:else}
+                <ol class="turns">
+                  {#each turns as { turn, live: isLive }, i (i)}
+                    {@const note = isLive ? null : statusNote(turn)}
+                    {@const usage = isLive ? '' : usageLine(turn.usage, turn.model, turn.examineModel)}
+                    {@const answer = isLive ? liveAnswer : turn.answer}
+                    {@const parts = splitFollowUps(answer)}
+                    {@const lastTurn = i === turns.length - 1}
+                    <li class="turn">
+                      <p class="question">{turn.question}</p>
+                      <ChatActivity activity={turn.activity} running={isLive} />
+                      {#if parts.body}
+                        <ChatAnswer text={parts.body} streaming={isLive} />
+                      {:else if isLive}
+                        <p class="thinking" role="status">Thinking…</p>
+                      {/if}
+                      {#if note}<InlineAlert kind={note.kind}>{note.text}</InlineAlert>{/if}
+                      {#if !isLive && (turn.answer || usage)}
+                        <div class="turn-footer">
+                          {#if usage}<p class="usage tabular">{usage}</p>{/if}
+                          {#if turn.answer}<Button size="sm" variant="ghost" icon={Copy} onclick={() => copyAnswer(i)}>Copy answer</Button>{/if}
+                        </div>
+                      {/if}
+                      {#if lastTurn && !isLive && turn.status === 'done' && parts.followUps.length}
+                        <ul class="followups" aria-label="Suggested follow-up questions">
+                          {#each parts.followUps as followUp (followUp)}
+                            <li><button type="button" class="example" onclick={() => ask(followUp)} disabled={sending || running || busyElsewhere}>{followUp}</button></li>
+                          {/each}
+                        </ul>
+                      {/if}
+                    </li>
+                  {/each}
+                </ol>
+              {/if}
             </div>
-            {#if running}
-              <Button icon={Square} onclick={stop}>Stop</Button>
-            {:else}
-              <Button type="submit" variant="primary" icon={ArrowUp} disabled={!question.trim() || sending || busyElsewhere}>Ask</Button>
-            {/if}
-          </div>
-          <p class="privacy">What the chat reads from your library (summaries, passages of sermon text) is sent to Anthropic to answer.</p>
-        </form>
-      </section>
+
+            <form
+              class="composer"
+              onsubmit={(event) => {
+                event.preventDefault();
+                void ask();
+              }}
+            >
+              {#if sendError}<InlineAlert kind="danger" live>{sendError}</InlineAlert>{/if}
+              {#if busyElsewhere}<p class="busy" role="status">Another chat is still being answered: ask here once it’s done.</p>{/if}
+              <div class="composer-row">
+                <div class="grow">
+                  <Textarea
+                    label="Your question"
+                    hideLabel
+                    rows={2}
+                    bind:value={question}
+                    bind:element={questionBox}
+                    placeholder={currentId ? 'Ask a follow-up…' : 'Ask about your sermons…'}
+                    onkeydown={onKeydown}
+                    maxlength={4000}
+                  />
+                </div>
+                {#if running}
+                  <Button icon={Square} onclick={stop}>Stop</Button>
+                {:else}
+                  <Button type="submit" variant="primary" icon={ArrowUp} disabled={!question.trim() || sending || busyElsewhere}>Ask</Button>
+                {/if}
+              </div>
+              <p class="privacy">What the chat reads from your library (summaries, passages of sermon text) is sent to Anthropic to answer.</p>
+            </form>
+          </section>
+        {/snippet}
+        {#snippet detail()}
+          {#if selectedId !== null}
+            <SermonDetail sermonId={selectedId} {active} bind:dirty={detailDirty} onclose={closePane} onopen={openFromPane} />
+          {/if}
+        {/snippet}
+      </SplitView>
     </div>
   </LibraryState>
 </div>

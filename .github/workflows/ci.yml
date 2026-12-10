@@ -1,7 +1,8 @@
 # Tests every pull request and every push to main or release, and builds the
 # macOS and Windows installers for the two branches:
 #   main     the mainline branch. Every push publishes a GitHub prerelease
-#            v<version>-pre.<run number>, version being package.json's.
+#            v<version>-pre.<run number>, version being package.json's, and
+#            deletes all but the newest five prereleases (and their tags).
 #   release  released versions. A push whose package.json version has no release
 #            yet publishes GitHub release v<version> (which creates the tag on
 #            that commit).
@@ -199,3 +200,19 @@ jobs:
             --title "Preach It $VERSION" \
             --generate-notes \
             "${args[@]}"
+
+      # Only the newest prereleases are kept: older ones and their tags are
+      # deleted. Full releases are never touched.
+      - name: Prune old prereleases
+        if: needs.version.outputs.prerelease == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: 5
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,isPrerelease,createdAt \
+            --jq '[.[] | select(.isPrerelease and (.tagName | test("-pre\\.[0-9]+$")))] | sort_by(.createdAt) | reverse | .['"$KEEP"':][] | .tagName' \
+            > old-prereleases.txt
+          while read -r tag; do
+            echo "Deleting prerelease $tag"
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          done < old-prereleases.txt
