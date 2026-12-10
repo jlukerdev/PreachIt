@@ -12,6 +12,8 @@
   import FilterX from '@lucide/svelte/icons/filter-x';
   import BookOpen from '@lucide/svelte/icons/book-open';
   import History from '@lucide/svelte/icons/history';
+  import EyeOff from '@lucide/svelte/icons/eye-off';
+  import Lightbulb from '@lucide/svelte/icons/lightbulb';
   import TopBar from '../lib/shell/TopBar.svelte';
   import SplitView from '../lib/shell/SplitView.svelte';
   import SearchField from '../lib/components/SearchField.svelte';
@@ -39,13 +41,15 @@
     recentSearches,
     addRecentSearch,
     clearRecentSearches,
+    searchExamples,
+    setSearchExamplesHidden,
   } from '../lib/stores/search.svelte';
   import { addNavigationGuard, href, navigate, route } from '../lib/router.svelte';
   import { topicsHref } from '../lib/topic-links';
   import { onShortcut } from '../lib/shortcuts';
   import { resultKeys, resultButtons } from '../lib/result-keys';
   import { pageForRefs } from '../lib/scripture-links';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { plural, shortcutLabel } from '../lib/format';
   import type { SearchResult, SearchSort } from '../lib/types';
 
@@ -232,6 +236,24 @@
     input?.focus();
   }
 
+  // ---- the "Try" examples, which can be hidden and shown again
+  const EXAMPLES: Array<[string, string]> = [
+    ['Rom 8', 'every sermon citing Romans 8'],
+    ['Jn 3:16-21', 'overlapping passages too'],
+    ['rom 8 suffering', 'a passage narrowed by a word'],
+    ['forgiv', 'words as you type them'],
+    ['"prodigal son" -elder', 'a phrase, leaving a word out'],
+    ['grace OR mercy', 'either word'],
+  ];
+  let hideExamplesButton = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  let showExamplesButton = $state<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  // Focus moves to the button that takes the pressed one's place, so it isn't lost
+  async function toggleExamples(hidden: boolean) {
+    setSearchExamplesHidden(hidden);
+    await tick();
+    (hidden ? showExamplesButton : hideExamplesButton)?.focus();
+  }
+
   function clearFilters() {
     searchState.filters = { ...EMPTY_SEARCH_FILTERS };
   }
@@ -386,14 +408,23 @@
                     Type a passage, words, or both. A reference at the start finds the sermons that preach from or cite it;
                     words search titles, summaries, topics and the full text.
                   </EmptyState>
-                  <div class="tips">
-                    <h2>Try</h2>
-                    <ul>
-                      {#each [['Rom 8', 'every sermon citing Romans 8'], ['Jn 3:16-21', 'overlapping passages too'], ['rom 8 suffering', 'a passage narrowed by a word'], ['forgiv', 'words as you type them'], ['"prodigal son" -elder', 'a phrase, leaving a word out'], ['grace OR mercy', 'either word']] as [example, what] (example)}
-                        <li><button type="button" class="example" onclick={() => useQuery(example)}><code>{example}</code></button><span class="subtle">{what}</span></li>
-                      {/each}
-                    </ul>
-                  </div>
+                  {#if searchExamples.hidden}
+                    <div class="examples-off">
+                      <Button variant="ghost" size="sm" icon={Lightbulb} bind:element={showExamplesButton} onclick={() => toggleExamples(false)}>Show search examples</Button>
+                    </div>
+                  {:else}
+                    <div class="tips">
+                      <div class="tips-head">
+                        <h2>Try</h2>
+                        <Button variant="ghost" size="sm" icon={EyeOff} bind:element={hideExamplesButton} onclick={() => toggleExamples(true)}>Hide examples</Button>
+                      </div>
+                      <ul>
+                        {#each EXAMPLES as [example, what] (example)}
+                          <li><button type="button" class="example" onclick={() => useQuery(example)}><code>{example}</code></button><span class="subtle">{what}</span></li>
+                        {/each}
+                      </ul>
+                    </div>
+                  {/if}
                   {#if recentSearches.items.length}
                     <div class="tips">
                       <h2><History size={14} aria-hidden="true" /> Recent</h2>
@@ -657,6 +688,21 @@
     color: var(--text-secondary);
     margin-bottom: var(--space-2);
     align-items: center;
+  }
+  .tips-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .tips-head h2 {
+    margin-bottom: 0;
+  }
+  .tips-head + ul {
+    margin-top: var(--space-2);
+  }
+  .examples-off {
+    margin-left: calc(-1 * var(--space-2));
   }
   .tips ul {
     list-style: none;
