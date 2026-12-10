@@ -439,7 +439,7 @@
                 {#if savedChats === null}Kept on this computer, not in the library database.{:else if savedChats}{plural(savedChats, 'chat')}, kept on this computer, not in the library database.{:else}None yet.{/if}
               </p>
             </div>
-            <Button variant="danger" disabled={!savedChats} onclick={deleteAllChats}>Delete all chats</Button>
+            <Button variant="danger" disabled={savedChats === 0} onclick={deleteAllChats}>Delete all chats</Button>
           </div>
         </div>
         {#if promptError}

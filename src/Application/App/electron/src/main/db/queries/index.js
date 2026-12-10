@@ -15,7 +15,7 @@ const topicWrites = require('../topic-writes');
 const locationWrites = require('../location-writes');
 const { forgetVocabulary } = require('./suggest');
 const layout = require('./layout');
-const { sermonText, searchSnippets } = require('./text');
+const { sermonText, sermonTextLength, searchSnippets, sermonSummaries } = require('./text');
 
 const options = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
 
@@ -174,4 +174,6 @@ module.exports = {
   proposalPreview,
   sermonText,
   searchSnippets,
+  sermonSummaries,
+  sermonTextLength,
 };

@@ -1,6 +1,6 @@
 # Preach It: Ask Your Library (AI Chat) Plan
 
-**Date:** 2026-12-09 · **Status:** In progress (Phases 1–2 done) · tasks in [§6](#6-phases-and-tasks)
+**Date:** 2026-12-09 · **Status:** In progress (Phases 1–3 done) · tasks in [§6](#6-phases-and-tasks)
 
 An in-app chat where the user asks questions about their own sermon library in plain words, and Claude answers by searching and reading the local database through tools. Examples:
 
@@ -169,11 +169,11 @@ The chat needs Claude, so it is off until the user turns it on, and it disappear
 
 ### Phase 3: Tools
 
-- [ ] **3.1 `src/main/chat/tools.js`**: the tool list from [§2](#2-tools), each `{name, description, inputSchema, handler(svc, input)}`, schemas with `additionalProperties: false` and `required`, `strict: true` on the definitions. Descriptions say when to use each tool, cheapest first.
-- [ ] **3.2 Result shaping** (`src/main/chat/shape.js`): compact JSON, only the fields Claude needs, never `absolutePath`, `filepath`, hashes or config. List caps with `{truncated: true, total}` so Claude narrows instead of guessing.
-- [ ] **3.3 Input validation.** `betaTool()` JSON-schema tools don't validate input themselves: validate each input against its schema before the handler runs (a small validator for the subset the schemas use; no new dependency), and turn a failure or a handler exception into an `is_error` tool result. Don't turn on `eager_input_streaming` (inputs are small; it would drop the API's validation).
-- [ ] **3.4 Fresh database per call.** The tool wrapper calls `refreshDatabaseFile()` before each handler, and returns an `is_error` "No library database is open" when there is none.
-- [ ] **3.5 Tests** (`tests/js/chat_tools.test.js`): every tool against a fixture database; bad inputs give `is_error`; a recursive check that no result contains the sermon folder, an absolute path or a `filepath` key; caps and `truncated`.
+- [x] **3.1 `src/main/chat/tools.js`**: the tool list from [§2](#2-tools), each `{name, description, inputSchema, handler(svc, input)}`, schemas with `additionalProperties: false` and `required`, `strict: true` on the definitions. Descriptions say when to use each tool, cheapest first. *Done: `search_sermons` and `list_sermons` are not strict: with their filters they alone would use most of the 24 optional parameters the API allows across strict tools; their input is validated like the rest (3.3).*
+- [x] **3.2 Result shaping** (`src/main/chat/shape.js`): compact JSON, only the fields Claude needs, never `absolutePath`, `filepath`, hashes or config. List caps with `{truncated: true, total}` so Claude narrows instead of guessing.
+- [x] **3.3 Input validation.** `betaTool()` JSON-schema tools don't validate input themselves: validate each input against its schema before the handler runs (a small validator for the subset the schemas use; no new dependency), and turn a failure or a handler exception into an `is_error` tool result. Don't turn on `eager_input_streaming` (inputs are small; it would drop the API's validation).
+- [x] **3.4 Fresh database per call.** The tool wrapper calls `refreshDatabaseFile()` before each handler, and returns an `is_error` "No library database is open" when there is none.
+- [x] **3.5 Tests** (`tests/js/chat_tools.test.js`): every tool against a fixture database; bad inputs give `is_error`; a recursive check that no result contains the sermon folder, an absolute path or a `filepath` key; caps and `truncated`.
 
 ### Phase 4: `examine_sermons`
 

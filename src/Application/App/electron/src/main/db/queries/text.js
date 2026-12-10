@@ -97,6 +97,14 @@ const BODY_INDEX = fts.FTS_COLUMNS.indexOf('body');
 const MARKS = `'${fts.MARK_OPEN}', '${fts.MARK_CLOSE}'`;
 
 /** snippet() output as plain text with « » around the matches */
+const LENGTH_SQL = 'SELECT length(body) AS n FROM sermon_text WHERE sermon_id = :id';
+
+/** How many characters of text a sermon has (0 for none), without reading it */
+function sermonTextLength(svc, id) {
+  const row = svc.statement(LENGTH_SQL).get({ id: positiveId(id) });
+  return row && row.n ? row.n : 0;
+}
+
 function readableSnippet(text) {
   return String(text ?? '')
     .replace(/[«»]/g, '"')
@@ -188,4 +196,22 @@ function searchSnippets(svc, params = {}) {
   return { query: q, mode, total: rows.length, truncated: rows.length > page.length, hits };
 }
 
-module.exports = { sermonText, searchSnippets, PAGE_CHARS, SNIPPET_OPEN, SNIPPET_CLOSE };
+const SUMMARIES_SQL = `
+SELECT s.id, s.summary, (st.sermon_id IS NOT NULL) AS has_text
+FROM v_sermons s
+LEFT JOIN sermon_text st ON st.sermon_id = s.id
+WHERE s.id IN (SELECT value FROM json_each(:ids))
+`;
+
+/**
+ * Summaries (as edited) for some sermons, and whether each has text to read:
+ * id → {summary, hasText}
+ * @returns {Map<number, {summary: string|null, hasText: boolean}>}
+ */
+function sermonSummaries(svc, ids) {
+  if (!ids.length) return new Map();
+  return new Map(svc.statement(SUMMARIES_SQL).all({ ids: JSON.stringify(ids) })
+    .map((r) => [r.id, { summary: r.summary ?? null, hasText: !!r.has_text }]));
+}
+
+module.exports = { sermonText, sermonTextLength, searchSnippets, sermonSummaries, PAGE_CHARS, SNIPPET_OPEN, SNIPPET_CLOSE };

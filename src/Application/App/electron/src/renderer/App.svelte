@@ -186,7 +186,7 @@
       {#if visited.sermons}<div class="view" data-view="sermons" hidden={current !== 'sermons'}><Sermons active={current === 'sermons'} /></div>{/if}
       {#if visited.series}<div class="view" data-view="series" hidden={current !== 'series'}><Series active={current === 'series'} /></div>{/if}
       {#if visited.ask && chatOn}<div class="view" data-view="ask" hidden={current !== 'ask'}><Ask active={current === 'ask'} /></div>{/if}
-      {#if current === 'ask' && !chatOn}<div class="view" data-view="ask"><ChatOff /></div>{/if}
+      {#if current === 'ask' && app.config && !chatOn}<div class="view" data-view="ask"><ChatOff /></div>{/if}
       {#if visited.indexing}<div class="view" data-view="indexing" hidden={current !== 'indexing'}><Indexing /></div>{/if}
       {#if visited.settings}<div class="view" data-view="settings" hidden={current !== 'settings'}><Settings active={current === 'settings'} /></div>{/if}
       {#if visited['kitchen-sink']}<div class="view" data-view="kitchen-sink" hidden={current !== 'kitchen-sink'}><KitchenSink /></div>{/if}
