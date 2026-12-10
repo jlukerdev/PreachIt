@@ -16,6 +16,7 @@ import {
   estimateCost,
   parseAnswer,
   parseInline,
+  splitFollowUps,
   usageLine,
 } from '../../src/Application/App/electron/src/renderer/lib/chat';
 import { app } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
@@ -60,6 +61,8 @@ const api = {
     rename: vi.fn(async (id: string, title: string) => ({ success: true, data: { ...CHAT, id, title } })),
     delete: vi.fn(async () => ({ success: true, data: true })),
     deleteAll: vi.fn(async () => ({ success: true, data: 1 })),
+    copyAnswer: vi.fn(async () => ({ success: true, data: true })),
+    export: vi.fn(async () => ({ success: true, data: '/Users/me/Documents/Grace.md' })),
   },
   v2: {
     sermonDetail: vi.fn(async (id: number) => ({
@@ -155,6 +158,20 @@ describe('the answer’s Markdown (lib/chat.ts)', () => {
   });
 });
 
+describe('suggested follow-ups (lib/chat.ts)', () => {
+  it('[[followup: …]] lines come out of the answer as questions; one still being written is hidden', () => {
+    expect(splitFollowUps('Yes, twice.\n\n[[followup: Which year?]]\n[[Follow-up:  And  where? ]]\n[[followup: Which year?]]')).toEqual({
+      body: 'Yes, twice.',
+      followUps: ['Which year?', 'And where?'],
+    });
+    expect(splitFollowUps('Yes.\n\n[[followup: Which')).toEqual({ body: 'Yes.', followUps: [] });
+    expect(splitFollowUps('Yes.\n\n[[fol')).toEqual({ body: 'Yes.', followUps: [] });
+    // a citation on the last line is kept
+    expect(splitFollowUps('See\n[[sermon:4]]').body).toBe('See\n[[sermon:4]]');
+    expect(splitFollowUps('a\n[[followup: 1]]\n[[followup: 2]]\n[[followup: 3]]\n[[followup: 4]]').followUps).toHaveLength(3);
+  });
+});
+
 describe('activity lines and cost (lib/chat.ts)', () => {
   it('says what each tool did in plain words', () => {
     expect(activityLine({ id: '1', tool: 'search_sermons', input: { query: 'lament' }, done: true, summary: { total: 38 } })).toEqual({ text: 'Searched “lament”', result: '38 sermons' });
@@ -168,6 +185,11 @@ describe('activity lines and cost (lib/chat.ts)', () => {
     // Opus 5.5: 2000×4 + 500×20 + 30000×0.2 = 24000; Haiku 5.5: 100000×0.1 + 4000×0.5 = 12000 (per million)
     expect(estimateCost(USAGE, 'claude-opus-5-5', 'claude-haiku-5-5')).toBeCloseTo(0.036, 6);
     expect(estimateCost(USAGE, 'claude-future-9', 'claude-haiku-5-5')).toBeNull();
+    // Cache writes: 5-minute ones at 1.25× input, hour-long ones (the chat's) at 2×
+    const writes = { ...USAGE, cacheRead: 0, examineInput: 0, examineOutput: 0, input: 0, output: 0, cacheWrite: 1_000_000, cacheWriteLong: 600_000 };
+    expect(estimateCost(writes, 'claude-opus-5-5')).toBeCloseTo(0.4 * 5 + 0.6 * 8, 6);
+    // a chat from before 2.5 has no cacheWriteLong: all 5-minute writes
+    expect(estimateCost({ ...writes, cacheWriteLong: undefined }, 'claude-opus-5-5')).toBeCloseTo(5, 6);
     expect(estimateCost(USAGE, 'claude-opus-5-5', 'claude-future-9')).toBeNull();
     expect(estimateCost({ ...USAGE, examineInput: 0, examineOutput: 0 }, 'claude-opus-5-5', 'claude-future-9')).toBeCloseTo(0.024, 6);
     expect(usageLine(USAGE, 'claude-opus-5-5', 'claude-haiku-5-5')).toBe('136,500 tokens · about $0.04');
@@ -335,6 +357,30 @@ describe('the Ask view', () => {
       api.chat.list.mockImplementation(list);
       api.chat.get.mockImplementation(get);
     }
+  });
+
+  it('follow-ups: buttons under the last finished answer, not in it; clicking one asks it in this chat', async () => {
+    const chat = structuredClone(CHAT);
+    chat.turns = [
+      turn({ answer: 'Earlier.\n[[followup: Old suggestion?]]' }),
+      turn({ question: 'And mercy?', answer: 'Yes: [[sermon:1]].\n\n[[followup: Which year?]]\n[[followup: Where was it preached?]]' }),
+    ];
+    api.chat.get.mockImplementationOnce(async () => ({ success: true, data: chat }));
+    await renderAsk(`#/ask?chat=${CHAT.id}`);
+    const list = await screen.findByRole('list', { name: 'Suggested follow-up questions' });
+    expect(within(list).getAllByRole('button').map((b) => b.textContent)).toEqual(['Which year?', 'Where was it preached?']);
+    expect(screen.queryByText(/followup/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Old suggestion?' })).toBeNull();
+    await fireEvent.click(within(list).getByRole('button', { name: 'Which year?' }));
+    await waitFor(() => expect(api.chat.send).toHaveBeenCalledWith({ conversationId: CHAT.id, question: 'Which year?' }));
+  });
+
+  it('Copy answer and Export chat go through main', async () => {
+    await renderAsk(`#/ask?chat=${CHAT.id}`);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Copy answer' }));
+    await waitFor(() => expect(api.chat.copyAnswer).toHaveBeenCalledWith(CHAT.id, 0));
+    await fireEvent.click(screen.getByRole('button', { name: 'Export chat' }));
+    await waitFor(() => expect(api.chat.export).toHaveBeenCalledWith(CHAT.id));
   });
 
   it('stored chats: listed, opened, renamed and deleted (after asking)', async () => {

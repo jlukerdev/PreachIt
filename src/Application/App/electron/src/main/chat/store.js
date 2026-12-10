@@ -29,7 +29,9 @@ const INDEX_VERSION = 1;
 const TITLE_MAX = 80;
 
 function emptyUsage() {
-  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, examineInput: 0, examineOutput: 0 };
+  // cacheWrite counts every token written to the cache; cacheWriteLong the
+  // part kept for an hour (priced higher)
+  return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWriteLong: 0, examineInput: 0, examineOutput: 0 };
 }
 
 /** A title from the first question: one line, trimmed to TITLE_MAX characters */

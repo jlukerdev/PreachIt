@@ -32,16 +32,18 @@ const QUESTIONS = [
 
 // Dollars per million tokens (lib/chat.ts PRICES)
 const PRICES = {
-  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteLong: 8 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWriteLong: 4 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWriteLong: 0.2 },
 };
 
 function cost(usage, model, examineModel) {
   const m = PRICES[model];
   const e = PRICES[examineModel];
   if (!m || !e) return null;
-  return (usage.input * m.input + usage.output * m.output + usage.cacheRead * m.cacheRead + usage.cacheWrite * m.cacheWrite
+  const long = usage.cacheWriteLong || 0;
+  return (usage.input * m.input + usage.output * m.output + usage.cacheRead * m.cacheRead
+    + (usage.cacheWrite - long) * m.cacheWrite + long * m.cacheWriteLong
     + usage.examineInput * e.input + usage.examineOutput * e.output) / 1e6;
 }
 
@@ -106,7 +108,7 @@ async function main() {
     console.log(`Q: ${question}`);
     console.log(`   ${result.status}${result.error ? ` (${result.error})` : ''} · ${steps} steps · ${result.activity.length} tool calls · ${reads} full reads · ${examined} sermons examined · ${seconds.toFixed(1)} s`);
     console.log(`   tools: ${record.tools.join(', ') || '(none)'}`);
-    console.log(`   tokens: input ${result.usage.input}, output ${result.usage.output}, cache read ${result.usage.cacheRead}, cache write ${result.usage.cacheWrite}, examine ${result.usage.examineInput}/${result.usage.examineOutput}`);
+    console.log(`   tokens: input ${result.usage.input}, output ${result.usage.output}, cache read ${result.usage.cacheRead}, cache write ${result.usage.cacheWrite} (1h ${result.usage.cacheWriteLong}), examine ${result.usage.examineInput}/${result.usage.examineOutput}`);
     console.log(`   cost: ${dollars === null ? 'unknown model' : `$${dollars.toFixed(3)}`}`);
     console.log(`   answer: ${result.answer.replace(/\s+/g, ' ').slice(0, 300)}${result.answer.length > 300 ? '…' : ''}\n`);
   }

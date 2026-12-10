@@ -238,7 +238,7 @@ test('chat:send starts an answer, then saves it: messages appended, the turn and
     assert.equal(saved.turns[0].messageIndex, 0);
     assert.equal(saved.turns[0].examineModel, 'claude-haiku-5-5');
     assert.ok(saved.turns[0].finishedAt);
-    assert.deepEqual(saved.usage, { input: 10, output: 5, cacheRead: 100, cacheWrite: 0, examineInput: 0, examineOutput: 0 });
+    assert.deepEqual(saved.usage, { input: 10, output: 5, cacheRead: 100, cacheWrite: 0, cacheWriteLong: 0, examineInput: 0, examineOutput: 0 });
     assert.equal(events.at(-1).type, 'done');
     assert.equal(events.at(-1).turn.status, 'done');
     // The key never goes to the window

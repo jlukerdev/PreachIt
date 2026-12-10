@@ -40,12 +40,17 @@ function questionMessage(question, date) {
   return { role: 'user', content: [{ type: 'text', text: `${question}\n\n(Today is ${date}.)` }] };
 }
 
+/** How long cached prompt parts are kept: the API offers 5m or 1h */
+const CACHE_TTL = '1h';
+const CACHE = { type: 'ephemeral', ttl: CACHE_TTL };
+
 function addUsage(total, usage) {
   if (!usage) return;
   total.input += usage.input_tokens || 0;
   total.output += usage.output_tokens || 0;
   total.cacheRead += usage.cache_read_input_tokens || 0;
   total.cacheWrite += usage.cache_creation_input_tokens || 0;
+  total.cacheWriteLong += (usage.cache_creation && usage.cache_creation.ephemeral_1h_input_tokens) || 0;
 }
 
 const yearOf = (date) => (typeof date === 'string' && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null);
@@ -161,17 +166,18 @@ async function runChat({ client, model, history, question, database, config, emi
   }));
   // The tool definitions and the system prompt never change: one cache entry
   // for them; the growing conversation after them is cached automatically
-  // (on models that take it)
+  // (on models that take it). Both are kept for an hour, so a follow-up asked
+  // after a pause still reads the history from the cache
   const fifthGeneration = supportsEffort(model);
   const params = {
     model,
     max_tokens: MAX_TOKENS,
     max_iterations: MAX_ITERATIONS,
     thread: false,
-    system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+    system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: CACHE }],
     tools,
     messages: [...history, ...messages],
-    ...(fifthGeneration ? { output_config: { effort: DEFAULT_EFFORT }, cache_control: { type: 'ephemeral' } } : {}),
+    ...(fifthGeneration ? { output_config: { effort: DEFAULT_EFFORT }, cache_control: CACHE } : {}),
     ...fallbackParams(model),
   };
 
@@ -270,6 +276,7 @@ module.exports = {
   today,
   MAX_TOKENS,
   MAX_ITERATIONS,
+  CACHE_TTL,
   DEFAULT_EFFORT,
   NOT_RUN,
 };

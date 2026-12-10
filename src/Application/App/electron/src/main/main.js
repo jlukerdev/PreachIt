@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme, safeStorage, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const configManager = require('../utils/config');
@@ -884,6 +884,31 @@ ipcMain.handle('chat:get', async (event, id) => chatService.get(id));
 ipcMain.handle('chat:rename', async (event, id, title) => chatService.rename(id, title));
 ipcMain.handle('chat:delete', async (event, id) => chatService.delete(id));
 ipcMain.handle('chat:deleteAll', async () => chatService.deleteAll());
+// Copy answer: the Markdown goes to the clipboard from here
+ipcMain.handle('chat:copyAnswer', async (event, id, turnIndex) => {
+  const result = chatService.answerMarkdown(id, turnIndex);
+  if (!result.success) return result;
+  clipboard.writeText(result.data);
+  return { success: true, data: true };
+});
+// Export chat: a Markdown file where the user chooses ({success, data: path|null})
+ipcMain.handle('chat:export', async (event, id) => {
+  const result = chatService.chatMarkdown(id);
+  if (!result.success) return result;
+  try {
+    const chosen = await dialog.showSaveDialog(mainWindow, {
+      title: 'Export chat',
+      defaultPath: path.join(app.getPath('documents'), result.data.fileName),
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+      properties: ['createDirectory'],
+    });
+    if (chosen.canceled || !chosen.filePath) return { success: true, data: null };
+    fs.writeFileSync(chosen.filePath, result.data.markdown, 'utf8');
+    return { success: true, data: chosen.filePath };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
 
 // Handle any uncaught exceptions
 process.on('uncaughtException', (error) => {

@@ -76,6 +76,9 @@ Command-line passes run as `python src/Application/Indexer/sermon_indexer.py <se
 - It is off until you turn it on in Settings → AI → **Ask your library**, and it needs Claude turned on and an API key. Then **Ask** appears in the sidebar (⌘7) and in ⌘K ("Ask about…").
 - What the chat reads to answer (summaries, passages and sermon text) is sent to Anthropic. Nothing is written to your library: the chat only reads it.
 - Answers use Claude Opus 5.5 by default (**Chat model**); checking many sermons at once uses Claude Haiku 5.5 (**Model for checking many sermons**). On a copy of the real library a question cost between $0.04 and $0.40 (most under $0.20) and took 10–40 seconds; each answer shows its own cost.
+- Each answer ends with two or three suggested follow-up questions: click one to ask it. A follow-up builds on the whole chat so far; **New chat** starts over.
+- **Copy answer** puts an answer on the clipboard as Markdown, and **Export chat** saves the whole chat as a Markdown file; both write each cited sermon out as its title and year.
+- A chat keeps what it has read cached for an hour, so a follow-up after a pause costs much less than the first question.
 - Chats are kept on this computer (rename, delete, **Delete all chats** in Settings), not in the library database, so they don't sync through OneDrive.
 - The Claude switch in Settings → AI is now called **Enable Claude integration**: it turns Claude on or off for the whole app, indexing analysis and the chat.
 - No database change: nothing to upgrade, and no new setup step.

@@ -17,6 +17,8 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import Square from '@lucide/svelte/icons/square';
+  import Copy from '@lucide/svelte/icons/copy';
+  import Download from '@lucide/svelte/icons/download';
   import TopBar from '../lib/shell/TopBar.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import Button from '../lib/components/Button.svelte';
@@ -30,7 +32,7 @@
   import ChatActivity from '../lib/domain/ChatActivity.svelte';
   import LibraryState from './LibraryState.svelte';
   import { bridge, chats } from '../lib/api';
-  import { EXAMPLE_QUESTIONS, chatOffMessage, usageLine } from '../lib/chat';
+  import { EXAMPLE_QUESTIONS, chatOffMessage, splitFollowUps, usageLine } from '../lib/chat';
   import { app, reloadConfig } from '../lib/stores/app.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
@@ -163,6 +165,32 @@
       toast.error(`Couldn’t stop the answer: ${(e as Error).message}`);
     }
   }
+
+  // ---- Copy and export (Markdown, with sermons written out by title)
+  async function copyAnswer(turnIndex: number) {
+    if (!currentId) return;
+    try {
+      await chats.copyAnswer(currentId, turnIndex);
+      toast.success('Answer copied');
+    } catch (e) {
+      toast.error(`Couldn’t copy the answer: ${(e as Error).message}`);
+    }
+  }
+
+  let exporting = $state(false);
+  async function exportChat() {
+    if (!currentId || exporting) return;
+    exporting = true;
+    try {
+      const saved = await chats.exportChat(currentId);
+      if (saved) toast.success('Chat exported');
+    } catch (e) {
+      toast.error(`Couldn’t export the chat: ${(e as Error).message}`);
+    } finally {
+      exporting = false;
+    }
+  }
+  const canExport = $derived(!!currentId && !!conversation && conversation.turns.some((t) => t.answer));
 
   function newChat() {
     sendError = null;
@@ -334,7 +362,10 @@
 
 <div class="view" class:active>
   <TopBar {title} subtitle={currentId ? undefined : 'Questions about your sermons, answered from the library'}>
-    {#snippet actions()}<Button icon={Plus} onclick={newChat} disabled={!currentId}>New chat</Button>{/snippet}
+    {#snippet actions()}
+      {#if canExport}<Button icon={Download} onclick={exportChat} disabled={exporting}>Export chat</Button>{/if}
+      <Button icon={Plus} onclick={newChat} disabled={!currentId}>New chat</Button>
+    {/snippet}
   </TopBar>
   <LibraryState>
     <div class="layout">
@@ -387,16 +418,30 @@
                 {@const note = isLive ? null : statusNote(turn)}
                 {@const usage = isLive ? '' : usageLine(turn.usage, turn.model, turn.examineModel)}
                 {@const answer = isLive ? liveAnswer : turn.answer}
+                {@const parts = splitFollowUps(answer)}
+                {@const lastTurn = i === turns.length - 1}
                 <li class="turn">
                   <p class="question">{turn.question}</p>
                   <ChatActivity activity={turn.activity} running={isLive} />
-                  {#if answer}
-                    <ChatAnswer text={answer} streaming={isLive} />
+                  {#if parts.body}
+                    <ChatAnswer text={parts.body} streaming={isLive} />
                   {:else if isLive}
                     <p class="thinking" role="status">Thinking…</p>
                   {/if}
                   {#if note}<InlineAlert kind={note.kind}>{note.text}</InlineAlert>{/if}
-                  {#if usage}<p class="usage tabular">{usage}</p>{/if}
+                  {#if !isLive && (turn.answer || usage)}
+                    <div class="turn-footer">
+                      {#if usage}<p class="usage tabular">{usage}</p>{/if}
+                      {#if turn.answer}<Button size="sm" variant="ghost" icon={Copy} onclick={() => copyAnswer(i)}>Copy answer</Button>{/if}
+                    </div>
+                  {/if}
+                  {#if lastTurn && !isLive && turn.status === 'done' && parts.followUps.length}
+                    <ul class="followups" aria-label="Suggested follow-up questions">
+                      {#each parts.followUps as followUp (followUp)}
+                        <li><button type="button" class="example" onclick={() => ask(followUp)} disabled={sending || running || busyElsewhere}>{followUp}</button></li>
+                      {/each}
+                    </ul>
+                  {/if}
                 </li>
               {/each}
             </ol>
@@ -579,6 +624,24 @@
     margin: 0;
     font-size: var(--text-11);
     color: var(--text-tertiary);
+  }
+  .turn-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .followups {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+  .followups .example {
+    width: auto;
   }
   .examples {
     list-style: none;

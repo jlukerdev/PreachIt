@@ -45,13 +45,16 @@ export interface ModelPrice {
   input: number;
   output: number;
   cacheRead: number;
+  /** writing to the cache for 5 minutes (1.25× input) */
   cacheWrite: number;
+  /** writing to the cache for an hour (2× input), which the chat uses */
+  cacheWriteLong: number;
 }
 
 export const PRICES: Record<string, ModelPrice> = {
-  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
-  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
-  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteLong: 8 },
+  'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWriteLong: 4 },
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, cacheWriteLong: 0.2 },
 };
 
 /** Every token a turn used, the chat's and examine_sermons' together */
@@ -67,7 +70,9 @@ export function totalTokens(usage: ChatUsage): number {
 export function estimateCost(usage: ChatUsage, model: string | null | undefined, examineModel?: string | null): number | null {
   const main = model ? PRICES[model] : undefined;
   if (!main) return null;
-  let dollars = (usage.input * main.input + usage.output * main.output + usage.cacheRead * main.cacheRead + usage.cacheWrite * main.cacheWrite) / 1e6;
+  const long = Math.min(usage.cacheWriteLong ?? 0, usage.cacheWrite);
+  let dollars = (usage.input * main.input + usage.output * main.output + usage.cacheRead * main.cacheRead
+    + (usage.cacheWrite - long) * main.cacheWrite + long * main.cacheWriteLong) / 1e6;
   if (usage.examineInput || usage.examineOutput) {
     const examine = examineModel ? PRICES[examineModel] : undefined;
     if (!examine) return null;
@@ -212,6 +217,35 @@ const HEADING = /^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
 const RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
 
 /** Paragraphs, headings, lists and quotes from the answer's Markdown */
+// ----- Suggested follow-ups: [[followup: …]] lines at the end of an answer
+// (the system prompt asks for them; main's markdown.js leaves them out of
+// copies and exports)
+
+const FOLLOW_UP = /^\s*\[\[follow-?up:\s*(.*?)\s*\]\]\s*$/i;
+/** A follow-up line still being written ("[[foll", "[[followup: Wha"): hidden until it's whole */
+function followUpStart(line: string): boolean {
+  const t = line.trim().toLowerCase();
+  if (!t.startsWith('[')) return false;
+  return ['[[followup:', '[[follow-up:'].some((marker) => marker.startsWith(t) || t.startsWith(marker));
+}
+
+/** An answer without its follow-up lines, and the questions they suggest (at most three) */
+export function splitFollowUps(text: string): { body: string; followUps: string[] } {
+  const followUps: string[] = [];
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const kept: string[] = [];
+  lines.forEach((line, i) => {
+    const match = FOLLOW_UP.exec(line);
+    if (match) {
+      const question = match[1].replace(/\s+/g, ' ').trim();
+      if (question && !followUps.includes(question)) followUps.push(question);
+    } else if (!(i === lines.length - 1 && line.trim() && followUpStart(line))) {
+      kept.push(line);
+    }
+  });
+  return { body: kept.join('\n').trimEnd(), followUps: followUps.slice(0, 3) };
+}
+
 export function parseAnswer(text: string): Block[] {
   const blocks: Block[] = [];
   let para: string[] = [];

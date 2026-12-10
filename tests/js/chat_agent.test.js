@@ -97,7 +97,7 @@ test('a question with two tool calls: streamed text, activity, the answer and th
   assert.equal(result.activity[1].summary.title, 'Called and Justified');
   assert.equal(result.activity[1].summary.year, 2024);
 
-  assert.deepEqual(result.usage, { input: 150, output: 50, cacheRead: 400, cacheWrite: 0, examineInput: 0, examineOutput: 0 });
+  assert.deepEqual(result.usage, { input: 150, output: 50, cacheRead: 400, cacheWrite: 0, cacheWriteLong: 0, examineInput: 0, examineOutput: 0 });
 
   // The conversation: the question, Claude's reply as returned (thinking included), the tool results, the answer
   assert.deepEqual(result.messages.map((m) => m.role), ['user', 'assistant', 'user', 'assistant']);
@@ -117,8 +117,9 @@ test('the request: cached system prompt and conversation, effort, fallback, stri
   assert.equal(body.stream, true);
   assert.equal(body.max_tokens, A.MAX_TOKENS);
   assert.deepEqual(body.output_config, { effort: A.DEFAULT_EFFORT });
-  assert.deepEqual(body.cache_control, { type: 'ephemeral' });
-  assert.deepEqual(body.system[0].cache_control, { type: 'ephemeral' });
+  // Kept an hour, so a follow-up after a pause still reads the history from the cache
+  assert.deepEqual(body.cache_control, { type: 'ephemeral', ttl: '1h' });
+  assert.deepEqual(body.system[0].cache_control, { type: 'ephemeral', ttl: '1h' });
   assert.equal(body.fallbacks, 'default');
   assert.match(headers.get('anthropic-beta') || '', /server-side-fallback-2026-07-01/);
   assert.match(url, /\/v1\/messages/);
@@ -139,7 +140,16 @@ test('Haiku 5.5: effort, no fallback; an older model: neither, nor automatic cac
   const older = (await ask([reply({ text: 'ok' })], { model: 'claude-haiku-4-5' })).requests[0];
   assert.equal(older.body.output_config, undefined);
   assert.equal(older.body.cache_control, undefined);
-  assert.deepEqual(older.body.system[0].cache_control, { type: 'ephemeral' });
+  assert.deepEqual(older.body.system[0].cache_control, { type: 'ephemeral', ttl: '1h' });
+});
+
+test('usage: hour-long cache writes are counted apart, for their price', { skip }, async () => {
+  const { result } = await ask([reply({
+    text: 'ok',
+    usage: { cache_creation_input_tokens: 900, cache_creation: { ephemeral_1h_input_tokens: 700, ephemeral_5m_input_tokens: 200 } },
+  })]);
+  assert.equal(result.usage.cacheWrite, 900);
+  assert.equal(result.usage.cacheWriteLong, 700);
 });
 
 test('history: sent back exactly as stored, the new turn only appended', { skip }, async () => {

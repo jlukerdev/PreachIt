@@ -230,7 +230,10 @@ export interface ChatUsage {
   input: number;
   output: number;
   cacheRead: number;
+  /** every token written to the cache */
   cacheWrite: number;
+  /** the part of cacheWrite kept for an hour (missing in chats from before 2.5) */
+  cacheWriteLong?: number;
   examineInput: number;
   examineOutput: number;
 }

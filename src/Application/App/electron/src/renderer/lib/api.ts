@@ -94,6 +94,10 @@ interface ElectronAPI {
     rename(id: string, title: string): Promise<IpcResult<Conversation>>;
     delete(id: string): Promise<IpcResult<boolean>>;
     deleteAll(): Promise<IpcResult<number>>;
+    /** one finished answer as Markdown, to the clipboard */
+    copyAnswer(id: string, turnIndex: number): Promise<IpcResult<boolean>>;
+    /** the chat as a Markdown file: the path saved to, or null if cancelled */
+    export(id: string): Promise<IpcResult<string | null>>;
   };
   onChatEvent(callback: (event: ChatEvent) => void): Unsubscribe;
   database: {
@@ -210,6 +214,8 @@ export const chats = {
   rename: (id: string, title: string) => unwrap(bridge().chat.rename(id, title)),
   delete: (id: string) => unwrap(bridge().chat.delete(id)),
   deleteAll: () => unwrap(bridge().chat.deleteAll()),
+  copyAnswer: (id: string, turnIndex: number) => unwrap(bridge().chat.copyAnswer(id, turnIndex)),
+  exportChat: (id: string) => unwrap(bridge().chat.export(id)),
 };
 
 /** Query layer (read) and sermon writes, unwrapped */

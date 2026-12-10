@@ -12,6 +12,7 @@
 const { chatStatus, chatOffError } = require('./availability');
 const { emptyUsage } = require('./store');
 const { runChat } = require('./agent');
+const { sermonLabeller, answerMarkdown, chatMarkdown, fileNameFor } = require('./markdown');
 
 const DEFAULT_CHAT_MODEL = 'claude-opus-5-5';
 const DEFAULT_EXAMINE_MODEL = 'claude-haiku-5-5';
@@ -222,6 +223,20 @@ function createChatService({ loadConfig, store, emit, createClient, database = (
     deleteAll: () => wrap(() => {
       if (running) cancel(running);
       return store.removeAll();
+    }),
+    /** One finished answer as Markdown (Copy answer), sermons written out by title */
+    answerMarkdown: (id, turnIndex) => wrap(() => {
+      const conversation = store.get(id);
+      if (!conversation) throw new Error('That chat no longer exists');
+      const turn = Number.isInteger(turnIndex) ? conversation.turns[turnIndex] : null;
+      if (!turn || !turn.answer) throw new Error('There is no answer to copy');
+      return answerMarkdown(turn.answer, sermonLabeller(database));
+    }),
+    /** The whole chat as Markdown (Export chat): {fileName, markdown} */
+    chatMarkdown: (id) => wrap(() => {
+      const conversation = store.get(id);
+      if (!conversation) throw new Error('That chat no longer exists');
+      return { fileName: fileNameFor(conversation.title), markdown: chatMarkdown(conversation, sermonLabeller(database)) };
     }),
   };
 }

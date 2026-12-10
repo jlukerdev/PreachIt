@@ -33,7 +33,7 @@ function reply({ text, tools = [], stop, usage = {}, thinking = false } = {}) {
     message: {
       id: `msg_${++counter}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [],
       stop_reason: null, stop_sequence: null,
-      usage: { input_tokens: u.input_tokens, output_tokens: 1, cache_read_input_tokens: u.cache_read_input_tokens, cache_creation_input_tokens: u.cache_creation_input_tokens },
+      usage: { input_tokens: u.input_tokens, output_tokens: 1, cache_read_input_tokens: u.cache_read_input_tokens, cache_creation_input_tokens: u.cache_creation_input_tokens, ...(u.cache_creation ? { cache_creation: u.cache_creation } : {}) },
     },
   }];
   let index = 0;
