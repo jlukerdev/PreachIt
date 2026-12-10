@@ -57,3 +57,23 @@ The example searches on the Search screen are useful, but there is no way to get
 - Check GitHub for new releases and tell the user when one is available.
 - An option to include prereleases (the ones published from `main`), so a user can opt in to test builds.
 - Installing the update from within the app is part of this.
+
+### Preaching transcripts
+
+- A way to capture the full text of a preaching transcript and store it with the sermon in the index.
+- To decide when planned: where transcripts come from (pasted, imported from a file, or fetched from a linked video), and whether they are searchable alongside the document body text.
+
+### Video links
+
+- Add a link to the video of a sermon (YouTube, Facebook, etc.), stored with the sermon and opened from its detail page.
+- Possibly a natural home for fetching a transcript later.
+
+### Batch indexing
+
+- Indexing runs in batches when there are a large number of documents to index, instead of one long run.
+- To decide when planned: batch size, whether a batch can be paused and resumed, and how progress and cost (for Claude analysis) are shown across batches.
+
+### More document formats
+
+- Parse document formats other than Word (.docx).
+- May include cloud parsing through the agent API for formats that are hard to read locally.
