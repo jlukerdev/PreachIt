@@ -251,6 +251,17 @@ app.on('ready', async () => {
   }
 });
 
+// Quitting while Claude answers: stop it and save what there is first
+let chatSavedForQuit = false;
+app.on('before-quit', (event) => {
+  if (chatSavedForQuit || !chatService.isRunning()) return;
+  event.preventDefault();
+  chatSavedForQuit = true;
+  chatService.stop();
+  const timeout = new Promise((resolve) => setTimeout(resolve, 3000));
+  Promise.race([chatService.idle(), timeout]).finally(() => app.quit());
+});
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
@@ -854,6 +865,15 @@ const chatService = createChatService({
   loadConfig: () => configManager.load(),
   store: createChatStore(path.join(configManager.configDir, 'chats')),
   emit: (event) => sendToWindow('chat-event', event),
+  createClient: (apiKey) => {
+    const Anthropic = require('@anthropic-ai/sdk').default;
+    return new Anthropic({ apiKey });
+  },
+  // Every tool call checks the file first, as the database IPC calls do
+  database: () => {
+    refreshDatabaseFile();
+    return databaseService;
+  },
 });
 
 ipcMain.handle('chat:send', async (event, payload) => chatService.send(payload));

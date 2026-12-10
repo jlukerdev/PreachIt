@@ -1,6 +1,6 @@
 # Preach It: Ask Your Library (AI Chat) Plan
 
-**Date:** 2026-12-09 · **Status:** In progress (Phases 1–4 done) · tasks in [§6](#6-phases-and-tasks)
+**Date:** 2026-12-09 · **Status:** In progress (Phases 1–5 done) · tasks in [§6](#6-phases-and-tasks)
 
 An in-app chat where the user asks questions about their own sermon library in plain words, and Claude answers by searching and reading the local database through tools. Examples:
 
@@ -190,13 +190,13 @@ The chat needs Claude, so it is off until the user turns it on, and it disappear
 
 ### Phase 5: The agent loop, storage and IPC
 
-- [ ] **5.1 Check the SDK** (installed `@anthropic-ai/sdk` ^1.17): `client.beta.messages.toolRunner` with `betaTool` from `@anthropic-ai/sdk/helpers/beta/json-schema`, its streaming mode, passing `betas` and `fallbacks: "default"` (`server-side-fallback-2026-07-01`) through it, and `signal`. Upgrade the SDK in this task if any of these are missing; fall back to a manual loop only if the runner can't stream.
-- [ ] **5.2 `src/main/chat/agent.js`**: `runChat({apiKey, model, history, question, svc, emit, signal})` as sketched in [§3](#3-the-agent-loop): `output_config.effort: 'medium'`, `max_iterations: 25`, cached system prompt and tools, streamed text as `chat-event {type: 'text'}`, `activity` per tool call, `done` with usage totals. Check `stop_reason` (`refusal`, `max_tokens`) before treating a turn as the answer.
-- [ ] **5.3 System prompt** (`src/main/chat/system-prompt.js`) per the outline in §3: stable text only, `[[sermon:<id>]]` citations, never invent a sermon, date or quote.
-- [ ] **5.4 Storage** (`src/main/chat/store.js`): one JSON file per conversation under `<configDir>/chats/` (`{id, title, createdAt, updatedAt, model, messages, usage}`), written atomically. Messages are appended exactly as the API returned them (full `content`, thinking blocks included) and never edited: Opus 5.5's thinking is tied to the conversation. Title from the first question.
-- [ ] **5.5 IPC** in `main.js`: `chat:send` (gated, 1.6; one running conversation at a time), `chat:stop`, `chat:list`, `chat:get`, `chat:delete`, `chat:deleteAll`, and the `chat-event` push channel (`{conversationId, type, …}`). Add them to `preload.js` and `lib/api.ts`; the preload/main channel test must still pass. The API key goes from `configManager` straight to the SDK client in main, never over IPC.
-- [ ] **5.6 Errors:** the SDK's typed errors become a clear `chat-event {type: 'error'}`: `AuthenticationError` "The API key was refused (Settings › AI)", `RateLimitError`, `APIConnectionError`, refusal. An auth failure doesn't hide the chat; it says what to fix.
-- [ ] **5.7 Tests** with a stubbed Anthropic client: scripted tool calls → the expected event sequence; stop mid-loop; refusal and `max_tokens`; history round-trips unchanged; `chat:send` refused for each unavailable reason; a running chat aborted when Claude is turned off (1.7).
+- [x] **5.1 Check the SDK** (installed `@anthropic-ai/sdk` ^1.17): `client.beta.messages.toolRunner` with `betaTool` from `@anthropic-ai/sdk/helpers/beta/json-schema`, its streaming mode, passing `betas` and `fallbacks: "default"` (`server-side-fallback-2026-07-01`) through it, and `signal`. Upgrade the SDK in this task if any of these are missing; fall back to a manual loop only if the runner can't stream. *Done: 1.17 has all of it (streaming, `betas`/`fallbacks` passed through, `signal` reaching the tools); no upgrade. The runner is used with `thread: false`, so the whole conversation is sent each step and nothing is kept on Anthropic's servers between steps; the prompt cache keeps that cheap.*
+- [x] **5.2 `src/main/chat/agent.js`**: `runChat({apiKey, model, history, question, svc, emit, signal})` as sketched in [§3](#3-the-agent-loop): `output_config.effort: 'medium'`, `max_iterations: 25`, cached system prompt and tools, streamed text as `chat-event {type: 'text'}`, `activity` per tool call, `done` with usage totals. Check `stop_reason` (`refusal`, `max_tokens`) before treating a turn as the answer.
+- [x] **5.3 System prompt** (`src/main/chat/system-prompt.js`) per the outline in §3: stable text only, `[[sermon:<id>]]` citations, never invent a sermon, date or quote.
+- [x] **5.4 Storage** (`src/main/chat/store.js`): one JSON file per conversation under `<configDir>/chats/` (`{id, title, createdAt, updatedAt, model, messages, usage}`), written atomically. Messages are appended exactly as the API returned them (full `content`, thinking blocks included) and never edited: Opus 5.5's thinking is tied to the conversation. Title from the first question.
+- [x] **5.5 IPC** in `main.js`: `chat:send` (gated, 1.6; one running conversation at a time), `chat:stop`, `chat:list`, `chat:get`, `chat:delete`, `chat:deleteAll`, and the `chat-event` push channel (`{conversationId, type, …}`). Add them to `preload.js` and `lib/api.ts`; the preload/main channel test must still pass. The API key goes from `configManager` straight to the SDK client in main, never over IPC.
+- [x] **5.6 Errors:** the SDK's typed errors become a clear `chat-event {type: 'error'}`: `AuthenticationError` "The API key was refused (Settings › AI)", `RateLimitError`, `APIConnectionError`, refusal. An auth failure doesn't hide the chat; it says what to fix.
+- [x] **5.7 Tests** with a stubbed Anthropic client: scripted tool calls → the expected event sequence; stop mid-loop; refusal and `max_tokens`; history round-trips unchanged; `chat:send` refused for each unavailable reason; a running chat aborted when Claude is turned off (1.7).
 
 ### Phase 6: The interface
 
