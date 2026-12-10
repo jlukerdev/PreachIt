@@ -14,7 +14,7 @@ Work happens on `feature/v2.5.1`, one commit per task, in one pull request into 
 ## Phase 1: Settings tabs
 
 1. **Tabs in the address.** `#/settings/general`, `#/settings/library`, `#/settings/ai`; `#/settings` alone is General. The tab is a route segment beside the existing subpages (`topics`, `locations`, `layout`), so Back/Forward and the sidebar's "back to where you left it" work for tabs too. Uses the `Tabs` component.
-2. **Links.** Every link into a part of Settings goes to its tab: the chat's **Open Settings** and Settings → Topics' "turn on Claude" link to `#/settings/ai` (the `?section=ai` scroll is retired), Indexing's Claude line to `#/settings/ai`, the Library status "choose your sermon folder" link to `#/settings/library`. The Topics, Locations and Layout breadcrumbs read **Settings › Library › …** and go back to the Library tab.
+2. **Links.** Every link into a part of Settings goes to its tab: the chat's **Open Settings** and Settings → Topics' "turn on Claude" link to `#/settings/ai` (the `?section=ai` scroll is retired), Indexing's Claude line to `#/settings/ai`, the Library status "choose your sermon folder" link, the library screens' **Open Settings** and setup's **Skip setup** to `#/settings/library`. Arrow keys in the tab list replace the history entry; a click adds one. The Topics, Locations and Layout breadcrumbs read **Settings › Library › …** and go back to the Library tab.
 3. **Tidy each tab.**
    - General: Theme; Keyboard shortcuts; About (version, schema) as plain rows.
    - Library: Sermon folder and Database first (where the library is), then Layout, Topics and Locations as one "Organize" group of summary rows, each with its action button, so the three subpages read as one set.
