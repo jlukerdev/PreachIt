@@ -8,12 +8,11 @@ What is planned after 2.5.0. This page captures intent only: what we want and wh
 
 The AI chat (`feature/ask-your-library`, plan in [ai-chat-plan.md](ai-chat-plan.md)) has an open PR and ships in v-next.
 
-### Release branching
+### Release branching (done)
 
-- `main` becomes the mainline development branch.
-- A new `release` branch carries released versions.
-- GitHub Actions build **prerelease** versions from `main` and **release** versions from `release`.
-- Today a push to `main` with an unreleased `package.json` version publishes a release (see `BUILD_INSTRUCTIONS.md`); that behaviour moves to `release`.
+- `main` is the mainline development branch; the `release` branch carries released versions.
+- GitHub Actions publish a **prerelease** (`v<version>-pre.<run number>`) on every push to `main`, and a **release** (`v<version>`) when a push to `release` has a version with no release yet. See `BUILD_INSTRUCTIONS.md`.
+- Still open: protect the `release` branch on GitHub, and decide whether old prereleases get pruned.
 
 ### Settings cleanup
 
