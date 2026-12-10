@@ -6,6 +6,7 @@ import type {
   AppConfig,
   ChatEvent,
   ChatSummary,
+  SuggestedQuestions,
   Conversation,
   AppInfo,
   BookStat,
@@ -98,6 +99,8 @@ interface ElectronAPI {
     copyAnswer(id: string, turnIndex: number): Promise<IpcResult<boolean>>;
     /** the chat as a Markdown file: the path saved to, or null if cancelled */
     export(id: string): Promise<IpcResult<string | null>>;
+    /** example questions written for this library by Claude (one billed request) */
+    suggestQuestions(): Promise<IpcResult<SuggestedQuestions> & { reason?: 'off' | 'claude-off' | 'no-key' }>;
   };
   onChatEvent(callback: (event: ChatEvent) => void): Unsubscribe;
   database: {

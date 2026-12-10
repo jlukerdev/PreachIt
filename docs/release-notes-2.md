@@ -73,9 +73,10 @@ Command-line passes run as `python src/Application/Indexer/sermon_indexer.py <se
 
 **2.5.0**
 - **Ask your library**: a chat where you ask about your sermons in plain words ("Have I already used the prodigal son as an illustration?", "Which parts of 1 Peter have I never preached?") and Claude answers by searching and reading the library, citing each sermon as a link to it. It shows what it looked at while it works, and each answer's tokens and estimated cost.
-- It is off until you turn it on in Settings → AI → **Ask your library**, and it needs Claude turned on and an API key. Then **Ask** appears in the sidebar (⌘7) and in ⌘K ("Ask about…").
+- It is off until you turn it on in Settings → AI → **Ask your library**, and it needs Claude turned on and an API key. Then **Ask** appears in the sidebar under Overview (⌘7) and in ⌘K ("Ask about…").
 - What the chat reads to answer (summaries, passages and sermon text) is sent to Anthropic. Nothing is written to your library: the chat only reads it.
 - Answers use Claude Opus 5.5 by default (**Chat model**); checking many sermons at once uses Claude Haiku 5.5 (**Model for checking many sermons**). On a copy of the real library a question cost between $0.04 and $0.40 (most under $0.20) and took 10–40 seconds; each answer shows its own cost.
+- Not sure what to ask? On a new chat, **Suggest questions** has Claude look over your library (its topics, series and years) and suggest questions that show what the chat can do; click one to ask it. Each suggestion costs one short request, shown with its cost.
 - Each answer ends with two or three suggested follow-up questions: click one to ask it. A follow-up builds on the whole chat so far; **New chat** starts over.
 - **Copy answer** puts an answer on the clipboard as Markdown, and **Export chat** saves the whole chat as a Markdown file; both write each cited sermon out as its title and year.
 - A chat keeps what it has read cached for an hour, so a follow-up after a pause costs much less than the first question.

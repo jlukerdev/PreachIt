@@ -121,7 +121,7 @@ Still to add on top of the sketch:
 - **Sermon links:** the renderer parses `[[sermon:123]]` into a link component to `#/sermons/123` showing the sermon's title. No `{@html}`/`innerHTML`; render markdown with a safe component-based renderer (or plain paragraphs and lists to start). The security grep and CSP must still pass.
 - Conversation list (rename, delete), Stop button, "New chat".
 - A per-answer usage line (tokens, estimated cost) from `response.usage`, totalled across the loop.
-- Empty state with example questions; a one-line privacy note.
+- Empty state with example questions; a one-line privacy note. *(Since changed: the fixed examples became **Suggest questions**, which asks Claude for questions written for this library.)*
 - Vitest suites against the stubbed `window.electronAPI` (wrapped in `ipcLike()`).
 
 ## 5. Cost (measured 2026-12-09, Phase 7)

@@ -19,6 +19,7 @@
   import Square from '@lucide/svelte/icons/square';
   import Copy from '@lucide/svelte/icons/copy';
   import Download from '@lucide/svelte/icons/download';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
   import TopBar from '../lib/shell/TopBar.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import Button from '../lib/components/Button.svelte';
@@ -32,13 +33,13 @@
   import ChatActivity from '../lib/domain/ChatActivity.svelte';
   import LibraryState from './LibraryState.svelte';
   import { bridge, chats } from '../lib/api';
-  import { EXAMPLE_QUESTIONS, chatOffMessage, splitFollowUps, usageLine } from '../lib/chat';
+  import { chatOffMessage, splitFollowUps, usageLine } from '../lib/chat';
   import { app, reloadConfig } from '../lib/stores/app.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
   import { href, navigate, route, setQuery } from '../lib/router.svelte';
   import { formatDateTime } from '../lib/format';
-  import type { ChatActivity as Activity, ChatEvent, ChatSummary, ChatTurn, Conversation } from '../lib/types';
+  import type { ChatActivity as Activity, ChatEvent, ChatSummary, ChatTurn, Conversation, SuggestedQuestions } from '../lib/types';
 
   // active: whether the view is showing (the shell keeps it mounted)
   let { active }: { active: boolean } = $props();
@@ -163,6 +164,35 @@
       await bridge().chat.stop(id);
     } catch (e) {
       toast.error(`Couldn’t stop the answer: ${(e as Error).message}`);
+    }
+  }
+
+  // ---- Suggested questions (an empty chat): Claude writes them for this library
+  let suggestions = $state<SuggestedQuestions | null>(null);
+  let suggesting = $state(false);
+  let suggestError = $state<string | null>(null);
+  const suggestionCost = $derived(
+    suggestions
+      ? usageLine({ input: suggestions.usage.input, output: suggestions.usage.output, cacheRead: 0, cacheWrite: 0, examineInput: 0, examineOutput: 0 }, suggestions.model)
+      : '',
+  );
+
+  async function suggestQuestions() {
+    if (suggesting) return;
+    suggesting = true;
+    suggestError = null;
+    try {
+      const result = await bridge().chat.suggestQuestions();
+      if (!result.success) {
+        suggestError = result.reason ? chatOffMessage(result.reason) : result.error;
+        if (result.reason) void reloadConfig();
+        return;
+      }
+      suggestions = result.data;
+    } catch (e) {
+      suggestError = (e as Error).message;
+    } finally {
+      suggesting = false;
     }
   }
 
@@ -405,11 +435,31 @@
             <EmptyState icon={MessagesSquare} title="Ask your library">
               Ask questions about your sermons in plain words.
               {#snippet actions()}
-                <ul class="examples" aria-label="Example questions">
-                  {#each EXAMPLE_QUESTIONS as example (example)}
-                    <li><button type="button" class="example" onclick={() => ask(example)} disabled={sending || running || busyElsewhere}>{example}</button></li>
-                  {/each}
-                </ul>
+                <div class="suggest">
+                  {#if suggestions}
+                    <ul class="examples" aria-label="Suggested questions">
+                      {#each suggestions.questions as suggestion (suggestion.question)}
+                        <li>
+                          <button type="button" class="example" onclick={() => ask(suggestion.question)} disabled={sending || running || busyElsewhere}>
+                            <span class="example-question">{suggestion.question}</span>
+                            {#if suggestion.shows}<span class="example-shows">{suggestion.shows}</span>{/if}
+                          </button>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                  {#if suggestError}<InlineAlert kind="danger" live>{suggestError}</InlineAlert>{/if}
+                  <div class="suggest-row">
+                    <Button icon={Sparkles} variant={suggestions ? 'ghost' : 'secondary'} onclick={suggestQuestions} disabled={suggesting}>
+                      {suggesting ? 'Thinking of questions…' : suggestions ? 'Suggest others' : 'Suggest questions'}
+                    </Button>
+                    {#if suggestionCost}<span class="usage tabular">{suggestionCost}</span>{/if}
+                  </div>
+                  {#if !suggestions && !suggesting}
+                    <p class="suggest-hint">Not sure what to ask? Claude can look over your library and suggest questions that show what it can do.</p>
+                  {/if}
+                  {#if suggesting}<p class="visually-hidden" role="status">Claude is suggesting questions</p>{/if}
+                </div>
               {/snippet}
             </EmptyState>
           {:else}
@@ -622,6 +672,36 @@
   }
   .usage {
     margin: 0;
+    font-size: var(--text-11);
+    color: var(--text-tertiary);
+  }
+  .suggest {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    width: min(560px, 100%);
+  }
+  .suggest .examples {
+    width: 100%;
+  }
+  .suggest-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+  .suggest-hint {
+    margin: 0;
+    font-size: var(--text-12);
+    color: var(--text-secondary);
+    text-align: center;
+  }
+  .example-question {
+    display: block;
+  }
+  .example-shows {
+    display: block;
+    margin-top: 2px;
     font-size: var(--text-11);
     color: var(--text-tertiary);
   }

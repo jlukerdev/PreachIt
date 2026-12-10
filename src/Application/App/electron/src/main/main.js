@@ -884,6 +884,7 @@ ipcMain.handle('chat:get', async (event, id) => chatService.get(id));
 ipcMain.handle('chat:rename', async (event, id, title) => chatService.rename(id, title));
 ipcMain.handle('chat:delete', async (event, id) => chatService.delete(id));
 ipcMain.handle('chat:deleteAll', async () => chatService.deleteAll());
+ipcMain.handle('chat:suggestQuestions', async () => chatService.suggestQuestions());
 // Copy answer: the Markdown goes to the clipboard from here
 ipcMain.handle('chat:copyAnswer', async (event, id, turnIndex) => {
   const result = chatService.answerMarkdown(id, turnIndex);

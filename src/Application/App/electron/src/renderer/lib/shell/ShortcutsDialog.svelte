@@ -14,9 +14,8 @@
       name: 'Everywhere',
       items: [
         [join('K'), 'Search (the Search page’s box when it is open)'],
-        chatStatus(app.config).available
-          ? [`${join('1')} – ${join('7')}`, 'Overview, Search, Scriptures, Topics, Sermons, Series, Ask']
-          : [`${join('1')} – ${join('6')}`, 'Overview, Search, Scriptures, Topics, Sermons, Series'],
+        [`${join('1')} – ${join('6')}`, 'Overview, Search, Scriptures, Topics, Sermons, Series'],
+        ...(chatStatus(app.config).available ? [[join('7'), 'Ask']] : []),
         [join(','), 'Settings'],
         [`${join('[')}  ${join(']')}`, 'Back / forward'],
         [join('/'), 'This list'],

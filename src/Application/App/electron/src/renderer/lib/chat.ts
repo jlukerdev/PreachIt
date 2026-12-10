@@ -322,10 +322,3 @@ export function citedSermons(text: string): number[] {
   return ids;
 }
 
-export const EXAMPLE_QUESTIONS = [
-  'Have I already used the prodigal son as an illustration?',
-  'Which sermons dealt with grief without using the word?',
-  'How has my teaching on the Sabbath changed over the years?',
-  'Which parts of 1 Peter have I never preached?',
-  'Find three sermons I could build on for an Advent series on waiting.',
-];

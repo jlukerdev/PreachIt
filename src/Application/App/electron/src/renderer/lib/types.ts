@@ -238,6 +238,14 @@ export interface ChatUsage {
   examineOutput: number;
 }
 
+/** "Suggest questions": example questions Claude wrote for this library */
+export interface SuggestedQuestions {
+  questions: { question: string; shows: string }[];
+  /** the one request's tokens, at the chat model's prices */
+  usage: { input: number; output: number };
+  model: string;
+}
+
 /** One tool call while answering, as the activity lines show it */
 export interface ChatActivity {
   /** the tool call's id */

@@ -127,6 +127,8 @@ describe('where the chat shows', () => {
   it('mainNav adds Ask (⌘7) only when available', () => {
     expect(mainNav(config()).map((n) => n.name)).toContain('ask');
     expect(mainNav(config()).find((n) => n.name === 'ask')?.shortcut).toBe('7');
+    // Under Overview in the sidebar; the other pages keep their digits
+    expect(mainNav(config()).map((n) => `${n.name}:${n.shortcut}`)).toEqual(['overview:1', 'ask:7', 'search:2', 'scriptures:3', 'topics:4', 'sermons:5', 'series:6']);
     for (const [, overrides] of FAILING) expect(mainNav(config(overrides)).map((n) => n.name)).not.toContain('ask');
   });
 

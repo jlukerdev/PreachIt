@@ -11,7 +11,8 @@
 
 const { chatStatus, chatOffError } = require('./availability');
 const { emptyUsage } = require('./store');
-const { runChat } = require('./agent');
+const { runChat, describeError } = require('./agent');
+const { suggestQuestions } = require('./suggest');
 const { sermonLabeller, answerMarkdown, chatMarkdown, fileNameFor } = require('./markdown');
 
 const DEFAULT_CHAT_MODEL = 'claude-opus-5-5';
@@ -34,8 +35,9 @@ const nonEmpty = (value, fallback) => (typeof value === 'string' && value.trim()
  * @param {(apiKey: string) => any} [deps.createClient]  an Anthropic client for the key
  * @param {() => any} [deps.database]    the open DatabaseService after checking the file, or null
  * @param {typeof runChat} [deps.run]    the tool loop (tests replace it)
+ * @param {typeof suggestQuestions} [deps.suggest]  example questions (tests replace it)
  */
-function createChatService({ loadConfig, store, emit, createClient, database = () => null, run = runChat }) {
+function createChatService({ loadConfig, store, emit, createClient, database = () => null, run = runChat, suggest = suggestQuestions }) {
   /** The conversation being answered: {conversationId, controller, deleted, done} */
   let running = null;
 
@@ -224,6 +226,22 @@ function createChatService({ loadConfig, store, emit, createClient, database = (
       if (running) cancel(running);
       return store.removeAll();
     }),
+    /**
+     * chat:suggestQuestions → {questions: [{question, shows}], usage, model}:
+     * example questions written for this library, on the chat model. Gated
+     * like send; nothing is stored.
+     */
+    suggestQuestions: async () => {
+      const refused = gate();
+      if (refused) return refused;
+      const config = loadConfig();
+      const model = nonEmpty(config.chatModel, DEFAULT_CHAT_MODEL);
+      try {
+        return ok(await suggest({ client: createClient(config.apiKey), model, database }));
+      } catch (error) {
+        return fail(describeError(error, model));
+      }
+    },
     /** One finished answer as Markdown (Copy answer), sermons written out by title */
     answerMarkdown: (id, turnIndex) => wrap(() => {
       const conversation = store.get(id);

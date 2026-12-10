@@ -63,6 +63,17 @@ const api = {
     deleteAll: vi.fn(async () => ({ success: true, data: 1 })),
     copyAnswer: vi.fn(async () => ({ success: true, data: true })),
     export: vi.fn(async () => ({ success: true, data: '/Users/me/Documents/Grace.md' })),
+    suggestQuestions: vi.fn(async (): Promise<unknown> => ({
+      success: true,
+      data: {
+        questions: [
+          { question: 'Have I used the story of the lost sheep before?', shows: 'Finds a reused illustration' },
+          { question: 'Which parts of Romans have I never preached?', shows: 'Scripture gaps' },
+        ],
+        usage: { input: 4000, output: 500 },
+        model: 'claude-opus-5-5',
+      },
+    })),
   },
   v2: {
     sermonDetail: vi.fn(async (id: number) => ({
@@ -213,7 +224,7 @@ describe('ChatActivity', () => {
 });
 
 describe('the Ask view', () => {
-  it('empty: the example questions and the privacy note; asking sends the question', async () => {
+  it('empty: the privacy note, no fixed examples; asking sends the question', async () => {
     await renderAsk();
     expect(screen.getByText('Ask questions about your sermons in plain words.')).toBeTruthy();
     expect(screen.getByText(/is sent to Anthropic/)).toBeTruthy();
@@ -222,11 +233,29 @@ describe('the Ask view', () => {
     await fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(api.chat.send).toHaveBeenCalledWith({ conversationId: null, question: 'Have I preached on hope?' }));
     await waitFor(() => expect(route.query.chat).toBe('bbbb-2222'));
-    // An example question is asked straight away
-    cleanup();
+    expect(api.chat.suggestQuestions).not.toHaveBeenCalled(); // only when asked for
+  });
+
+  it('Suggest questions: Claude’s questions for this library, with what each shows and the cost; one is asked on a click', async () => {
     await renderAsk();
-    await fireEvent.click(screen.getByRole('button', { name: /prodigal son/ }));
-    await waitFor(() => expect(api.chat.send).toHaveBeenLastCalledWith({ conversationId: null, question: 'Have I already used the prodigal son as an illustration?' }));
+    expect(screen.queryByRole('list', { name: 'Suggested questions' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Suggest questions' }));
+    const list = await screen.findByRole('list', { name: 'Suggested questions' });
+    expect(api.chat.suggestQuestions).toHaveBeenCalledTimes(1);
+    expect(within(list).getByText('Finds a reused illustration')).toBeTruthy();
+    // Opus 5.5: 4000×4 + 500×20 per million = $0.026
+    expect(screen.getByText('4,500 tokens · about $0.03')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Suggest others' })).toBeTruthy();
+    await fireEvent.click(within(list).getByRole('button', { name: /lost sheep/ }));
+    await waitFor(() => expect(api.chat.send).toHaveBeenCalledWith({ conversationId: null, question: 'Have I used the story of the lost sheep before?' }));
+  });
+
+  it('Suggest questions refused or failing: says why', async () => {
+    api.chat.suggestQuestions.mockImplementationOnce(async () => ({ success: false, error: 'Anthropic’s rate limit was reached: wait a minute, then ask again' }));
+    await renderAsk();
+    await fireEvent.click(screen.getByRole('button', { name: 'Suggest questions' }));
+    expect(await screen.findByText(/rate limit was reached/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Suggest questions' })).toBeTruthy();
   });
 
   it('Shift+Enter doesn’t send', async () => {

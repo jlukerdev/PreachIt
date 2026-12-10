@@ -82,7 +82,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     delete: (id) => ipcRenderer.invoke('chat:delete', id),
     deleteAll: () => ipcRenderer.invoke('chat:deleteAll'),
     copyAnswer: (id, turnIndex) => ipcRenderer.invoke('chat:copyAnswer', id, turnIndex),
-    export: (id) => ipcRenderer.invoke('chat:export', id)
+    export: (id) => ipcRenderer.invoke('chat:export', id),
+    suggestQuestions: () => ipcRenderer.invoke('chat:suggestQuestions')
   },
   // A conversation's progress: {conversationId, type, …} (lib/api.ts ChatEvent)
   onChatEvent: (callback) => subscribe('chat-event', callback),

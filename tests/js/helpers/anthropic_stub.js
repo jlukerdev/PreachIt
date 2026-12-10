@@ -63,6 +63,19 @@ function reply({ text, tools = [], stop, usage = {}, thinking = false } = {}) {
   return { status: 200, body: sse(events), headers: { 'content-type': 'text/event-stream' } };
 }
 
+/** A whole (not streamed) reply, for messages.create without stream */
+function message({ text, stop = 'end_turn', usage = {} } = {}) {
+  return {
+    status: 200,
+    body: JSON.stringify({
+      id: `msg_${++counter}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5',
+      content: text ? [{ type: 'text', text }] : [], stop_reason: stop, stop_sequence: null,
+      usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...usage },
+    }),
+    headers: { 'content-type': 'application/json' },
+  };
+}
+
 function httpError(status, message = 'error', type = 'api_error') {
   return {
     status,
@@ -93,4 +106,4 @@ function stubAnthropic(script) {
   return { client, requests, remaining: () => queue.length };
 }
 
-module.exports = { stubAnthropic, reply, httpError };
+module.exports = { stubAnthropic, reply, message, httpError };
