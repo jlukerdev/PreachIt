@@ -1,6 +1,6 @@
 # Preach It: Ask Your Library (AI Chat) Plan
 
-**Date:** 2026-12-09 · **Status:** In progress (Phases 1–6 done) · tasks in [§6](#6-phases-and-tasks)
+**Date:** 2026-12-09 · **Status:** In progress (Phases 1–7 done) · tasks in [§6](#6-phases-and-tasks)
 
 An in-app chat where the user asks questions about their own sermon library in plain words, and Claude answers by searching and reading the local database through tools. Examples:
 
@@ -124,17 +124,29 @@ Still to add on top of the sketch:
 - Empty state with example questions; a one-line privacy note.
 - Vitest suites against the stubbed `window.electronAPI` (wrapped in `ipcLike()`).
 
-## 5. Cost (estimates, not measured)
+## 5. Cost (measured 2026-12-09, Phase 7)
 
 | | Price per million tokens (input / output) |
 |---|---|
-| Claude Opus 5.5 | $4 / $20; cache reads $0.20 |
+| Claude Opus 5.5 | $4 / $20; cache reads $0.20, cache writes $5 |
+| Claude Sonnet 5.5 | $2 / $10; cache reads $0.10, cache writes $2.50 |
 | Claude Haiku 5.5 | $0.10 / $0.50 |
 
-- System prompt and tool definitions are cached, so each loop step pays the cache-read price for them.
-- A quick lookup (2–3 tool calls): about a cent.
-- A deep question (10–20 tool calls, a few full reads, one `examine_sermons` over ~40 sermons): roughly $0.30–$1, mostly reading sermon text.
-- Measure real numbers on a copy of the library before choosing defaults (effort level, page size, `examine_sermons` cap).
+The five questions at the top, on a copy of the real library (about 270 sermons), Opus 5.5 at effort `medium` (`node tests/acceptance/chat.js`):
+
+| Question | Steps | Tool calls | Time | Cost (Haiku examines) | Cost (Sonnet examines) |
+|---|---|---|---|---|---|
+| Prodigal son as an illustration | 3 | 3 | 11–15 s | $0.06 | $0.04 |
+| Grief without the word | 7 | 9–10, one `examine_sermons` over 22–27 sermons | 38–41 s | $0.39 | $0.38 |
+| The Sabbath over the years | 6 | 11–12 | 20–23 s | $0.20 | $0.13 |
+| What of 1 Peter was never preached | 4 | 7 | 15–16 s | $0.06 | $0.06 |
+| Three sermons for an Advent series | 5 | 8–10, 3–4 full reads | 19–20 s | $0.12 | $0.10 |
+| **Total** | | | | **$0.83** | **$0.71** |
+
+- Almost no uncached input: each step pays cache reads for the conversation so far and a cache write for what it adds. Cache writes are most of the cost; output is the rest.
+- `examine_sermons` is cheap on Haiku 5.5: 27 sermons cost $0.006 (41k input tokens); on Sonnet 5.5, 22 sermons cost $0.09. The answers built on them said the same thing, so Haiku 5.5 stays the default. The run-to-run spread (Opus chooses its searches differently each time) is larger than the difference the examine model makes.
+- Every sermon the answers cited exists, quotes were from the text, and each answer said what it had searched when it found little.
+- The answer appears at the end: Opus writes little before its last step, so the first words arrive with the answer (11–41 s).
 
 ## 6. Phases and tasks
 
@@ -210,8 +222,8 @@ The chat needs Claude, so it is off until the user turns it on, and it disappear
 
 ### Phase 7: Measure on a copy and set defaults
 
-- [ ] **7.1** With `PREACHIT_CONFIG_DIR` pointing at a copy of the library, run the five example questions from the top of this document and record tool calls, tokens and cost per question.
-- [ ] **7.2** Set the defaults from the numbers: effort, `sermonText` page size, `examine_sermons` cap, concurrency and default `examineModel` (compare Haiku 5.5 with Sonnet 5.5 on the same questions), list caps. Answer the open questions in §7 that the numbers settle, and update §5 with measured costs.
+- [x] **7.1** With `PREACHIT_CONFIG_DIR` pointing at a copy of the library, run the five example questions from the top of this document and record tool calls, tokens and cost per question.
+- [x] **7.2** Set the defaults from the numbers: effort, `sermonText` page size, `examine_sermons` cap, concurrency and default `examineModel` (compare Haiku 5.5 with Sonnet 5.5 on the same questions), list caps. Answer the open questions in §7 that the numbers settle, and update §5 with measured costs. *Done: the defaults stand as built (effort `medium`, 12 000-character pages, at most 50 sermons per `examine_sermons` five at a time on Haiku 5.5, 25 steps); no question came near a cap.*
 
 ### Phase 8: Documentation and release
 
@@ -221,9 +233,9 @@ The chat needs Claude, so it is off until the user turns it on, and it disappear
 
 ## 7. Open questions
 
-- Should the chat be allowed to read full sermon text by default, or only summaries and snippets unless the user turns full text on?
-- Separate API usage cap or warning per conversation?
-- Effort default: `medium`, or `low` for quick lookups with a "Think harder" toggle?
+- ~~Should the chat be allowed to read full sermon text by default?~~ Yes: it reads few whole sermons (0–4 per question) and they are what make its answers specific; snippets and `examine_sermons` do most of the looking.
+- ~~Separate API usage cap or warning per conversation?~~ Not now: a question costs $0.04–$0.40, and each answer shows its cost. Revisit if long conversations grow expensive.
+- ~~Effort default?~~ `medium`: answers in 11–41 s, good enough that a "Think harder" toggle isn't needed yet.
 - Semantic search: the FTS index can't match meaning. Worth adding embeddings later (indexer computes them; `sqlite-vec` in the database)? Anthropic doesn't offer embeddings, so this needs another provider (e.g. Voyage AI) or a local model.
 
 ## Later: MCP server
