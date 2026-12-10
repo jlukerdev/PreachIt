@@ -46,3 +46,14 @@ The example searches on the Search screen are useful, but there is no way to get
 
 - Turn the Overview page into a set of widgets the user can place and arrange, with the layout saved.
 - Plan a set of new widgets that would be useful on it (to be brainstormed before building).
+
+### More AI ecosystems
+
+- Support AI ecosystems beyond Claude, and let the user choose which one to use.
+- Covers everything Claude does today: indexing analysis, topic consolidation and Ask your library.
+
+### Update check
+
+- Check GitHub for new releases and tell the user when one is available.
+- An option to include prereleases (the ones published from `main`), so a user can opt in to test builds.
+- Installing the update from within the app is part of this.
