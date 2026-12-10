@@ -21,6 +21,7 @@ import {
 } from '../../src/Application/App/electron/src/renderer/lib/chat';
 import { app } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
 import { route, startRouter } from '../../src/Application/App/electron/src/renderer/lib/router.svelte';
+import { runShortcut } from '../../src/Application/App/electron/src/renderer/lib/shortcuts';
 import { dialogs, settleConfirm } from '../../src/Application/App/electron/src/renderer/lib/stores/dialogs.svelte';
 import type { ChatEvent, ChatTurn, ChatUsage, Conversation } from '../../src/Application/App/electron/src/renderer/lib/types';
 
@@ -39,6 +40,15 @@ function turn(overrides: Partial<ChatTurn> = {}): ChatTurn {
 const CHAT: Conversation = {
   id: 'aaaa-1111', title: 'Have I preached on grace?', createdAt: '2026-12-09T10:00:00.000Z', updatedAt: '2026-12-09T10:00:30.000Z',
   model: 'claude-opus-5-5', messages: [], turns: [turn()], usage: USAGE,
+};
+
+// Enough of a sermon for its link and the detail pane
+const SERMON = {
+  id: 1, title: 'Called and Justified', filename: 'a.docx', filepath: 'Romans/a.docx', absolutePath: '/lib/Romans/a.docx', documentExists: true,
+  summary: 'Romans 8:30.', preachedDate: '2024-02-04', year: 2024, preachedLocation: 'OGBC',
+  indexed: { title: 'Called and Justified', summary: 'Romans 8:30.', preachedDate: '2024-02-04', preachedYear: 2024, preachedLocation: 'OGBC' },
+  edited: false, editedFields: [], archived: false, indexedAt: '2026-01-01T00:00:00Z', lastModified: null,
+  mainTexts: [], citations: [], topics: [], topicTags: [], topicsEdited: false, rawTopics: [], applicationPoints: [], tone: [], series: null,
 };
 
 let listener: ((event: ChatEvent) => void) | null = null;
@@ -78,7 +88,7 @@ const api = {
   v2: {
     sermonDetail: vi.fn(async (id: number) => ({
       success: true,
-      data: id === 1 ? { id: 1, title: 'Called and Justified', filename: 'a.docx', year: 2024, archived: false } : null,
+      data: id === 1 ? SERMON : null,
     })),
   },
 };
@@ -151,7 +161,7 @@ describe('the answer’s Markdown (lib/chat.ts)', () => {
   it('sermon links show the title and year; a missing sermon is “Unknown sermon”', async () => {
     render(ChatAnswer, { text: 'See [[sermon:1]] and [[sermon:99]].' });
     const link = await screen.findByRole('link', { name: /Called and Justified/ });
-    expect(link.getAttribute('href')).toBe('#/sermons?id=1');
+    expect(link.getAttribute('href')).toBe('#/sermons?id=1'); // outside the Ask view
     expect(link.textContent).toContain('(2024)');
     expect(await screen.findByText('Unknown sermon')).toBeTruthy();
   });
@@ -402,6 +412,27 @@ describe('the Ask view', () => {
     expect(screen.queryByRole('button', { name: 'Old suggestion?' })).toBeNull();
     await fireEvent.click(within(list).getByRole('button', { name: 'Which year?' }));
     await waitFor(() => expect(api.chat.send).toHaveBeenCalledWith({ conversationId: CHAT.id, question: 'Which year?' }));
+  });
+
+  it('a cited sermon opens in a pane beside the chat, not in Sermons; Close and Escape close it', async () => {
+    await renderAsk(`#/ask?chat=${CHAT.id}`);
+    const transcript = screen.getByRole('region', { name: 'Conversation' });
+    const link = await within(transcript).findByRole('link', { name: /Called and Justified/ });
+    expect(link.getAttribute('href')).toBe(`#/ask?chat=${CHAT.id}&sermon=1`);
+    await goTo(link.getAttribute('href')!);
+    const pane = await screen.findByRole('complementary', { name: 'Sermon details' });
+    expect(await within(pane).findByRole('heading', { name: 'Called and Justified' })).toBeTruthy();
+    expect(route.name).toBe('ask');
+    expect(link.getAttribute('aria-current')).toBe('true');
+    // the chat stays: the question is still there beside the pane
+    expect(within(transcript).getByText('Have I preached on grace?')).toBeTruthy();
+    await fireEvent.click(within(pane).getByRole('button', { name: 'Close details' }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Sermon details' })).toBeNull());
+    expect(route.query).toEqual({ chat: CHAT.id });
+    await goTo(`#/ask?chat=${CHAT.id}&sermon=1`);
+    await screen.findByRole('complementary', { name: 'Sermon details' });
+    expect(runShortcut('escape')).toBe(true);
+    await waitFor(() => expect(route.query).toEqual({ chat: CHAT.id }));
   });
 
   it('Copy answer and Export chat go through main', async () => {

@@ -75,6 +75,7 @@ Command-line passes run as `python src/Application/Indexer/sermon_indexer.py <se
 - **Settings in tabs.** The long Settings page is now three tabs: **General** (theme, keyboard shortcuts, the version), **Library** (sermon folder, database, and the layout, topics and locations) and **AI** (Claude, the API key, the indexing model and prompt, Ask your library). Topics, Locations and Library layout are reached from Settings → Library, and lead back to it.
 - **Indexing** shows only **Normal**, the everyday run. The other modes (Full re-index, Rebuild search, Re-parse scripture, Re-apply the library layout, Re-analyze scripture roles) are under **Advanced**, with plainer descriptions.
 - **Search:** the **Try** examples can be hidden (**Hide examples**) and brought back (**Show search examples**). The choice is kept on this computer.
+- **Ask your library:** a sermon an answer cites opens in a pane beside the chat (as in Search and Topics) instead of taking you to Sermons, so you can read it and keep asking. **Close** or Escape closes the pane; the link to the sermon showing is highlighted.
 - **Topics:** group names stand out, and each group can be collapsed, with **Expand all** and **Collapse all**. Collapsed groups are remembered on this computer; filtering the list shows every group open.
 - Only the five newest prereleases are kept on GitHub, and the `release` branch is protected.
 - No database change: nothing to upgrade.
