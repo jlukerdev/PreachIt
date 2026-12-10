@@ -2,7 +2,7 @@
 
 Version 2 rebuilds Preach It around a new interface and a new database format. This page covers what the move from 1.x does to your library: which database changes happen, where the backups go, and which optional passes cost Claude calls. For the click-by-click steps, see the [upgrade guide](upgrade-guide.md).
 
-**Current release: 2.4.0, database format (schema) v9.**
+**Current release: 2.5.0, database format (schema) v9.**
 
 ## Your data, from 1.x to 2.4
 
@@ -47,6 +47,7 @@ To go back, quit the app, rename `sermon_index.db` out of the way, and rename th
 ### Settings
 
 Settings stay in `~/.sermon-index/config.json` (the folder `PREACHIT_CONFIG_DIR` names, when set).
+- **2.5:** three new settings for the chat, `enableChat` (off), `chatModel` and `examineModel`. Saved chats go in a `chats` folder beside `config.json`, never in the library database.
 - **2.2:** the Anthropic API key moves into the macOS Keychain on the first launch, and its plain-text copy is removed from `config.json`. macOS may ask to allow access to the "Safe Storage" item; click **Always Allow**.
 - **2.3:** the classic interface's `uiVersion` setting is removed from `config.json` the next time a setting is saved.
 
@@ -69,6 +70,15 @@ Command-line passes run as `python src/Application/Indexer/sermon_indexer.py <se
 **Your prompt template.** A custom template from 1.x (`~/.sermon-index/prompt_template.txt`) keeps working. It still asks for the old "primary" flag and for themes and a category, and the app reads both. To get roles and topics from new analyses, use Settings → AI → **Reset to Default**, then merge back any wording of your own.
 
 ## What changed in each release
+
+**2.5.0**
+- **Ask your library**: a chat where you ask about your sermons in plain words ("Have I already used the prodigal son as an illustration?", "Which parts of 1 Peter have I never preached?") and Claude answers by searching and reading the library, citing each sermon as a link to it. It shows what it looked at while it works, and each answer's tokens and estimated cost.
+- It is off until you turn it on in Settings → AI → **Ask your library**, and it needs Claude turned on and an API key. Then **Ask** appears in the sidebar (⌘7) and in ⌘K ("Ask about…").
+- What the chat reads to answer (summaries, passages and sermon text) is sent to Anthropic. Nothing is written to your library: the chat only reads it.
+- Answers use Claude Opus 5.5 by default (**Chat model**); checking many sermons at once uses Claude Haiku 5.5 (**Model for checking many sermons**). On a copy of the real library a question cost between $0.04 and $0.40 (most under $0.20) and took 10–40 seconds; each answer shows its own cost.
+- Chats are kept on this computer (rename, delete, **Delete all chats** in Settings), not in the library database, so they don't sync through OneDrive.
+- The Claude switch in Settings → AI is now called **Enable Claude integration**: it turns Claude on or off for the whole app, indexing analysis and the chat.
+- No database change: nothing to upgrade, and no new setup step.
 
 **2.4.0** (database v9)
 - **Library layout.** First-run setup asks how the sermon folder is organized: *Location › Year › Series*, *Year › Location › Series*, *Year › Series*, *Series folders*, or *I mark series folders myself* (the `.library` folders, as before). It suggests one from your folders, shows one of your documents with what each folder means, asks when a date in the file names could be read two ways, and previews what the layout reads from a sample of documents.

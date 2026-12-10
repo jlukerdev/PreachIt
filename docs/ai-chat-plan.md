@@ -1,6 +1,6 @@
 # Preach It: Ask Your Library (AI Chat) Plan
 
-**Date:** 2026-12-09 · **Status:** In progress (Phases 1–7 done) · tasks in [§6](#6-phases-and-tasks)
+**Date:** 2026-12-09 · **Status:** Done (2.5.0) · tasks in [§6](#6-phases-and-tasks)
 
 An in-app chat where the user asks questions about their own sermon library in plain words, and Claude answers by searching and reading the local database through tools. Examples:
 
@@ -227,9 +227,9 @@ The chat needs Claude, so it is off until the user turns it on, and it disappear
 
 ### Phase 8: Documentation and release
 
-- [ ] **8.1 CLAUDE.md:** the chat in the architecture section (`src/main/chat/`, the `chat:*` channels, `enableChat`/`chatModel`/`examineModel`, the availability rule, the switch now named "Enable Claude integration", chats stored under the config folder, never in the library database).
-- [ ] **8.2 Release notes** (`docs/release-notes-2.md`): what the chat does, that it is off by default and needs Claude and an API key, what is sent to Anthropic. The Claude switch is now called **Enable Claude integration**. No schema change and no new setup step.
-- [ ] **8.3 Release:** bump the minor version in `package.json`.
+- [x] **8.1 CLAUDE.md:** the chat in the architecture section (`src/main/chat/`, the `chat:*` channels, `enableChat`/`chatModel`/`examineModel`, the availability rule, the switch now named "Enable Claude integration", chats stored under the config folder, never in the library database).
+- [x] **8.2 Release notes** (`docs/release-notes-2.md`): what the chat does, that it is off by default and needs Claude and an API key, what is sent to Anthropic. The Claude switch is now called **Enable Claude integration**. No schema change and no new setup step.
+- [x] **8.3 Release:** bump the minor version in `package.json`.
 
 ## 7. Open questions
 
