@@ -508,7 +508,7 @@
                       This can take a few minutes. <a href={href('/indexing')}>See the log</a>.
                     </InlineAlert>
                   {:else if !claudeReady}
-                    <InlineAlert kind="info">Proposing topics needs Claude: turn it on and add an API key in <a href={href('/settings')}>Settings → AI</a>.</InlineAlert>
+                    <InlineAlert kind="info">Proposing topics needs Claude: turn on <strong>Enable Claude integration</strong> and add an API key in <a href={href('/settings', { section: 'ai' })}>Settings → AI</a>.</InlineAlert>
                   {/if}
                   {#snippet actions()}
                     <Button variant={proposal?.exists ? 'secondary' : 'primary'} icon={Sparkles} disabled={busy || !claudeReady} title={busy ? EDIT_BLOCKED_REASON : undefined} onclick={() => runTopicStep('propose')}>

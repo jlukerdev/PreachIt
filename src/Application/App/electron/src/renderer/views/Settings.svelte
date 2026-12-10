@@ -31,9 +31,10 @@
   import ShortcutsDialog from '../lib/shell/ShortcutsDialog.svelte';
   import TopicSettings from './TopicSettings.svelte';
   import LocationSettings from './LocationSettings.svelte';
-  import { bridge, db } from '../lib/api';
+  import { bridge, chats, db } from '../lib/api';
+  import { chatOffMessage, chatStatus } from '../lib/chat';
   import { app, canQuery, updateConfig } from '../lib/stores/app.svelte';
-  import { href, route } from '../lib/router.svelte';
+  import { href, route, setQuery } from '../lib/router.svelte';
   import { indexer } from '../lib/stores/indexer.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
@@ -186,6 +187,61 @@
     claudeOn = config?.enableClaudeIntegration ?? false;
   });
 
+  // ---- AI: Ask your library (the chat)
+  let chatOn = $state(false);
+  $effect(() => {
+    chatOn = config?.enableChat ?? false;
+  });
+  // The switch can only be turned on while Claude is on and a key can be read
+  const chatBlocked = $derived.by(() => {
+    const status = chatStatus({ ...config, enableChat: true });
+    return status.available ? null : chatOffMessage(status.reason, status.keyUnreadable);
+  });
+  const chatAvailable = $derived(chatStatus(config).available);
+  // The loaded models, plus the saved one when the list doesn't have it
+  const withSaved = (current: string | undefined) =>
+    current && !modelOptions.some((o) => o.value === current) ? [...modelOptions, { value: current, label: current }] : modelOptions;
+  const chatModelOptions = $derived(withSaved(config?.chatModel));
+  const examineModelOptions = $derived(withSaved(config?.examineModel));
+  let savedChats = $state<number | null>(null);
+  $effect(() => {
+    void app.dataVersion;
+    if (!active || subpage) return;
+    chats
+      .count()
+      .then((count) => (savedChats = count))
+      .catch(() => (savedChats = null));
+  });
+
+  async function deleteAllChats() {
+    const ok = await confirm({
+      title: 'Delete all chats?',
+      message: `${savedChats === 1 ? 'The saved chat' : savedChats ? `All ${plural(savedChats, 'saved chat')}` : 'Every saved chat'} on this computer will be deleted. Your library isn’t changed.`,
+      confirmLabel: 'Delete all',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const count = await chats.deleteAll();
+      savedChats = 0;
+      toast.success(count ? `Deleted ${plural(count, 'chat')}` : 'There were no chats to delete');
+    } catch (e) {
+      toast.error(`Couldn’t delete the chats: ${(e as Error).message}`);
+    }
+  }
+
+  // #/settings?section=ai (from the chat's "Open Settings"): scroll to that
+  // card once, then drop the query, so saving a setting or coming back to
+  // Settings later doesn't jump there again
+  // Loaded once: tracked, so a section asked for before the config arrived is still shown
+  const configLoaded = $derived(!!app.config);
+  $effect(() => {
+    const section = route.name === 'settings' && !route.params[0] ? route.query.section : undefined;
+    if (!active || !section || !configLoaded) return;
+    requestAnimationFrame(() => document.getElementById(String(section))?.scrollIntoView?.({ block: 'start' }));
+    void setQuery({ section: null }, { replace: true });
+  });
+
   // ---- Topics (the summary; the page itself is TopicSettings)
   // Which page: kept while another view shows, so Settings › Topics stays as it was left
   let subpage = $state<'topics' | 'locations' | 'layout' | null>(null);
@@ -334,10 +390,10 @@
         </p>
       </Card>
 
-      <Card title="AI" id="ai" description="Claude can analyze each sermon for its summary, scripture, topics and points.">
+      <Card title="AI" id="ai" description="Claude can analyze each sermon for its summary, scripture, topics and points, and answer questions about your library.">
         <Switch
-          label="Use Claude when indexing"
-          description="Off: documents are indexed without analysis (title, date, text and search still work)."
+          label="Enable Claude integration"
+          description="Claude analyzes each sermon when indexing (summary, scripture, topics, points) and answers questions in the chat. Off: documents are indexed without analysis (title, date, text and search still work), and the chat is hidden."
           bind:checked={claudeOn}
           onchange={async (on) => {
             // Back to the saved state if it couldn't be saved
@@ -348,7 +404,7 @@
         <div class="model-row">
           <div class="grow">
             <Select
-              label="Model"
+              label="Indexing model"
               options={modelOptions.length ? modelOptions : [{ value: config.claudeModel, label: config.claudeModel }]}
               value={config.claudeModel}
               hint={modelStatus}
@@ -356,6 +412,43 @@
             />
           </div>
           <Button icon={RefreshCw} iconOnly label="Reload models" onclick={loadModels} />
+        </div>
+        <div class="subsection chat-settings">
+          <Switch
+            label="Ask your library"
+            description={chatBlocked ?? 'Ask questions about your sermons; Claude searches and reads the library to answer.'}
+            disabled={!!chatBlocked && !chatOn}
+            bind:checked={chatOn}
+            onchange={async (on) => {
+              if (!(await save({ enableChat: on }, on ? 'Ask your library turned on' : 'Ask your library turned off'))) chatOn = !on;
+            }}
+          />
+          {#if chatOn && chatAvailable}
+            <Select
+              label="Chat model"
+              options={chatModelOptions.length ? chatModelOptions : [{ value: config.chatModel, label: config.chatModel }]}
+              value={config.chatModel}
+              hint="Answers your questions, deciding what to search and read."
+              onchange={(model) => save({ chatModel: model }, 'Model saved')}
+            />
+            <Select
+              label="Model for checking many sermons"
+              options={examineModelOptions.length ? examineModelOptions : [{ value: config.examineModel, label: config.examineModel }]}
+              value={config.examineModel}
+              hint="Reads each candidate sermon when a question needs many checked. A smaller model keeps deep questions cheap."
+              onchange={(model) => save({ examineModel: model }, 'Model saved')}
+            />
+            <p class="setting-hint">What the chat reads from your library (summaries, passages of sermon text) is sent to Anthropic to answer.</p>
+          {/if}
+          <div class="setting">
+            <div>
+              <p class="setting-label">Saved chats</p>
+              <p class="setting-hint">
+                {#if savedChats === null}Kept on this computer, not in the library database.{:else if savedChats}{plural(savedChats, 'chat')}, kept on this computer, not in the library database.{:else}None yet.{/if}
+              </p>
+            </div>
+            <Button variant="danger" disabled={savedChats === 0} onclick={deleteAllChats}>Delete all chats</Button>
+          </div>
         </div>
         {#if promptError}
           <InlineAlert kind="danger" title="Couldn’t load the prompt template">
@@ -493,6 +586,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+  }
+  .chat-settings {
+    gap: var(--space-3);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border-default);
   }
   .row-actions {
     display: flex;

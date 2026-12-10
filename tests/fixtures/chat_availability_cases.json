@@ -1,0 +1,14 @@
+{
+  "comment": "chatStatus(config) in src/main/chat/availability.js (over the config main loads: apiKey decrypted, '' when unreadable) and src/renderer/lib/chat.ts (over publicConfig: hasApiKey, apiKeyUnreadable) must agree on every case. apiKeyEncrypted with an empty apiKey is a saved key this machine can't decrypt.",
+  "cases": [
+    { "name": "everything on", "config": { "enableChat": true, "enableClaudeIntegration": true, "apiKey": "sk-ant-1234" }, "expect": { "available": true, "reason": null } },
+    { "name": "defaults: nothing on", "config": {}, "expect": { "available": false, "reason": "off" } },
+    { "name": "chat off", "config": { "enableChat": false, "enableClaudeIntegration": true, "apiKey": "sk-ant-1234" }, "expect": { "available": false, "reason": "off" } },
+    { "name": "chat off and Claude off: chat named first", "config": { "enableChat": false, "enableClaudeIntegration": false, "apiKey": "" }, "expect": { "available": false, "reason": "off" } },
+    { "name": "Claude off", "config": { "enableChat": true, "enableClaudeIntegration": false, "apiKey": "sk-ant-1234" }, "expect": { "available": false, "reason": "claude-off" } },
+    { "name": "Claude off and no key: Claude named first", "config": { "enableChat": true, "enableClaudeIntegration": false, "apiKey": "" }, "expect": { "available": false, "reason": "claude-off" } },
+    { "name": "no key", "config": { "enableChat": true, "enableClaudeIntegration": true, "apiKey": "" }, "expect": { "available": false, "reason": "no-key" } },
+    { "name": "a saved key that can't be read here", "config": { "enableChat": true, "enableClaudeIntegration": true, "apiKey": "", "apiKeyEncrypted": "ZW5jOnNlY3JldA==" }, "expect": { "available": false, "reason": "no-key", "keyUnreadable": true } },
+    { "name": "enableChat must be true, not truthy", "config": { "enableChat": "yes", "enableClaudeIntegration": true, "apiKey": "sk-ant-1234" }, "expect": { "available": false, "reason": "off" } }
+  ]
+}

@@ -95,6 +95,12 @@ export interface AppConfig {
   theme: Theme;
   /** the first-run setup is done (or a library was already open) */
   setupComplete: boolean;
+  /** Ask your library is turned on (it shows only with Claude on and a readable key too: lib/chat.ts) */
+  enableChat: boolean;
+  /** the chat's model (claudeModel is the indexer's) */
+  chatModel: string;
+  /** examine_sermons' model: reads each candidate sermon when a question needs many checked */
+  examineModel: string;
   windowBounds?: { x: number; y: number; width: number; height: number };
 }
 
@@ -109,6 +115,9 @@ export type ConfigChanges = { apiKey?: string } & Partial<
     | 'claudeModel'
     | 'libraryFolders'
     | 'theme'
+    | 'enableChat'
+    | 'chatModel'
+    | 'examineModel'
   >
 >;
 
@@ -213,3 +222,88 @@ export interface DatabaseInfo {
   newerThanApp?: boolean;
   error?: string;
 }
+
+// ----- Ask your library (src/main/chat): conversations and chat-event
+
+/** Token counts for one answer or a whole chat (examine*: the model reading many sermons) */
+export interface ChatUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  /** every token written to the cache */
+  cacheWrite: number;
+  /** the part of cacheWrite kept for an hour (missing in chats from before 2.5) */
+  cacheWriteLong?: number;
+  examineInput: number;
+  examineOutput: number;
+}
+
+/** "Suggest questions": example questions Claude wrote for this library */
+export interface SuggestedQuestions {
+  questions: { question: string; shows: string }[];
+  /** the one request's tokens, at the chat model's prices */
+  usage: { input: number; output: number };
+  model: string;
+}
+
+/** One tool call while answering, as the activity lines show it */
+export interface ChatActivity {
+  /** the tool call's id */
+  id: string;
+  tool: string;
+  input: Record<string, unknown>;
+  /** set when the tool has finished */
+  done?: boolean;
+  /** what came back, in brief: a count, a sermon's title */
+  summary?: { count?: number; total?: number; truncated?: boolean; title?: string; year?: number | null; error?: string };
+  /** examine_sermons: how many checked so far */
+  progress?: { done: number; total: number };
+}
+
+export type ChatTurnStatus = 'running' | 'done' | 'stopped' | 'error' | 'refused' | 'max-tokens';
+
+/** One question and its answer */
+export interface ChatTurn {
+  question: string;
+  /** where the question's user message is in the conversation's messages */
+  messageIndex: number;
+  activity: ChatActivity[];
+  answer: string;
+  usage: ChatUsage;
+  status: ChatTurnStatus;
+  error?: string | null;
+  model: string;
+  examineModel?: string | null;
+  startedAt: string;
+  finishedAt?: string | null;
+}
+
+/** chat:list */
+export interface ChatSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  model: string | null;
+  turnCount: number;
+}
+
+/** chat:get (messages: the API conversation, kept as returned) */
+export interface Conversation extends Omit<ChatSummary, 'turnCount'> {
+  messages: unknown[];
+  turns: ChatTurn[];
+  usage: ChatUsage;
+}
+
+/** chat-event: a conversation's progress, pushed from main */
+export type ChatEvent = { conversationId: string | null } & (
+  | { type: 'started'; title: string; turn: ChatTurn }
+  /** a tool call started, or one already listed changed (same id) */
+  | { type: 'activity'; activity: ChatActivity }
+  /** more of what step `step` of the loop is writing (the answer is the last step's) */
+  | { type: 'text'; text: string; step: number }
+  /** the answer is finished (status done, stopped, refused, max-tokens or error) */
+  | { type: 'done'; turn: ChatTurn }
+  /** the chat became unavailable (Claude off, key cleared, chat turned off) */
+  | { type: 'disabled'; reason: 'off' | 'claude-off' | 'no-key' }
+);

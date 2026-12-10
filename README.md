@@ -48,7 +48,7 @@ See [`src/Application/App/electron/BUILD_INSTRUCTIONS.md`](src/Application/App/e
 
 ## Upgrading from 1.x
 
-[`docs/upgrade-guide.md`](docs/upgrade-guide.md) walks through moving an existing library to 2.x. [`docs/release-notes-2.md`](docs/release-notes-2.md) describes what changes in the data, where the backups go, and the optional Claude passes.
+[`docs/release-notes-2.md`](docs/release-notes-2.md) covers moving an existing library to 2.x: what changes in the data, where the backups go, and the optional Claude passes.
 
 ## Notes
 

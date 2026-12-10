@@ -11,6 +11,8 @@
     error?: string | null;
     mono?: boolean;
     aside?: Snippet;
+    /** the textarea, for focusing it */
+    element?: HTMLTextAreaElement | null;
   }
 
   let {
@@ -23,6 +25,7 @@
     aside,
     id: givenId,
     rows = 4,
+    element = $bindable(null),
     ...rest
   }: Props = $props();
 
@@ -32,6 +35,7 @@
 
 <Field {id} {label} {hideLabel} {hint} {error} {aside}>
   <textarea
+    bind:this={element}
     bind:value
     {id}
     {rows}

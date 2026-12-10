@@ -1,0 +1,59 @@
+# Roadmap
+
+What is planned after 2.5.0. This page captures intent only: what we want and why. Implementation planning happens per item when work starts.
+
+## v-next
+
+### Ask your library (in progress)
+
+The AI chat (`feature/ask-your-library`, plan in [ai-chat-plan.md](ai-chat-plan.md)) has an open PR and ships in v-next.
+
+### Release branching (done)
+
+- `main` is the mainline development branch; the `release` branch carries released versions.
+- GitHub Actions publish a **prerelease** (`v<version>-pre.<run number>`) on every push to `main`, and a **release** (`v<version>`) when a push to `release` has a version with no release yet. See `BUILD_INSTRUCTIONS.md`.
+- Still open: protect the `release` branch on GitHub, and decide whether old prereleases get pruned.
+
+### Settings cleanup
+
+Most settings sit on one long page. Split them into tabs, one per setting namespace.
+
+- For each namespace, inspect the current UI and tidy it: group related controls, sharpen labels, cut visual noise.
+- **Topics** and **Locations** move into the same tab as the Library settings, since they are part of managing the library.
+
+### Indexing options
+
+The indexing options are confusing shown all together.
+
+- Keep the common options visible and put the advanced ones in a dropdown.
+- Reword options where it makes them clearer, without adding wordiness.
+
+### Search: "Try" examples
+
+The example searches on the Search screen are useful, but there is no way to get rid of them.
+
+- Let the user hide them.
+- Let the user bring them back later.
+
+### Topics view
+
+- Make group names more prominent in the list.
+- Make groups collapsible, with expand all / collapse all buttons.
+
+## v-next-next
+
+### Overview widgets
+
+- Turn the Overview page into a set of widgets the user can place and arrange, with the layout saved.
+- Plan a set of new widgets that would be useful on it (to be brainstormed before building).
+
+### More AI ecosystems
+
+- Support AI ecosystems beyond Claude, and let the user choose which one to use.
+- Covers everything Claude does today: indexing analysis, topic consolidation and Ask your library.
+
+### Update check
+
+- Check GitHub for new releases and tell the user when one is available.
+- An option to include prereleases (the ones published from `main`), so a user can opt in to test builds.
+- Installing the update from within the app is part of this.

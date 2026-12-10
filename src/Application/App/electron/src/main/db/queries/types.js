@@ -629,4 +629,51 @@
  * @typedef {'filename'|'folder'|'document'|null} PreachedSourceKind
  */
 
+// ---------------------------------------------------------------- sermon text (the chat's tools)
+
+/**
+ * sermonText(svc, id, {offset?, maxChars?}): a page of a sermon's body text.
+ * Offsets count UTF-16 code units of sermon_text.body.
+ * @typedef {Object} SermonTextPage
+ * @property {number} id
+ * @property {string|null} title
+ * @property {string|null} date
+ * @property {number|null} year
+ * @property {boolean} archived     readable by id, but flagged
+ * @property {boolean} hasText      false: no text was extracted for it
+ * @property {string} text          this page, ending at a paragraph break near maxChars when it can
+ * @property {number} offset
+ * @property {number|null} nextOffset  where the next page starts; null at the end
+ * @property {number} totalChars
+ */
+
+/**
+ * searchSnippets(svc, params): full-text matches with the words around them
+ * @typedef {Object} SnippetParams
+ * @property {string} q
+ * @property {number[]} [sermonIds]  only these sermons (at most 500; archived ones included)
+ * @property {number} [limit]        1–50, default 10
+ * @property {Filters} [filters]     archived sermons are left out unless includeArchived
+ */
+
+/**
+ * @typedef {Object} SnippetHit
+ * @property {number} id
+ * @property {string|null} title
+ * @property {string|null} date
+ * @property {number|null} year
+ * @property {boolean} archived
+ * @property {boolean} inBody   the snippet is from the body (else from the title, summary, topics…)
+ * @property {string} snippet   plain text; matches between « and »
+ */
+
+/**
+ * @typedef {Object} SnippetResult
+ * @property {string} query
+ * @property {'all'|'any'|null} mode   any: nothing had every word, so any word; null: no match
+ * @property {number} total
+ * @property {boolean} truncated       more matched than are listed
+ * @property {SnippetHit[]} hits
+ */
+
 module.exports = {};

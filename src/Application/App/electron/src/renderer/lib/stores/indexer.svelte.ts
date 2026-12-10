@@ -286,12 +286,12 @@ export async function startIndexing(
   }
   const claudeOn = !!config.enableClaudeIntegration;
   if (mode === 'reanalyze-roles' && !claudeOn) {
-    toast.error('Re-analyzing scripture roles calls Claude. Turn on Claude in Settings → AI first.');
+    toast.error('Re-analyzing scripture roles calls Claude. Turn on Enable Claude integration in Settings → AI first.');
     return false;
   }
   const usesClaude = INDEX_MODES.find((m) => m.value === mode)?.claude !== 'never';
   if (claudeOn && !config.hasApiKey && usesClaude) {
-    toast.error('Claude is on but there is no API key. Add one in Settings → AI, or turn Claude off.');
+    toast.error('Claude is on but there is no API key. Add one in Settings → AI, or turn off Enable Claude integration.');
     return false;
   }
   if (mode === 'reanalyze-roles' || (mode === 'reindex' && claudeOn)) {
@@ -362,7 +362,7 @@ export async function runTopicStep(step: TopicStep): Promise<boolean> {
   }
   if (step === 'propose') {
     if (!config.enableClaudeIntegration || !config.hasApiKey) {
-      toast.error('Proposing topics calls Claude. Turn Claude on and add an API key in Settings → AI first.');
+      toast.error('Proposing topics calls Claude. Turn on Enable Claude integration and add an API key in Settings → AI first.');
       return false;
     }
     const ok = await confirm({
