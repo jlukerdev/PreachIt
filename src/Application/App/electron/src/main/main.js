@@ -226,8 +226,8 @@ async function openConfiguredDatabase() {
 app.on('ready', async () => {
   // The API key is kept encrypted with the OS keychain from here on; a key
   // still saved in plain text (before 2.2) is encrypted now
-  configManager.setSecretStore(safeStorage);
-  configManager.secureStoredKey();
+  await configManager.setSecretStore(safeStorage);
+  await configManager.secureStoredKey();
   applyTheme();
   // With theme 'system' the OS can switch between light and dark later
   nativeTheme.on('updated', () => {
@@ -402,7 +402,7 @@ async function reloadDatabaseForConfig(config) {
 ipcMain.handle('update-config', async (event, changes) => {
   try {
     const before = configManager.load();
-    const config = configManager.update(changes);
+    const config = await configManager.update(changes);
     // Claude turned off or the key cleared: stop a chat that is answering
     chatService.configChanged(before, config);
     if ('theme' in changes) {

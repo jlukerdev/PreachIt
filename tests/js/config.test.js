@@ -32,7 +32,7 @@ function loadConfigManager(dir) {
   }
 }
 
-test('the classic interface’s settings are dropped on load, so the next save leaves them out', () => {
+test('the classic interface’s settings are dropped on load, so the next save leaves them out', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-config-'));
   try {
     const config = loadConfigManager(dir);
@@ -43,7 +43,7 @@ test('the classic interface’s settings are dropped on load, so the next save l
     assert.equal('uiVersionChosen' in loaded, false);
     assert.equal(loaded.theme, 'light'); // other settings are untouched
     assert.equal('uiVersion' in config.publicConfig(), false);
-    config.update({ theme: 'dark' });
+    await config.update({ theme: 'dark' });
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.deepEqual([saved.theme, 'uiVersion' in saved, 'uiVersionChosen' in saved], ['dark', false, false]);
   } finally {
@@ -51,22 +51,23 @@ test('the classic interface’s settings are dropped on load, so the next save l
   }
 });
 
-// A stand-in for Electron's safeStorage: reversible, and visibly not plain text
-const fakeStore = (available = true) => ({
-  isEncryptionAvailable: () => available,
-  encryptString: (text) => Buffer.from(`enc:${text}`).reverse(),
-  decryptString: (buffer) => {
+// A stand-in for Electron's safeStorage (its async API): reversible, and
+// visibly not plain text. rotated: decrypting asks for the key to be encrypted again.
+const fakeStore = (available = true, { rotated = false } = {}) => ({
+  isAsyncEncryptionAvailable: async () => available,
+  encryptStringAsync: async (text) => Buffer.from(`enc:${text}`).reverse(),
+  decryptStringAsync: async (buffer) => {
     const text = Buffer.from(buffer).reverse().toString();
     if (!text.startsWith('enc:')) throw new Error('not ours');
-    return text.slice(4);
+    return { result: text.slice(4), shouldReEncrypt: rotated };
   },
 });
 
-function withConfig(fn) {
+async function withConfig(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-config-'));
   try {
     const config = loadConfigManager(dir);
-    fn(config, path.join(dir, 'config.json'));
+    await fn(config, path.join(dir, 'config.json'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -74,10 +75,10 @@ function withConfig(fn) {
 
 const onDisk = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-test('API key: encrypted at rest with a keychain, never in publicConfig', () => {
-  withConfig((config, file) => {
-    config.setSecretStore(fakeStore());
-    config.update({ apiKey: '  sk-ant-secret-1234 ' });
+test('API key: encrypted at rest with a keychain, never in publicConfig', async () => {
+  await withConfig(async (config, file) => {
+    await config.setSecretStore(fakeStore());
+    await config.update({ apiKey: '  sk-ant-secret-1234 ' });
     const saved = onDisk(file);
     assert.equal(saved.apiKey, undefined);
     assert.ok(saved.apiKeyEncrypted);
@@ -93,53 +94,53 @@ test('API key: encrypted at rest with a keychain, never in publicConfig', () => 
     assert.equal(shown.apiKeyUnreadable, false);
 
     // Saving other settings keeps the key; '' removes it
-    config.update({ theme: 'light' });
+    await config.update({ theme: 'light' });
     assert.equal(config.load().apiKey, 'sk-ant-secret-1234');
-    config.update({ apiKey: '' });
+    await config.update({ apiKey: '' });
     assert.equal(onDisk(file).apiKeyEncrypted, undefined);
     assert.equal(config.publicConfig().hasApiKey, false);
   });
 });
 
-test('API key: a plain-text key from before is encrypted once a keychain is there', () => {
-  withConfig((config, file) => {
+test('API key: a plain-text key from before is encrypted once a keychain is there', async () => {
+  await withConfig(async (config, file) => {
     fs.writeFileSync(file, JSON.stringify({ apiKey: 'sk-old', theme: 'light' }));
-    assert.equal(config.secureStoredKey(), false); // no keychain yet
+    assert.equal(await config.secureStoredKey(), false); // no keychain yet
     assert.equal(onDisk(file).apiKey, 'sk-old');
-    config.setSecretStore(fakeStore());
-    assert.equal(config.secureStoredKey(), true);
+    await config.setSecretStore(fakeStore());
+    assert.equal(await config.secureStoredKey(), true);
     assert.equal(onDisk(file).apiKey, undefined);
     assert.equal(onDisk(file).theme, 'light');
     assert.equal(config.load().apiKey, 'sk-old');
   });
 });
 
-test('API key: without a keychain it stays in the file; an unreadable one is kept', () => {
-  withConfig((config, file) => {
-    config.setSecretStore(fakeStore(false));
-    config.update({ apiKey: 'sk-plain' });
+test('API key: without a keychain it stays in the file; an unreadable one is kept', async () => {
+  await withConfig(async (config, file) => {
+    await config.setSecretStore(fakeStore(false));
+    await config.update({ apiKey: 'sk-plain' });
     assert.equal(onDisk(file).apiKey, 'sk-plain');
     assert.equal(config.publicConfig().apiKeyStorage, 'file');
 
     // Encrypted elsewhere (or keychain access refused): kept, reported, not lost on save
     fs.writeFileSync(file, JSON.stringify({ apiKeyEncrypted: 'Zm9v', theme: 'dark' }));
-    config.setSecretStore(fakeStore());
+    await config.setSecretStore(fakeStore());
     assert.equal(config.load().apiKey, '');
     assert.equal(config.publicConfig().apiKeyUnreadable, true);
-    config.update({ theme: 'light' });
+    await config.update({ theme: 'light' });
     assert.equal(onDisk(file).apiKeyEncrypted, 'Zm9v');
   });
 });
 
-test('API key: a keychain that refuses to encrypt doesn\'t break saving', () => {
-  withConfig((config, file) => {
+test('API key: a keychain that refuses to encrypt doesn\'t break saving', async () => {
+  await withConfig(async (config, file) => {
     fs.writeFileSync(file, JSON.stringify({ apiKey: 'sk-old', theme: 'dark' }));
-    config.setSecretStore({ ...fakeStore(), encryptString: () => { throw new Error('denied'); } });
+    await config.setSecretStore({ ...fakeStore(), encryptStringAsync: async () => { throw new Error('denied'); } });
     const error = console.error;
     console.error = () => {};
     try {
-      assert.equal(config.secureStoredKey(), false);
-      config.update({ theme: 'light' });
+      assert.equal(await config.secureStoredKey(), false);
+      await config.update({ theme: 'light' });
     } finally {
       console.error = error;
     }
@@ -149,43 +150,68 @@ test('API key: a keychain that refuses to encrypt doesn\'t break saving', () => 
   });
 });
 
-test('update: setupComplete is a boolean setting', () => {
-  withConfig((config) => {
-    assert.equal(config.load().setupComplete, false);
-    config.update({ setupComplete: true });
-    assert.equal(config.load().setupComplete, true);
-    assert.throws(() => config.update({ setupComplete: 'yes' }), /Invalid value/);
+test('API key: decrypted once at startup, so load() stays synchronous; a rotated key is saved again', async () => {
+  await withConfig(async (config, file) => {
+    const encrypted = Buffer.from('enc:sk-start-9876').reverse().toString('base64');
+    fs.writeFileSync(file, JSON.stringify({ apiKeyEncrypted: encrypted, theme: 'dark' }));
+    assert.equal(config.load().apiKey, ''); // no keychain yet
+    await config.setSecretStore(fakeStore(true, { rotated: true }));
+    assert.equal(config.load().apiKey, 'sk-start-9876');
+    // Asked to re-encrypt: written again (the same key, its new encrypted form)
+    assert.equal(onDisk(file).theme, 'dark');
+    assert.ok(onDisk(file).apiKeyEncrypted);
+    assert.equal(onDisk(file).apiKey, undefined);
   });
 });
 
-test('chat settings: off by default, Opus 5.5 for the chat, the indexer\'s model separate', () => {
-  withConfig((config, file) => {
+test('API key: one stored outside the app is decrypted in the background for the next load', async () => {
+  await withConfig(async (config, file) => {
+    await config.setSecretStore(fakeStore());
+    const encrypted = Buffer.from('enc:sk-elsewhere').reverse().toString('base64');
+    fs.writeFileSync(file, JSON.stringify({ apiKeyEncrypted: encrypted }));
+    assert.equal(config.load().apiKey, '');
+    await config.decrypting.done;
+    assert.equal(config.load().apiKey, 'sk-elsewhere');
+  });
+});
+
+test('update: setupComplete is a boolean setting', async () => {
+  await withConfig(async (config) => {
+    assert.equal(config.load().setupComplete, false);
+    await config.update({ setupComplete: true });
+    assert.equal(config.load().setupComplete, true);
+    await assert.rejects(() => config.update({ setupComplete: 'yes' }), /Invalid value/);
+  });
+});
+
+test('chat settings: off by default, Opus 5.5 for the chat, the indexer\'s model separate', async () => {
+  await withConfig(async (config, file) => {
     const loaded = config.load();
     assert.equal(loaded.enableChat, false);
     assert.equal(loaded.chatModel, 'claude-opus-5-5');
     assert.equal(loaded.examineModel, 'claude-haiku-5-5');
     assert.notEqual(loaded.claudeModel, undefined);
     assert.equal(config.publicConfig().enableChat, false);
-    config.update({ enableChat: true, chatModel: 'claude-sonnet-5-5', examineModel: 'claude-sonnet-5-5' });
+    await config.update({ enableChat: true, chatModel: 'claude-sonnet-5-5', examineModel: 'claude-sonnet-5-5' });
     const saved = onDisk(file);
     assert.deepEqual([saved.enableChat, saved.chatModel, saved.examineModel], [true, 'claude-sonnet-5-5', 'claude-sonnet-5-5']);
     assert.notEqual(saved.claudeModel, 'claude-sonnet-5-5');
   });
 });
 
-test('a key that is only spaces counts as no key, as the chat\'s availability rule reads it', () => {
-  withConfig((config, file) => {
+test('a key that is only spaces counts as no key, as the chat\'s availability rule reads it', async () => {
+  await withConfig(async (config, file) => {
     fs.writeFileSync(file, JSON.stringify({ apiKey: '   ' }));
     assert.equal(config.publicConfig().hasApiKey, false);
   });
 });
 
-test('chat settings: checked like the others', () => {
-  withConfig((config) => {
-    assert.throws(() => config.update({ enableChat: 'yes' }), /Invalid value for enableChat/);
-    assert.throws(() => config.update({ chatModel: '' }), /Invalid value for chatModel/);
-    assert.throws(() => config.update({ chatModel: 5 }), /Invalid value for chatModel/);
-    assert.throws(() => config.update({ examineModel: ' ' }), /Invalid value for examineModel/);
+test('chat settings: checked like the others', async () => {
+  await withConfig(async (config) => {
+    await assert.rejects(() => config.update({ enableChat: 'yes' }), /Invalid value for enableChat/);
+    await assert.rejects(() => config.update({ chatModel: '' }), /Invalid value for chatModel/);
+    await assert.rejects(() => config.update({ chatModel: 5 }), /Invalid value for chatModel/);
+    await assert.rejects(() => config.update({ examineModel: ' ' }), /Invalid value for examineModel/);
     assert.equal(config.load().enableChat, false);
   });
 });
