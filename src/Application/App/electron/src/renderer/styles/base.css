@@ -19,8 +19,16 @@ html {
   font-family: var(--font-sans);
   font-size: var(--text-14);
   line-height: var(--leading-normal);
-  -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* Thin greyscale smoothing only where pixels are dense enough for it: on a
+   1x display (most external monitors) it leaves light text on the dark theme
+   thin and grainy, and the platform's default smoothing reads more solidly */
+@media (min-resolution: 2dppx) {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
 }
 
 body {

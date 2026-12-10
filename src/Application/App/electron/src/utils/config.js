@@ -17,7 +17,12 @@ const UPDATABLE_KEYS = {
   claudeModel: isString,
   libraryFolders: (v) => Array.isArray(v) && v.every(isString),
   theme: (v) => ['dark', 'light', 'system'].includes(v),
-  setupComplete: isBoolean
+  setupComplete: isBoolean,
+  // Ask your library (src/main/chat): on only when the user turns it on
+  enableChat: isBoolean,
+  chatModel: (v) => isString(v) && v.trim() !== '',
+  // examine_sermons: reads each candidate sermon for the chat
+  examineModel: (v) => isString(v) && v.trim() !== ''
 };
 
 // Keys the renderer never sees (publicConfig): the API key, and its
@@ -60,14 +65,22 @@ class ConfigManager {
       // 'dark' | 'light' | 'system'
       theme: 'dark',
       // Set once the first-run setup is done (or a library was already open)
-      setupComplete: false
+      setupComplete: false,
+      // Ask your library: the chat (needs Claude and an API key as well)
+      enableChat: false,
+      chatModel: 'claude-opus-5-5',
+      examineModel: 'claude-haiku-5-5'
     };
-    // Encrypts the API key at rest (Electron safeStorage, set by main once the
-    // app is ready); until then, or where the OS offers no keychain, the key
-    // stays in config.json as before
+    // Encrypts the API key at rest (Electron safeStorage's async API, set by
+    // main once the app is ready); until then, or where the OS offers no
+    // keychain, the key stays in config.json as before
     this.secretStore = null;
-    // The last key decrypted, so saving unchanged settings doesn't re-encrypt
+    this.encryptionAvailable = false;
+    // The key decrypted (or encrypted) last: load() and save() stay
+    // synchronous by reading the key from here, filled in by setSecretStore()
+    // and update() before they're needed
     this.secretCache = null;
+    this.decrypting = null;
 
     this.ensureConfigDir();
   }
@@ -109,65 +122,110 @@ class ConfigManager {
 
   // ----- the API key at rest
 
-  /** safeStorage (or a stand-in in tests): {isEncryptionAvailable, encryptString, decryptString} */
-  setSecretStore(store) {
+  /**
+   * safeStorage (or a stand-in in tests): {isAsyncEncryptionAvailable,
+   * encryptStringAsync, decryptStringAsync}. Resolves once the stored key is
+   * decrypted, so load() can give it; a key the keychain asks to be
+   * re-encrypted (rotated) is saved again.
+   */
+  async setSecretStore(store) {
     this.secretStore = store || null;
     this.secretCache = null;
+    this.decrypting = null;
+    this.encryptionAvailable = false;
+    if (!this.secretStore) return;
+    try {
+      this.encryptionAvailable = !!(await this.secretStore.isAsyncEncryptionAvailable());
+    } catch {
+      this.encryptionAvailable = false;
+    }
+    const encrypted = this.savedField('apiKeyEncrypted');
+    if (!encrypted || !this.encryptionAvailable) return;
+    const shouldReEncrypt = await this.decryptKeyAsync(encrypted);
+    if (shouldReEncrypt && this.secretCache) {
+      const plain = this.secretCache.plain;
+      if (await this.encryptKeyAsync(plain)) this.save(this.load());
+    }
   }
 
   canEncrypt() {
+    return !!this.secretStore && this.encryptionAvailable;
+  }
+
+  /** One field as saved in config.json, or undefined */
+  savedField(key) {
     try {
-      return !!this.secretStore && this.secretStore.isEncryptionAvailable();
+      if (!fs.existsSync(this.configFile)) return undefined;
+      return JSON.parse(fs.readFileSync(this.configFile, 'utf-8'))[key];
     } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Decrypt a stored key into the cache. Resolves with whether the keychain
+   * asks for it to be re-encrypted; on failure the cache stays empty.
+   */
+  async decryptKeyAsync(encrypted) {
+    try {
+      const { result, shouldReEncrypt } = await this.secretStore.decryptStringAsync(Buffer.from(encrypted, 'base64'));
+      this.secretCache = { encrypted, plain: result };
+      return !!shouldReEncrypt;
+    } catch (error) {
+      console.error('Could not decrypt the API key:', error.message);
       return false;
     }
   }
 
-  /** The key from its stored form, or '' if it can't be read (no keychain access) */
-  decryptKey(encrypted) {
-    if (this.secretCache && this.secretCache.encrypted === encrypted) return this.secretCache.plain;
-    if (!this.canEncrypt()) return '';
+  /** Encrypt a key into the cache, ready for save(); false if the keychain refused */
+  async encryptKeyAsync(plain) {
     try {
-      const plain = this.secretStore.decryptString(Buffer.from(encrypted, 'base64'));
+      const encrypted = (await this.secretStore.encryptStringAsync(plain)).toString('base64');
       this.secretCache = { encrypted, plain };
-      return plain;
+      return true;
     } catch (error) {
-      console.error('Could not decrypt the API key:', error.message);
-      return '';
+      console.error('Could not encrypt the API key:', error.message);
+      return false;
     }
   }
 
-  encryptKey(plain) {
-    if (this.secretCache && this.secretCache.plain === plain) return this.secretCache.encrypted;
-    const encrypted = this.secretStore.encryptString(plain).toString('base64');
-    this.secretCache = { encrypted, plain };
-    return encrypted;
+  /**
+   * The key from its stored form, or '' if it can't be read (no keychain
+   * access). Only the decrypted cache is used; a stored key that isn't in it
+   * (config.json changed outside the app) is decrypted in the background for
+   * the next load.
+   */
+  decryptKey(encrypted) {
+    if (this.secretCache && this.secretCache.encrypted === encrypted) return this.secretCache.plain;
+    if (this.canEncrypt() && (!this.decrypting || this.decrypting.encrypted !== encrypted)) {
+      const pending = { encrypted };
+      pending.done = this.decryptKeyAsync(encrypted).finally(() => {
+        if (this.decrypting === pending) this.decrypting = null;
+      });
+      this.decrypting = pending;
+    }
+    return '';
   }
 
   /**
    * What goes into config.json: with a keychain, the key only encrypted
-   * (apiKeyEncrypted); without one, as plain apiKey. An empty apiKey keeps an
-   * encrypted key that couldn't be read (update({apiKey: ''}) removes it).
+   * (apiKeyEncrypted); without one, or if it refused to encrypt this key, as
+   * plain apiKey. An empty apiKey keeps an encrypted key that couldn't be
+   * read (update({apiKey: ''}) removes it).
    */
   toDisk(config) {
     const out = { ...config };
     if (out.apiKey) {
-      let encrypted = null;
-      if (this.canEncrypt()) {
-        try {
-          encrypted = this.encryptKey(out.apiKey);
-          this.encryptFailed = false;
-        } catch (error) {
-          // The keychain refused: keep the key as before 2.2 (plain) rather
-          // than fail every save; Settings says where it is kept
-          console.error('Could not encrypt the API key:', error.message);
-          this.encryptFailed = true;
-        }
-      }
-      if (encrypted) {
-        out.apiKeyEncrypted = encrypted;
+      const cached = this.secretCache && this.secretCache.plain === out.apiKey ? this.secretCache.encrypted : null;
+      if (this.canEncrypt() && cached) {
+        out.apiKeyEncrypted = cached;
         delete out.apiKey;
+        this.encryptFailed = false;
       } else {
+        // The keychain refused (encryptKeyAsync said why): keep the key as
+        // before 2.2 (plain) rather than fail every save; Settings says where
+        // it is kept
+        if (this.canEncrypt()) this.encryptFailed = true;
         delete out.apiKeyEncrypted;
       }
     } else {
@@ -178,11 +236,12 @@ class ConfigManager {
   }
 
   /** Encrypt a key still saved in plain text, once a keychain is available */
-  secureStoredKey() {
+  async secureStoredKey() {
     try {
-      if (!this.canEncrypt() || !fs.existsSync(this.configFile)) return false;
-      const saved = JSON.parse(fs.readFileSync(this.configFile, 'utf-8'));
-      if (!saved.apiKey) return false;
+      if (!this.canEncrypt()) return false;
+      const plain = this.savedField('apiKey');
+      if (!plain) return false;
+      await this.encryptKeyAsync(plain);
       return this.save(this.load()) && !this.encryptFailed;
     } catch (error) {
       console.error('Could not encrypt the stored API key:', error.message);
@@ -197,8 +256,9 @@ class ConfigManager {
   publicConfig(config = this.load()) {
     const out = { ...config };
     for (const key of SECRET_KEYS) delete out[key];
-    out.hasApiKey = !!config.apiKey;
-    out.apiKeyHint = config.apiKey ? config.apiKey.slice(-4) : null;
+    // As the chat's availability rule (src/main/chat/availability.js) reads it
+    out.hasApiKey = typeof config.apiKey === 'string' && config.apiKey.trim() !== '';
+    out.apiKeyHint = out.hasApiKey ? config.apiKey.trim().slice(-4) : null;
     out.apiKeyStorage = this.canEncrypt() && !this.encryptFailed ? 'keychain' : 'file';
     // Saved encrypted but not readable here (keychain access refused)
     out.apiKeyUnreadable = !config.apiKey && !!config.apiKeyEncrypted;
@@ -218,11 +278,11 @@ class ConfigManager {
 
   /**
    * Merge `changes` into the saved config. Only keys in UPDATABLE_KEYS are
-   * taken; values are type-checked. Returns the saved config, or throws.
+   * taken; values are type-checked. Resolves with the saved config, or rejects.
    * Read-modify-write here (not in the renderer), so settings saved one at a
    * time never overwrite each other or what main saves (window bounds).
    */
-  update(changes) {
+  async update(changes) {
     if (!changes || typeof changes !== 'object' || Array.isArray(changes)) {
       throw new Error('Invalid settings');
     }
@@ -243,6 +303,10 @@ class ConfigManager {
         // A new key replaces the encrypted one; '' removes the key
         delete config.apiKeyEncrypted;
       }
+    }
+    // A new key is encrypted before the save, which then writes it encrypted
+    if ('apiKey' in changes && config.apiKey && this.canEncrypt()) {
+      await this.encryptKeyAsync(config.apiKey);
     }
     if (!this.save(config)) {
       throw new Error('Could not save settings');

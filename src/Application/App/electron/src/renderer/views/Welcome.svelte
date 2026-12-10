@@ -388,7 +388,7 @@
         {/if}
 
         <footer class="actions">
-          <Button variant="ghost" onclick={() => finish('/settings')}>Skip setup</Button>
+          <Button variant="ghost" onclick={() => finish('/settings/library')}>Skip setup</Button>
           <span class="grow"></span>
           <Button variant="primary" disabled={!!folderProblem || !databasePath || inspecting || saving} onclick={saveStep1}>Next</Button>
         </footer>
@@ -490,7 +490,7 @@
           {/if}
           <Switch
             label="Analyze sermons with Claude"
-            description="Adds a summary, topics, the main texts and application points. One API call per new or changed document, billed to your Anthropic API key. You can turn it on later."
+            description="Adds a summary, topics, the main texts and application points. One API call per new or changed document, billed to your Anthropic API key. You can turn it on later with Enable Claude integration in Settings › AI."
             bind:checked={claudeOn}
             onchange={setClaude}
           />

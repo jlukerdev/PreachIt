@@ -80,3 +80,12 @@ export async function updateConfig(changes: ConfigChanges): Promise<AppConfig> {
   app.config = result.data;
   return result.data;
 }
+
+/** Read the saved settings again (main changed them: the chat said it was turned off) */
+export async function reloadConfig(): Promise<void> {
+  try {
+    app.config = await bridge().getConfig();
+  } catch (error) {
+    console.error('Could not read the settings', error);
+  }
+}

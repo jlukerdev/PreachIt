@@ -4,6 +4,10 @@
 
 import type {
   AppConfig,
+  ChatEvent,
+  ChatSummary,
+  SuggestedQuestions,
+  Conversation,
   AppInfo,
   BookStat,
   ChapterStats,
@@ -82,6 +86,23 @@ interface ElectronAPI {
   onIndexerComplete(callback: (data: IndexerComplete) => void): Unsubscribe;
   onDatabaseChanged(callback: (data: { reason: string; connected: boolean }) => void): Unsubscribe;
   onNavigateHistory(callback: (direction: 'back' | 'forward') => void): Unsubscribe;
+  chat: {
+    send(payload: { conversationId?: string | null; question: string }): Promise<IpcResult<{ conversationId: string }> & { reason?: 'off' | 'claude-off' | 'no-key' }>;
+    stop(conversationId?: string | null): Promise<IpcResult<boolean>>;
+    list(): Promise<IpcResult<ChatSummary[]>>;
+    count(): Promise<IpcResult<number>>;
+    get(id: string): Promise<IpcResult<Conversation | null>>;
+    rename(id: string, title: string): Promise<IpcResult<Conversation>>;
+    delete(id: string): Promise<IpcResult<boolean>>;
+    deleteAll(): Promise<IpcResult<number>>;
+    /** one finished answer as Markdown, to the clipboard */
+    copyAnswer(id: string, turnIndex: number): Promise<IpcResult<boolean>>;
+    /** the chat as a Markdown file: the path saved to, or null if cancelled */
+    export(id: string): Promise<IpcResult<string | null>>;
+    /** example questions written for this library by Claude (one billed request) */
+    suggestQuestions(): Promise<IpcResult<SuggestedQuestions> & { reason?: 'off' | 'claude-off' | 'no-key' }>;
+  };
+  onChatEvent(callback: (event: ChatEvent) => void): Unsubscribe;
   database: {
     isConnected(): Promise<boolean>;
     schemaStatus(): Promise<IpcResult<SchemaStatus | null>>;
@@ -186,6 +207,18 @@ export const topicAdmin = {
   unreject: (name: string) => unwrap(bridge().v2.unrejectSuggestion(name)),
   revealProposal: () => check(bridge().topicsProposal.reveal()),
   discardProposal: () => check(bridge().topicsProposal.discard()),
+};
+
+/** Ask your library: stored chats (send and stop go through bridge().chat, for their reason) */
+export const chats = {
+  list: () => unwrap(bridge().chat.list()),
+  count: () => unwrap(bridge().chat.count()),
+  get: (id: string) => unwrap(bridge().chat.get(id)),
+  rename: (id: string, title: string) => unwrap(bridge().chat.rename(id, title)),
+  delete: (id: string) => unwrap(bridge().chat.delete(id)),
+  deleteAll: () => unwrap(bridge().chat.deleteAll()),
+  copyAnswer: (id: string, turnIndex: number) => unwrap(bridge().chat.copyAnswer(id, turnIndex)),
+  exportChat: (id: string) => unwrap(bridge().chat.export(id)),
 };
 
 /** Query layer (read) and sermon writes, unwrapped */

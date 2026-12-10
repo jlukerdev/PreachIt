@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme, safeStorage, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const configManager = require('../utils/config');
@@ -7,6 +7,8 @@ const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries'
 const { compareWithIndex, inspectSermonFolder } = require('./library-scan');
 const { getStoredLayout } = require('./db/layout-store');
 const { validate: validateLayout } = require('./library-layout');
+const { createChatStore } = require('./chat/store');
+const { createChatService } = require('./chat/service');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer =====
@@ -224,8 +226,8 @@ async function openConfiguredDatabase() {
 app.on('ready', async () => {
   // The API key is kept encrypted with the OS keychain from here on; a key
   // still saved in plain text (before 2.2) is encrypted now
-  configManager.setSecretStore(safeStorage);
-  configManager.secureStoredKey();
+  await configManager.setSecretStore(safeStorage);
+  await configManager.secureStoredKey();
   applyTheme();
   // With theme 'system' the OS can switch between light and dark later
   nativeTheme.on('updated', () => {
@@ -247,6 +249,17 @@ app.on('ready', async () => {
     // Remove menu in production
     Menu.setApplicationMenu(null);
   }
+});
+
+// Quitting while Claude answers: stop it and save what there is first
+let chatSavedForQuit = false;
+app.on('before-quit', (event) => {
+  if (chatSavedForQuit || !chatService.isRunning()) return;
+  event.preventDefault();
+  chatSavedForQuit = true;
+  chatService.stop();
+  const timeout = new Promise((resolve) => setTimeout(resolve, 3000));
+  Promise.race([chatService.idle(), timeout]).finally(() => app.quit());
 });
 
 app.on('window-all-closed', () => {
@@ -388,7 +401,10 @@ async function reloadDatabaseForConfig(config) {
 // {success, data: config} with the config as saved.
 ipcMain.handle('update-config', async (event, changes) => {
   try {
-    const config = configManager.update(changes);
+    const before = configManager.load();
+    const config = await configManager.update(changes);
+    // Claude turned off or the key cleared: stop a chat that is answering
+    chatService.configChanged(before, config);
     if ('theme' in changes) {
       applyTheme(config.theme);
       if (mainWindow) mainWindow.setBackgroundColor(windowBackground());
@@ -835,6 +851,61 @@ ipcMain.handle('reveal-document', async (event, sermonId) => {
   try {
     shell.showItemInFolder(resolveSermonDocument(sermonId));
     return { success: true };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// ===== Ask your library (src/main/chat) =====
+// Chats are stored under the config folder, never in the library database.
+// chat:send is refused unless the chat is available (chatStatus); the API key
+// goes from the saved config straight to the SDK client here, never over IPC.
+// Progress streams to the window as chat-event ({conversationId, type, …}).
+const chatService = createChatService({
+  loadConfig: () => configManager.load(),
+  store: createChatStore(path.join(configManager.configDir, 'chats')),
+  emit: (event) => sendToWindow('chat-event', event),
+  createClient: (apiKey) => {
+    const Anthropic = require('@anthropic-ai/sdk').default;
+    return new Anthropic({ apiKey });
+  },
+  // Every tool call checks the file first, as the database IPC calls do
+  database: () => {
+    refreshDatabaseFile();
+    return databaseService;
+  },
+});
+
+ipcMain.handle('chat:send', async (event, payload) => chatService.send(payload));
+ipcMain.handle('chat:stop', async (event, conversationId) => chatService.stop(conversationId));
+ipcMain.handle('chat:list', async () => chatService.list());
+ipcMain.handle('chat:count', async () => chatService.count());
+ipcMain.handle('chat:get', async (event, id) => chatService.get(id));
+ipcMain.handle('chat:rename', async (event, id, title) => chatService.rename(id, title));
+ipcMain.handle('chat:delete', async (event, id) => chatService.delete(id));
+ipcMain.handle('chat:deleteAll', async () => chatService.deleteAll());
+ipcMain.handle('chat:suggestQuestions', async () => chatService.suggestQuestions());
+// Copy answer: the Markdown goes to the clipboard from here
+ipcMain.handle('chat:copyAnswer', async (event, id, turnIndex) => {
+  const result = chatService.answerMarkdown(id, turnIndex);
+  if (!result.success) return result;
+  clipboard.writeText(result.data);
+  return { success: true, data: true };
+});
+// Export chat: a Markdown file where the user chooses ({success, data: path|null})
+ipcMain.handle('chat:export', async (event, id) => {
+  const result = chatService.chatMarkdown(id);
+  if (!result.success) return result;
+  try {
+    const chosen = await dialog.showSaveDialog(mainWindow, {
+      title: 'Export chat',
+      defaultPath: path.join(app.getPath('documents'), result.data.fileName),
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+      properties: ['createDirectory'],
+    });
+    if (chosen.canceled || !chosen.filePath) return { success: true, data: null };
+    fs.writeFileSync(chosen.filePath, result.data.markdown, 'utf8');
+    return { success: true, data: chosen.filePath };
   } catch (error) {
     return { success: false, error: error.message };
   }

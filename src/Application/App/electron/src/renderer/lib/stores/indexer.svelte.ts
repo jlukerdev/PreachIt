@@ -11,37 +11,59 @@ import { toast } from './toasts.svelte';
 
 export type IndexMode = 'normal' | 'rebuild-search' | 'reparse-scripture' | 'reindex' | 'reanalyze-roles' | 'reapply-layout';
 
-export const INDEX_MODES: Array<{ value: IndexMode; label: string; description: string; claude: 'never' | 'when-on' | 'always' }> = [
-  { value: 'normal', label: 'Normal', description: 'New and changed documents only.', claude: 'when-on' },
+/**
+ * The run modes, in the order the Indexing page lists them. Only the
+ * everyday run is shown at first; the advanced ones sit under Advanced.
+ * Each description says what is done, what is read, and whether Claude is called.
+ */
+export const INDEX_MODES: Array<{
+  value: IndexMode;
+  label: string;
+  description: string;
+  claude: 'never' | 'when-on' | 'always';
+  advanced: boolean;
+}> = [
+  {
+    value: 'normal',
+    label: 'Normal',
+    description: 'Index new and changed documents. Calls Claude for each one when Claude is on.',
+    claude: 'when-on',
+    advanced: false,
+  },
+  {
+    value: 'reindex',
+    label: 'Full re-index',
+    description: 'Clear the index and rebuild it from every document; your edits and archived sermons are kept. Calls Claude for every document when Claude is on.',
+    claude: 'when-on',
+    advanced: true,
+  },
   {
     value: 'rebuild-search',
     label: 'Rebuild search',
-    description: 'Re-read the text of every document and rebuild full-text search. No Claude calls.',
+    description: 'Read the text of every document again and rebuild full-text search. No Claude calls.',
     claude: 'never',
+    advanced: true,
   },
   {
     value: 'reparse-scripture',
     label: 'Re-parse scripture',
     description: 'Rebuild scripture references from what is already stored. No documents read, no Claude calls.',
     claude: 'never',
-  },
-  {
-    value: 'reindex',
-    label: 'Full re-index',
-    description: 'Clear the index and rebuild it from every document. Your edits and archived sermons are kept. Calls Claude for every document when Claude is on.',
-    claude: 'when-on',
+    advanced: true,
   },
   {
     value: 'reapply-layout',
     label: 'Re-apply the library layout',
-    description: 'Work out every sermon’s series, order, date, place and title again from its folder and file name, as the library layout says. No documents read, no Claude calls; a backup is made first and your edits are kept.',
+    description: 'Work out each sermon’s series, order, date, place and title again from its folder and file name; a backup is made first and your edits are kept. No documents read, no Claude calls.',
     claude: 'never',
+    advanced: true,
   },
   {
     value: 'reanalyze-roles',
     label: 'Re-analyze scripture roles',
-    description: 'Ask Claude which references are main texts, readings, supporting or mentions: one call per sermon that isn’t archived.',
+    description: 'Ask Claude which references are main texts, readings, supporting or mentions. One call per sermon that isn’t archived.',
     claude: 'always',
+    advanced: true,
   },
 ];
 
@@ -286,12 +308,12 @@ export async function startIndexing(
   }
   const claudeOn = !!config.enableClaudeIntegration;
   if (mode === 'reanalyze-roles' && !claudeOn) {
-    toast.error('Re-analyzing scripture roles calls Claude. Turn on Claude in Settings → AI first.');
+    toast.error('Re-analyzing scripture roles calls Claude. Turn on Enable Claude integration in Settings → AI first.');
     return false;
   }
   const usesClaude = INDEX_MODES.find((m) => m.value === mode)?.claude !== 'never';
   if (claudeOn && !config.hasApiKey && usesClaude) {
-    toast.error('Claude is on but there is no API key. Add one in Settings → AI, or turn Claude off.');
+    toast.error('Claude is on but there is no API key. Add one in Settings → AI, or turn off Enable Claude integration.');
     return false;
   }
   if (mode === 'reanalyze-roles' || (mode === 'reindex' && claudeOn)) {
@@ -362,7 +384,7 @@ export async function runTopicStep(step: TopicStep): Promise<boolean> {
   }
   if (step === 'propose') {
     if (!config.enableClaudeIntegration || !config.hasApiKey) {
-      toast.error('Proposing topics calls Claude. Turn Claude on and add an API key in Settings → AI first.');
+      toast.error('Proposing topics calls Claude. Turn on Enable Claude integration and add an API key in Settings → AI first.');
       return false;
     }
     const ok = await confirm({

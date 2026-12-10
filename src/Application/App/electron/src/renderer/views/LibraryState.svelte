@@ -33,7 +33,7 @@
       {sentence(app.databaseError ?? 'Its status couldn’t be read')} If it lives in a synced folder, it may still be syncing.
       {#snippet actions()}
         <Button variant="primary" onclick={retryDatabase}>Try again</Button>
-        <Button href="#/settings">Open Settings</Button>
+        <Button href="#/settings/library">Open Settings</Button>
       {/snippet}
     </EmptyState>
   </div>
@@ -46,7 +46,7 @@
     {/if}
     {#snippet actions()}
       <Button href="#/welcome" variant="primary">Set up your library</Button>
-      <Button href="#/settings">Open Settings</Button>
+      <Button href="#/settings/library">Open Settings</Button>
     {/snippet}
   </EmptyState>
 {:else if app.schema.needsUpgrade}

@@ -1,6 +1,8 @@
 <!--
   Tabs (tablist; ←/→/Home/End move). The parent renders the active panel in
-  `children`, which is labelled by the active tab.
+  `children`, which is labelled by the active tab. `onchange` is told whether
+  the change came from the keyboard (moving through the tabs), so a parent
+  keeping the tab in the address can replace rather than add history.
 -->
 <script lang="ts" generics="V extends string">
   import type { Snippet } from 'svelte';
@@ -9,7 +11,7 @@
     label: string;
     tabs: Array<{ id: V; label: string; count?: number }>;
     value?: V;
-    onchange?: (value: V) => void;
+    onchange?: (value: V, how: { keyboard: boolean }) => void;
     children: Snippet<[V]>;
   }
 
@@ -18,11 +20,11 @@
   let buttons = $state<HTMLButtonElement[]>([]);
   const current = $derived(value ?? tabs[0]?.id);
 
-  function select(index: number) {
+  function select(index: number, keyboard = false) {
     const tab = tabs[(index + tabs.length) % tabs.length];
     if (!tab) return;
     value = tab.id;
-    onchange?.(tab.id);
+    onchange?.(tab.id, { keyboard });
     buttons[(index + tabs.length) % tabs.length]?.focus();
   }
 
@@ -33,7 +35,7 @@
       : event.key === 'End' ? tabs.length - 1 : null;
     if (to === null) return;
     event.preventDefault();
-    select(to);
+    select(to, true);
   }
 </script>
 

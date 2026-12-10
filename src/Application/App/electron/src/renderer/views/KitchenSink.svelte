@@ -41,6 +41,9 @@
   import FolderTreeChecklist from '../lib/domain/FolderTreeChecklist.svelte';
   import LayoutEditor from '../lib/domain/LayoutEditor.svelte';
   import LayoutPreview from '../lib/domain/LayoutPreview.svelte';
+  import ChatAnswer from '../lib/domain/ChatAnswer.svelte';
+  import ChatActivity from '../lib/domain/ChatActivity.svelte';
+  import type { ChatActivity as Activity } from '../lib/types';
   import type { LayoutPreview as Preview, LayoutSuggestion, LibraryLayout } from '../lib/types';
   import { toast } from '../lib/stores/toasts.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
@@ -92,6 +95,25 @@
     ],
     seriesCount: 1,
   };
+
+  // The chat's answer and activity lines, with stub data (sermon links look their titles up)
+  const chatAnswer = [
+    '## Yes, three times',
+    'You told the story of the prodigal son in [[sermon:12]] and again in [[sermon:48]], both times about the **father running** to meet him.',
+    '- At Riverside in 2019 it was the *main text*.',
+    '- In 2022 it was a passing illustration.',
+    '> The father saw him a long way off and ran.',
+  ].join('\n\n');
+  const chatActivity: Activity[] = [
+    { id: 'a', tool: 'search_sermons', input: { query: 'prodigal son' }, done: true, summary: { total: 6 } },
+    { id: 'b', tool: 'examine_sermons', input: { sermon_ids: [1, 2, 3, 4, 5, 6] }, done: true, summary: { count: 3, total: 6 } },
+    { id: 'c', tool: 'get_sermon_text', input: { id: 12 }, done: true, summary: { title: 'The Father Who Runs', year: 2019 } },
+    { id: 'd', tool: 'get_sermon', input: { id: 999 }, done: true, summary: { error: 'There is no sermon with id 999' } },
+  ];
+  const chatActivityRunning: Activity[] = [
+    { id: 'e', tool: 'search_sermons', input: { query: 'lament' }, done: true, summary: { total: 38 } },
+    { id: 'f', tool: 'examine_sermons', input: { sermon_ids: [1, 2] }, progress: { done: 12, total: 38 } },
+  ];
 
   let dialogOpen = $state(false);
   let selected = $state<number | null>(2);
@@ -192,6 +214,13 @@
       <h3>Domain</h3>
       <LogConsole lines={[{ id: 1, level: 'info', text: 'Indexing 3 documents', stream: 'stdout' }, { id: 2, level: 'warning', text: 'No date in footer', stream: 'stdout' }, { id: 3, level: 'error', text: 'Traceback…', stream: 'stderr' }, { id: 4, level: 'success', text: 'Indexing complete', stream: 'app' }]} />
       <FolderTreeChecklist label="Folders" {folders} {checked} onchange={(next) => (checked = next)} />
+    </section>
+
+    <section>
+      <h3>Chat</h3>
+      <ChatActivity activity={chatActivityRunning} running />
+      <ChatActivity activity={chatActivity} />
+      <ChatAnswer text={chatAnswer} />
     </section>
 
     <section>

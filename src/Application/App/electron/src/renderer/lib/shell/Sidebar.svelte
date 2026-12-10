@@ -5,7 +5,7 @@
 <script lang="ts">
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
   import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
-  import { FOOTER_NAV, MAIN_NAV, type NavItem } from '../nav';
+  import { FOOTER_NAV, mainNav, type NavItem } from '../nav';
   import { route, viewHref } from '../router.svelte';
   import { app } from '../stores/app.svelte';
   import { indexer } from '../stores/indexer.svelte';
@@ -48,7 +48,7 @@
   </div>
 
   <ul class="items">
-    {#each MAIN_NAV as item (item.name)}{@render link(item)}{/each}
+    {#each mainNav(app.config) as item (item.name)}{@render link(item)}{/each}
   </ul>
 
   <ul class="items footer-items">
