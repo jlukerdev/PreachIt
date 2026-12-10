@@ -237,8 +237,9 @@ async function runChat({ client, model, history, question, database, config, emi
     }
   }
   if (status === 'stopped' && !answer && streamed.length) {
-    // What was being written when it stopped, so it isn't lost
-    answer = [...streamed].reverse().find((text) => text) || '';
+    // What the step in progress was writing when it stopped, so it isn't lost
+    // (an earlier step's words were a preamble to its tool calls, not an answer)
+    answer = streamed[streamed.length - 1];
   }
   if (status === 'refused') {
     // A refused turn isn't kept in the conversation: its reply can be empty

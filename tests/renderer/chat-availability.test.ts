@@ -88,6 +88,9 @@ async function goTo(hash: string) {
 beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
+  // No library open, unless a test opens one
+  api.database.isConnected.mockResolvedValue(false);
+  api.database.schemaStatus.mockResolvedValue({ success: true, data: null });
   palette.open = false;
   (window as unknown as { electronAPI: unknown }).electronAPI = ipcLike(api);
   Object.assign(app, {
@@ -167,6 +170,9 @@ describe('where the chat shows', () => {
   });
 
   it('the Ask view is unmounted (and the notice shown) when Claude is turned off', async () => {
+    // A library is open, so the chat itself shows
+    api.database.isConnected.mockResolvedValue(true);
+    api.database.schemaStatus.mockResolvedValue({ success: true, data: { version: 9, required: 9, needsUpgrade: false, newerThanApp: false } } as never);
     await goTo('#/ask');
     await renderApp();
     expect(await screen.findByText('Ask questions about your sermons in plain words.')).toBeTruthy();

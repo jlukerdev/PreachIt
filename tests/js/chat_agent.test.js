@@ -187,7 +187,8 @@ test('stop while a tool runs: stopped, no more requests, every tool call answere
   const last = result.messages.at(-1);
   assert.equal(last.role, 'user');
   assert.deepEqual(last.content.map((r) => r.tool_use_id), ['s1']);
-  assert.equal(result.answer, 'Searching. ');
+  // 'Searching.' was a preamble to the tool call, not the answer
+  assert.equal(result.answer, '');
   assert.ok(result.activity.every((a) => a.done));
 });
 

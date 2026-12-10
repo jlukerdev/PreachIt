@@ -1,6 +1,6 @@
 # Preach It: Ask Your Library (AI Chat) Plan
 
-**Date:** 2026-12-09 · **Status:** In progress (Phases 1–5 done) · tasks in [§6](#6-phases-and-tasks)
+**Date:** 2026-12-09 · **Status:** In progress (Phases 1–6 done) · tasks in [§6](#6-phases-and-tasks)
 
 An in-app chat where the user asks questions about their own sermon library in plain words, and Claude answers by searching and reading the local database through tools. Examples:
 
@@ -200,13 +200,13 @@ The chat needs Claude, so it is off until the user turns it on, and it disappear
 
 ### Phase 6: The interface
 
-- [ ] **6.1 `views/Ask.svelte`**: question box, streamed answer, **Stop**, **New chat**; empty state with the example questions and the one-line privacy note; "no database" / "needs upgrade" states like the other views; `LoadError` for failures.
-- [ ] **6.2 Answer rendering** (`lib/domain/ChatAnswer.svelte`): paragraphs, lists, bold/italic and headings from a small component-based parser (no `{@html}`/`innerHTML`); `[[sermon:123]]` becomes a `SermonLink` to `#/sermons/123` showing the title (looked up through `sermons:*`, "Unknown sermon" if missing).
-- [ ] **6.3 Activity lines** (`lib/domain/ChatActivity.svelte`): one line per tool call in plain words ("Searched 'lament' → 38 sermons", "Checking 38 sermons", "Reading *The God Who Weeps* (2019)"), collapsed once the answer arrives. Optional: Opus 5.5's progress notes via `thinking.display: "updates"` (beta) if they read better than our own lines.
-- [ ] **6.4 Conversation list:** recent chats (rename, delete), from `chat:list`; reopening one shows its stored answers and activity.
-- [ ] **6.5 Usage line** per answer: tokens and estimated cost (main loop at the chat model's rates plus `examine_sermons` at `examineModel`'s), with prices per model in one table in `lib/chat.ts`; a model not in the table shows tokens only.
-- [ ] **6.6 ⌘K "Ask about…"** prefills the question (only when available, 1.5); kitchen-sink entries for `ChatAnswer` and `ChatActivity` with stub data.
-- [ ] **6.7 Tests** (vitest, `ipcLike()` stub): streaming text, activity collapse, Stop, sermon links, the `disabled` event returns the view to the off notice, no `{@html}`/`style=` (the security grep), a `prefers-reduced-motion` rule for any new animation, AA contrast for any new tokens.
+- [x] **6.1 `views/Ask.svelte`**: question box, streamed answer, **Stop**, **New chat**; empty state with the example questions and the one-line privacy note; "no database" / "needs upgrade" states like the other views; `LoadError` for failures.
+- [x] **6.2 Answer rendering** (`lib/domain/ChatAnswer.svelte`): paragraphs, lists, bold/italic and headings from a small component-based parser (no `{@html}`/`innerHTML`); `[[sermon:123]]` becomes a `SermonLink` to `#/sermons/123` showing the title (looked up through `sermons:*`, "Unknown sermon" if missing).
+- [x] **6.3 Activity lines** (`lib/domain/ChatActivity.svelte`): one line per tool call in plain words ("Searched 'lament' → 38 sermons", "Checking 38 sermons", "Reading *The God Who Weeps* (2019)"), collapsed once the answer arrives. Optional: Opus 5.5's progress notes via `thinking.display: "updates"` (beta) if they read better than our own lines. *Not done: our own lines are enough for now.*
+- [x] **6.4 Conversation list:** recent chats (rename, delete), from `chat:list`; reopening one shows its stored answers and activity.
+- [x] **6.5 Usage line** per answer: tokens and estimated cost (main loop at the chat model's rates plus `examine_sermons` at `examineModel`'s), with prices per model in one table in `lib/chat.ts`; a model not in the table shows tokens only.
+- [x] **6.6 ⌘K "Ask about…"** prefills the question (only when available, 1.5); kitchen-sink entries for `ChatAnswer` and `ChatActivity` with stub data.
+- [x] **6.7 Tests** (vitest, `ipcLike()` stub): streaming text, activity collapse, Stop, sermon links, the `disabled` event returns the view to the off notice, no `{@html}`/`style=` (the security grep), a `prefers-reduced-motion` rule for any new animation, AA contrast for any new tokens.
 
 ### Phase 7: Measure on a copy and set defaults
 

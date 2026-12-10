@@ -289,8 +289,8 @@ export type ChatEvent = { conversationId: string | null } & (
   | { type: 'started'; title: string; turn: ChatTurn }
   /** a tool call started, or one already listed changed (same id) */
   | { type: 'activity'; activity: ChatActivity }
-  /** more of the answer */
-  | { type: 'text'; text: string }
+  /** more of what step `step` of the loop is writing (the answer is the last step's) */
+  | { type: 'text'; text: string; step: number }
   /** the answer is finished (status done, stopped, refused, max-tokens or error) */
   | { type: 'done'; turn: ChatTurn }
   | { type: 'error'; error: string; turn?: ChatTurn | null }

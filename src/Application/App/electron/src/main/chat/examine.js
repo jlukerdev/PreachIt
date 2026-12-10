@@ -65,6 +65,7 @@ function clip(text, max) {
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
 }
 
+// examine requests set no cache breakpoints, so all their input is full-price input
 function usageOf(response) {
   const u = (response && response.usage) || {};
   return {
