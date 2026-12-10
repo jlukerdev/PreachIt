@@ -692,7 +692,6 @@
   .tips-head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: var(--space-3);
   }
   .tips-head h2 {
