@@ -2,7 +2,7 @@
 
 Version 2 rebuilds Preach It around a new interface and a new database format. This page covers what the move from 1.x does to your library: which database changes happen, where the backups go, and which optional passes cost Claude calls.
 
-**Current release: 2.5.0, database format (schema) v9.**
+**Current release: 2.5.1, database format (schema) v9.**
 
 ## Your data, from 1.x to 2.4
 
@@ -33,8 +33,8 @@ Every backup is written next to the database, in the same folder (for you, the O
 | File | Written | Kept |
 |---|---|---|
 | `sermon_index.db.pre-v<N>.backup` | By **Upgrade database** before it changes anything; `<N>` is the version it upgrades to. Going from 1.x straight to 2.4 writes one file, `pre-v9`; upgrading release by release writes one per release (`pre-v6`, `pre-v7`, `pre-v8`, `pre-v9`). | Until you delete it. A later upgrade to the same version replaces it. |
-| `sermon_index.db.pre-topics-<date>-<time>.backup` | Before each **Apply** of a topic consolidation (Settings → Topics). | A new file each time. The oldest is the library just before topics were first applied. |
-| `sermon_index.db.pre-layout-<date>-<time>.backup` | Before each **Apply** of a library layout (Settings → Library layout). | A new file each time. |
+| `sermon_index.db.pre-topics-<date>-<time>.backup` | Before each **Apply** of a topic consolidation (Settings → Library → Topics). | A new file each time. The oldest is the library just before topics were first applied. |
+| `sermon_index.db.pre-layout-<date>-<time>.backup` | Before each **Apply** of a library layout (Settings → Library → Layout). | A new file each time. |
 | `sermon_index.db.backup` | Before every indexing run. | Replaced by the next run. |
 | `sermon_index.db.premigration.backup` | Once, when stored document paths were made relative to the sermon folder (1.0.x). | Until you delete it. |
 
@@ -59,9 +59,9 @@ None of these are needed for the upgrade. The ones that call Claude cost one API
 |---|---|---|---|---|
 | Scripture roles | Indexing → **Re-analyze scripture roles** | `--reanalyze --only scripture-roles` | One per sermon | Classifies each citation as main text, reading, supporting or mention. Until then, a citation from 1.x is "main" if it was marked primary and "supporting" otherwise. Every stored citation and its context is kept, and references that were missed are added (as mentions, unless Claude gives a role). |
 | Full re-analysis | (command line only) | `--reanalyze` | One per sermon | Runs the full analysis again on every document, even unchanged ones. Your edits, archived sermons and the topics you chose for a sermon are kept. |
-| Topic consolidation | Settings → Topics → **Propose topics**, then **Apply…** | `consolidate_topics.py propose`, then `apply` | One in total | Merges the roughly 600 topics from the upgrade into one short grouped list. Applying needs no Claude and can be repeated. |
+| Topic consolidation | Settings → Library → Topics → **Propose topics**, then **Apply…** | `consolidate_topics.py propose`, then `apply` | One in total | Merges the roughly 600 topics from the upgrade into one short grouped list. Applying needs no Claude and can be repeated. |
 | Full re-index | Indexing → **Full re-index** | `--reindex` | One per document, with Claude on | Clears the index and reads every document again. Edits, archived sermons, chosen topics and location merges are kept. |
-| Re-apply the library layout | Settings → Library layout → **Review changes**, then **Apply** (Indexing → **Re-apply the library layout** re-applies the stored one) | `--reapply-layout [--layout <file.json>]` | None | Takes each sermon's series, order, date, place, year and title again from its path and what Claude already read, under the chosen layout. Reads no documents. Your edits are kept. |
+| Re-apply the library layout | Settings → Library → Layout → **Review changes**, then **Apply** (Indexing → Advanced → **Re-apply the library layout** re-applies the stored one) | `--reapply-layout [--layout <file.json>]` | None | Takes each sermon's series, order, date, place, year and title again from its path and what Claude already read, under the chosen layout. Reads no documents. Your edits are kept. |
 | Rebuild search | Indexing → **Rebuild search** | `--rebuild-search` | None | Reads the body text again and rebuilds full-text search. |
 | Re-parse scripture | Indexing → **Re-parse scripture** | `--reparse-scripture` | None | Rebuilds the verse ranges from each citation's stored text, for example after a parser fix. |
 
@@ -70,6 +70,14 @@ Command-line passes run as `python src/Application/Indexer/sermon_indexer.py <se
 **Your prompt template.** A custom template from 1.x (`~/.sermon-index/prompt_template.txt`) keeps working. It still asks for the old "primary" flag and for themes and a category, and the app reads both. To get roles and topics from new analyses, use Settings → AI → **Reset to Default**, then merge back any wording of your own.
 
 ## What changed in each release
+
+**2.5.1**
+- **Settings in tabs.** The long Settings page is now three tabs: **General** (theme, keyboard shortcuts, the version), **Library** (sermon folder, database, and the layout, topics and locations) and **AI** (Claude, the API key, the indexing model and prompt, Ask your library). Topics, Locations and Library layout are reached from Settings → Library, and lead back to it.
+- **Indexing** shows only **Normal**, the everyday run. The other modes (Full re-index, Rebuild search, Re-parse scripture, Re-apply the library layout, Re-analyze scripture roles) are under **Advanced**, with plainer descriptions.
+- **Search:** the **Try** examples can be hidden (**Hide examples**) and brought back (**Show search examples**). The choice is kept on this computer.
+- **Topics:** group names stand out, and each group can be collapsed, with **Expand all** and **Collapse all**. Collapsed groups are remembered on this computer; filtering the list shows every group open.
+- Only the five newest prereleases are kept on GitHub, and the `release` branch is protected.
+- No database change: nothing to upgrade.
 
 **2.5.0**
 - **Ask your library**: a chat where you ask about your sermons in plain words ("Have I already used the prodigal son as an illustration?", "Which parts of 1 Peter have I never preached?") and Claude answers by searching and reading the library, citing each sermon as a link to it. It shows what it looked at while it works, and each answer's tokens and estimated cost.
