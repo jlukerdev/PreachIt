@@ -93,7 +93,7 @@ test('store: one file per chat, newest first, written whole, ids checked', () =>
     second.updatedAt = new Date(Date.now() + 1000).toISOString();
     store.save(second);
     assert.deepEqual(store.list().map((c) => c.title), ['second', 'first']);
-    assert.deepEqual(fs.readdirSync(dir).sort(), [`${first.id}.json`, `${second.id}.json`].sort());
+    assert.deepEqual(fs.readdirSync(dir).sort(), [`${first.id}.json`, `${second.id}.json`, 'index.json'].sort());
     // Paths can't be smuggled in as ids
     assert.throws(() => store.get('../config'), /Not a chat id/);
     assert.throws(() => store.remove('../../etc/passwd'), /Not a chat id/);
@@ -101,6 +101,61 @@ test('store: one file per chat, newest first, written whole, ids checked', () =>
     fs.writeFileSync(path.join(dir, 'deadbeef-0000.json'), '{ not json');
     assert.equal(store.list().length, 2);
     assert.throws(() => store.rename(first.id, '   '), /needs a title/);
+  });
+});
+
+test('store: the chat list comes from index.json, kept in step with the chat files', () => {
+  withDir((dir) => {
+    const store = createChatStore(dir);
+    const a = store.create({ question: 'Grief', model: 'm' });
+    const b = store.create({ question: 'Advent', model: 'm' });
+    const indexed = () => Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')).chats).sort();
+    assert.deepEqual(indexed(), [a.id, b.id].sort());
+
+    // An unchanged file isn't read: the same size and time give the summary in the index
+    const fileA = path.join(dir, `${a.id}.json`);
+    // (a whole-second time, which utimes sets exactly)
+    const mtime = new Date(Math.floor(Date.now() / 1000) * 1000 - 60_000);
+    fs.utimesSync(fileA, mtime, mtime);
+    store.list();
+    fs.writeFileSync(fileA, fs.readFileSync(fileA, 'utf8').replace('"title":"Grief"', '"title":"Bzzzz"'));
+    fs.utimesSync(fileA, mtime, mtime);
+    assert.ok(store.list().some((c) => c.title === 'Grief'));
+    // A file changed outside the app is read again
+    fs.utimesSync(fileA, new Date(mtime.getTime() + 5000), new Date(mtime.getTime() + 5000));
+    assert.ok(store.list().some((c) => c.title === 'Bzzzz'));
+
+    // Saving, renaming and a follow-up turn update the index
+    store.rename(a.id, 'Grief and hope');
+    const c = store.get(b.id);
+    c.turns.push({ question: 'More?' });
+    store.save(c);
+    const list = store.list();
+    assert.equal(list.find((x) => x.id === a.id).title, 'Grief and hope');
+    assert.equal(list.find((x) => x.id === b.id).turnCount, 1);
+
+    // A chat file added or deleted outside the app is picked up; a deleted one leaves the index
+    const copy = { ...store.get(a.id), id: 'abcdef12-3456' };
+    fs.writeFileSync(path.join(dir, 'abcdef12-3456.json'), JSON.stringify(copy));
+    assert.equal(store.list().length, 3);
+    fs.unlinkSync(fileA);
+    assert.deepEqual(store.list().map((x) => x.id).sort(), [b.id, 'abcdef12-3456'].sort());
+    assert.deepEqual(indexed(), [b.id, 'abcdef12-3456'].sort());
+
+    // remove() takes it out of the index; a broken or missing index is rebuilt
+    store.remove('abcdef12-3456');
+    assert.deepEqual(indexed(), [b.id]);
+    fs.writeFileSync(path.join(dir, 'index.json'), '{ not json');
+    assert.deepEqual(store.list().map((x) => x.title), ['Advent']);
+    fs.unlinkSync(path.join(dir, 'index.json'));
+    assert.deepEqual(store.list().map((x) => x.title), ['Advent']);
+    assert.deepEqual(indexed(), [b.id]);
+    assert.equal(store.count(), 1);
+
+    // Delete all takes the index with it
+    assert.equal(store.removeAll(), 1);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    assert.deepEqual(store.list(), []);
   });
 });
 
