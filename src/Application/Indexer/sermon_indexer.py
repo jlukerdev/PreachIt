@@ -30,7 +30,7 @@ if _SCRIPT_DIR not in sys.path:
 from migrations import MigrationError, run_migrations  # noqa: E402
 from scripture_refs import (  # noqa: E402
     citations_from_analysis, merge_roles, parser_from_db, promote_heading_reference, reparse_all,
-    stored_citations, write_citations,
+    stored_citations, title_without_reference, write_citations,
 )
 import library_layout  # noqa: E402
 import search_index  # noqa: E402
@@ -751,6 +751,8 @@ class EnhancedSermonIndexer:
             for key in ('title', 'summary'):
                 if not isinstance(analysis.get(key), (str, type(None))):
                     analysis[key] = ''
+            # The reference beside the title is a scripture, not part of the title
+            analysis['title'] = title_without_reference(analysis.get('title'), self.scripture_parser)
             if not isinstance(analysis.get('category'), (str, type(None))):
                 analysis['category'] = None
             return analysis

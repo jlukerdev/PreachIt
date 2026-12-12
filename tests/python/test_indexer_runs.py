@@ -16,7 +16,7 @@ import pytest
 import migrations
 from scripture_parser import default_parser
 from scripture_refs import Citation, citations_from_analysis, heading_references, merge_roles, \
-    promote_heading_reference
+    promote_heading_reference, title_without_reference
 
 docx = pytest.importorskip("docx")
 import sermon_indexer  # noqa: E402
@@ -515,6 +515,41 @@ def test_full_reanalyze_ignores_hashes_and_keeps_user_data(analysed, monkeypatch
     assert conn.execute("SELECT archived FROM sermons WHERE filename = 'C.docx'").fetchone() == (1,)
     assert dict(conn.execute("SELECT filename, id FROM sermons")) == ids                  # ids kept
     conn.close()
+
+
+def test_the_reference_beside_the_title_is_taken_off_claudes_title(analysed, monkeypatch):
+    docs, db_path, ids = analysed
+
+    def answer(prompt):
+        title = "Hope – Romans 8:28" if "Romans 8:28" in prompt else "Mark: The Servant King"
+        return dict(ROLE_ANALYSIS, title=title, scriptures=[{"reference": "Romans 8:28", "role": "main"}])
+
+    reanalyze(docs, db_path, answer, monkeypatch=monkeypatch)
+    conn = connect(db_path)
+    rows = dict(conn.execute("SELECT filename, title FROM sermons WHERE archived = 0"))
+    assert rows == {"A.docx": "Hope", "B.docx": "Mark: The Servant King"}
+    conn.close()
+
+
+def test_title_without_reference():
+    cases = {
+        "God is Faithful When We Aren't – Judges 10:6-16": "God is Faithful When We Aren't",
+        "God is Faithful (Judges 10:6-16)": "God is Faithful",
+        "Judges 10:6-16 - God is Faithful": "God is Faithful",
+        "Grace | Ephesians 2:8-9": "Grace",
+        "Faith: Hebrews 11:1-6, 12:1": "Faith",
+        "Hope — Psalm 23": "Hope",
+        # Kept as written
+        "Mark: The Servant King": "Mark: The Servant King",      # a book alone is a subject
+        "Lessons from 1 John": "Lessons from 1 John",
+        "Romans 8:28": "Romans 8:28",                            # only a reference
+        "Romans 8 - Romans 9": "Romans 8 - Romans 9",
+        "Love, Joy, Peace": "Love, Joy, Peace",
+        "Twenty-One Days": "Twenty-One Days",
+        "": "",
+    }
+    assert {title: title_without_reference(title, PARSER) for title in cases} == cases
+    assert title_without_reference(None, PARSER) is None
 
 
 def test_merge_roles_keeps_every_stored_citation():
