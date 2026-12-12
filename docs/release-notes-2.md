@@ -2,7 +2,7 @@
 
 Version 2 rebuilds Preach It around a new interface and a new database format. This page covers what the move from 1.x does to your library: which database changes happen, where the backups go, and which optional passes cost Claude calls.
 
-**Current release: 2.5.1, database format (schema) v9.**
+**Current release: 2.5.2, database format (schema) v9.**
 
 ## Your data, from 1.x to 2.4
 
@@ -70,6 +70,12 @@ Command-line passes run as `python src/Application/Indexer/sermon_indexer.py <se
 **Your prompt template.** A custom template from 1.x (`~/.sermon-index/prompt_template.txt`) keeps working. It still asks for the old "primary" flag and for themes and a category, and the app reads both. To get roles and topics from new analyses, use Settings → AI → **Reset to Default**, then merge back any wording of your own.
 
 ## What changed in each release
+
+**2.5.2**
+- **Titles no longer include the scripture reference.** When a document's heading reads "Title – Judges 10:6-16", Claude sometimes returned both as the title. The default prompt now asks for the title alone, and the indexer removes a scripture reference written before or after the title (after a dash, pipe, colon or comma, or in brackets) whatever the prompt says. A book name alone, as in "Mark: The Servant King", is kept. This applies to sermons analysed from now on: correct one already indexed with **Edit**.
+- The default prompt asks for up to 3 topics and up to 2 tone keywords (it was 2–4 and 1–3). A custom prompt of your own is used as it is: use Settings → AI → **Reset to Default** to pick these changes up.
+- The sermon detail no longer shows the line saying where its date, location and title came from.
+- No database change: nothing to upgrade.
 
 **2.5.1**
 - **Settings in tabs.** The long Settings page is now three tabs: **General** (theme, keyboard shortcuts, the version), **Library** (sermon folder, database, and the layout, topics and locations) and **AI** (Claude, the API key, the indexing model and prompt, Ask your library). Topics, Locations and Library layout are reached from Settings → Library, and lead back to it.

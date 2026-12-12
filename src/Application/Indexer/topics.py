@@ -262,13 +262,13 @@ def set_user_topics(conn: sqlite3.Connection, sermon_id: int, names: Sequence[st
 
 # ------------------------------------------------------------------ prompt
 
-RAW_TOPICS_NOTE = ("There is no fixed topic list yet: give 2-4 concise topics (1-3 words each), "
+RAW_TOPICS_NOTE = ("There is no fixed topic list yet: give up to 3 concise topics (1-3 words each), "
                    "and leave \"new_topic_suggestions\" empty.")
 
 TOPICS_APPENDIX = """
 
 ADDITIONAL INSTRUCTION ABOUT TOPICS:
-Also include in the JSON object a "topics" list: 2-4 topics for this sermon chosen from the topic list below, spelled exactly as listed. Give each topic separately (never combine two into one, such as "Faith and Works"). If the sermon has an important topic the list lacks, you may add at most one proposed new topic (1-3 words) in a "new_topic_suggestions" list; otherwise give an empty list.
+Also include in the JSON object a "topics" list: up to 3 topics for this sermon chosen from the topic list below, spelled exactly as listed. Give each topic separately (never combine two into one, such as "Faith and Works"). If the sermon has an important topic the list lacks, you may add at most one proposed new topic (1-3 words) in a "new_topic_suggestions" list; otherwise give an empty list.
 
 TOPIC LIST:
 {topics}
