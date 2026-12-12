@@ -257,38 +257,6 @@ export function previewSummary(preview: LayoutPreview): string[] {
   return lines;
 }
 
-type SourceKind = 'filename' | 'folder' | 'document' | null;
-const FROM: Record<Exclude<SourceKind, null>, string> = {
-  filename: 'the file name',
-  folder: 'the folder',
-  document: 'the document',
-};
-
-/**
- * Where a sermon's date, location and title came from, as a quiet line for
- * the detail pane ("Date from the file name · Location from the folder").
- * Values the user edited are left out (they say so themselves); null when
- * there is nothing to say.
- */
-export function describeProvenance(
-  source: { date: SourceKind; location: SourceKind; year: SourceKind; title: SourceKind } | null,
-  values: { preachedDate: string | null; year: number | null; preachedLocation: string | null },
-  editedFields: string[],
-): string | null {
-  if (!source) return null;
-  const parts: string[] = [];
-  if (!editedFields.includes('preached_date')) {
-    if (values.preachedDate && source.date) parts.push(`date from ${FROM[source.date]}`);
-    else if (!values.preachedDate && values.year !== null && source.year) parts.push(`year from ${FROM[source.year]}`);
-  }
-  if (!editedFields.includes('preached_location') && values.preachedLocation && source.location) {
-    parts.push(`location from ${FROM[source.location]}`);
-  }
-  if (!editedFields.includes('title') && source.title) parts.push(`title from ${FROM[source.title]}`);
-  if (!parts.length) return null;
-  return parts.map((p, i) => (i === 0 ? capitalize(p) : p)).join(' · ');
-}
-
 /**
  * What applying a layout would change (layout:diff), as short parts:
  * "Series: 14 sermons move, 3 new series, 2 removed", "Location: 120 change",

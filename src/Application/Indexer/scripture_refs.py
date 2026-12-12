@@ -129,6 +129,49 @@ def heading_references(body: Optional[str], parser: ScriptureParser) -> List[Any
     return found
 
 
+# Where a title line separates the title from its text: a spaced dash, a
+# pipe, or a colon or comma followed by a space ("10:6" has no space)
+_TITLE_SEPARATOR = re.compile(r"\s+[-–—]+\s+|\s*\|\s*|[:,]\s+")
+_TITLE_PARENTHESES = re.compile(r"^(?P<title>.*?\S)\s*[(\[](?P<ref>[^()\[\]]+)[)\]]\s*$")
+
+
+def title_without_reference(title: Optional[str], parser: ScriptureParser) -> Optional[str]:
+    """A title with the scripture reference written beside it taken off.
+
+    Sermon documents often head with "Title – Judges 10:6-16", and Claude
+    then returns both as the title; the reference belongs with the
+    scriptures. A reference after (or before) a separator, or in brackets
+    at the end, is removed: "God is Faithful – Judges 10:6-16" and
+    "God is Faithful (Judges 10:6-16)" give "God is Faithful". A title that
+    is only a reference, or whose other part is also a reference, is kept,
+    and so is a book name alone ("Mark: The Servant King").
+    """
+    if not isinstance(title, str) or not title.strip():
+        return title
+    text = title.strip()
+
+    def is_reference(part: str) -> bool:
+        # A book alone ("Mark: The Servant King") is a subject, not a text
+        result = parser.parse(part.strip()) if part.strip() else None
+        return bool(result and result.ok) and not any(_is_whole_book(r, parser) for r in result.refs)
+
+    match = _TITLE_PARENTHESES.match(text)
+    if match and is_reference(match.group("ref")) and not is_reference(match.group("title")):
+        return match.group("title")
+    separators = list(_TITLE_SEPARATOR.finditer(text))
+    # The reference after the first separator it follows ("Title – Judges 10:6-16, 11:1")
+    for sep in separators:
+        left, right = text[:sep.start()], text[sep.end():]
+        if is_reference(right) and left.strip() and not is_reference(left):
+            return left.strip()
+    # Or before the last one ("Judges 10:6-16 – Title")
+    for sep in reversed(separators):
+        left, right = text[:sep.start()], text[sep.end():]
+        if is_reference(left) and right.strip() and not is_reference(right):
+            return right.strip()
+    return title
+
+
 def _is_whole_book(ref: Any, parser: ScriptureParser) -> bool:
     whole = parser.parse(ref.book)
     return whole.ok and len(whole.refs) == 1 and \

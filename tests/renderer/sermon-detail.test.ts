@@ -138,19 +138,8 @@ describe('SermonDetail', () => {
     expect(screen.getByText('Leave empty for 2019, no exact date')).toBeTruthy();
   });
 
-  it('says quietly where the date, location and title came from, leaving out an edited value', async () => {
+  it('does not say where the date, location and title came from', async () => {
     current = detail({ preachedSource: { date: 'filename', location: 'folder', year: 'filename', title: 'document' } });
-    mount();
-    await screen.findByRole('heading', { name: 'Hope in Suffering' });
-    expect(screen.getByText('Date from the file name · location from the folder · title from the document')).toBeTruthy();
-    cleanup();
-    current = detail({ preachedSource: { date: 'filename', location: 'folder', year: 'filename', title: 'document' }, edited: true, editedFields: ['title', 'preached_date'] });
-    mount();
-    await screen.findByRole('heading', { name: 'Hope in Suffering' });
-    expect(screen.getByText('Location from the folder')).toBeTruthy();
-    // Indexed before folder layouts: nothing to say
-    cleanup();
-    current = detail({ preachedSource: null });
     mount();
     await screen.findByRole('heading', { name: 'Hope in Suffering' });
     expect(screen.queryByText(/from the file name|from the folder|from the document/)).toBeNull();
