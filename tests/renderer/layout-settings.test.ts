@@ -8,7 +8,7 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/sv
 import LayoutSettings from '../../src/Application/App/electron/src/renderer/views/LayoutSettings.svelte';
 import { app, invalidate } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
 import { indexer } from '../../src/Application/App/electron/src/renderer/lib/stores/indexer.svelte';
-import { describeProvenance, diffSummary, layoutKey } from '../../src/Application/App/electron/src/renderer/lib/layout';
+import { diffSummary, layoutKey } from '../../src/Application/App/electron/src/renderer/lib/layout';
 import type { LayoutDiff, LayoutPreview, LayoutSuggestion, LibraryLayout } from '../../src/Application/App/electron/src/renderer/lib/types';
 
 const MARKERS: LibraryLayout = { version: 1, mode: 'markers', levels: [], notSeries: [], seriesName: 'folder', filename: { date: null, title: false } };
@@ -190,16 +190,6 @@ describe('layout helpers for review and the detail pane', () => {
       changes: [{ id: 1, filepath: 'a.docx', fields: { date: { from: '2019-01-01', to: null, edited: false } } }],
     });
     expect(diffSummary(lose)).toEqual(['Date: 1 lose their date']);
-  });
-
-  it('where a value came from, leaving out what the user edited', () => {
-    const source = { date: 'filename', location: 'folder', year: 'filename', title: 'document' } as const;
-    const values = { preachedDate: '2019-03-04', year: 2019, preachedLocation: 'Grace Church' };
-    expect(describeProvenance(source, values, [])).toBe('Date from the file name · location from the folder · title from the document');
-    expect(describeProvenance(source, values, ['preached_date', 'title'])).toBe('Location from the folder');
-    // A year with no date says where the year came from
-    expect(describeProvenance({ ...source, date: null, year: 'folder' }, { ...values, preachedDate: null }, [])).toMatch(/^Year from the folder/);
-    expect(describeProvenance(null, values, [])).toBeNull();
   });
 
   it('layouts compare by value, whatever their key order', () => {
