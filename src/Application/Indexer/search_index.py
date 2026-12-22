@@ -16,14 +16,14 @@ import sqlite3
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import List, NamedTuple, Optional, Union
+from typing import Callable, Dict, List, NamedTuple, Optional, Union
 
 FTS_COLUMNS = ("title", "summary", "topics", "scriptures", "application_points", "series", "body")
 _COLUMNS = ", ".join(FTS_COLUMNS)
 
 
 class DocumentText(NamedTuple):
-    """Text read from one .docx."""
+    """Text read from one sermon document."""
     body: str               # paragraphs and table cell text in document order; no headers/footers
     footer: List[str]       # footer paragraphs of every section (non-empty)
 
@@ -70,6 +70,22 @@ def read_docx(path: Union[str, Path]) -> DocumentText:
         if p.text.strip()
     ]
     return DocumentText("\n".join(lines), footer)
+
+
+# A reader for every type in sermon_files.EXTENSIONS
+READERS: Dict[str, Callable[[Union[str, Path]], DocumentText]] = {".docx": read_docx}
+
+
+def read_document(path: Union[str, Path]) -> DocumentText:
+    """
+    Read a sermon document's text with its type's reader. Raises on an
+    unreadable file or type. The extension counts in any case: a document
+    indexed on Windows as "X.DOCX" is read elsewhere too.
+    """
+    extension = Path(path).suffix.lower()
+    if extension not in READERS:
+        raise ValueError(f"No reader for {extension or 'a file with no extension'}")
+    return READERS[extension](path)
 
 
 def store_body(conn: sqlite3.Connection, sermon_id: int, body: str) -> None:

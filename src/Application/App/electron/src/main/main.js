@@ -7,6 +7,7 @@ const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries'
 const { compareWithIndex, inspectSermonFolder } = require('./library-scan');
 const { getStoredLayout } = require('./db/layout-store');
 const { validate: validateLayout } = require('./library-layout');
+const { isOpenableDocument } = require('./sermon-files');
 const { createChatStore } = require('./chat/store');
 const { createChatService } = require('./chat/service');
 const isDev = process.argv.includes('--dev');
@@ -832,7 +833,7 @@ function resolveSermonDocument(sermonId) {
     throw new Error(`Document not found: ${absolutePath || filepath}`);
   }
   // Only ever hand Word documents to the OS, whatever the database says
-  if (!/\.(docx?|docm)$/i.test(absolutePath)) {
+  if (!isOpenableDocument(absolutePath)) {
     throw new Error('Not a Word document');
   }
   return absolutePath;

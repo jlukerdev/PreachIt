@@ -1,5 +1,5 @@
 {
-  "description": "Shared library layout cases, used by tests/python/test_library_layout.py and tests/js/library_layout.test.js. 'layouts' are named layouts (validated first, so missing keys take their defaults). Each case resolves 'path' (relative to the sermon folder) with the named layout; 'marked' lists the folders holding a .library file (markers mode only). 'expect' is compared with the whole result after filling in the defaults: indexed true, series/location/year/date/title/order null, warnings []. 'invalid' layouts must be refused by validate(). 'merge' cases merge a resolution (defaults filled in) with what the document said; 'storedValues' read Claude's values back from a sermon's stored [title, date, location, additional_metadata]; 'dateOrdered' orders [id, date, year, file name] members (expect: id -> position); 'resolveStored' resolves a path as stored in the database with the named layout (expect: the whole result).",
+  "description": "Shared library layout cases, used by tests/python/test_library_layout.py and tests/js/library_layout.test.js. 'layouts' are named layouts (validated first, so missing keys take their defaults). Each case resolves 'path' (relative to the sermon folder) with the named layout; 'marked' lists the folders holding a .library file (markers mode only). 'expect' is compared with the whole result after filling in the defaults: indexed true, series/location/year/date/title/order null, warnings []. 'invalid' layouts must be refused by validate(). 'merge' cases merge a resolution (defaults filled in) with what the document said; 'storedValues' read Claude's values back from a sermon's stored [title, date, location, additional_metadata]; 'dateOrdered' orders [id, date, year, file name] members (expect: id -> position); 'resolveStored' resolves a path as stored in the database with the named layout (expect: the whole result). 'documentTypes' is the list of sermon file types, in order of preference; 'documentNames' are [file name, its name without the extension] with null for a file that isn't a sermon document.",
   "layouts": {
     "LYS": {
       "version": 1, "mode": "levels", "levels": ["location", "year", "series"],
@@ -325,5 +325,17 @@
     {"note": "an absolute stored path isn't in the library", "layout": "LYS", "path": "/old/docs/Grace Church/2019/Romans/2019-03-04 Romans 1.docx", "expect": {"indexed": false, "series": null, "location": null, "year": null, "date": null, "title": null, "order": null, "warnings": []}},
     {"note": "a Windows absolute stored path isn't in the library", "layout": "LYS", "path": "C:\\docs\\Grace Church\\2019\\Romans\\2019-03-04 Romans 1.docx", "expect": {"indexed": false, "series": null, "location": null, "year": null, "date": null, "title": null, "order": null, "warnings": []}},
     {"note": "a relative stored path resolves as resolve() does", "layout": "LYS", "path": "Grace Church/2019/Romans/2019-03-04 Romans 1.docx", "expect": {"indexed": true, "series": {"folder": "Grace Church/2019/Romans", "name": "Romans"}, "location": "Grace Church", "year": 2019, "date": "2019-03-04", "title": "Romans 1", "order": null, "warnings": []}}
+  ],
+  "documentTypes": [".docx"],
+  "documentNames": [
+    ["Romans 1.docx", "Romans 1"],
+    ["A.B.docx", "A.B"],
+    ["~$Romans 1.docx", null],
+    ["._Romans 1.docx", null],
+    [".docx", null],
+    ["Romans 1.pdf", null],
+    ["Romans 1.doc", null],
+    ["Romans 1.docx.bak", null],
+    ["Romans 1docx", null]
   ]
 }

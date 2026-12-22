@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 
 import library_layout as L
+import search_index
+import sermon_files
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "layout_cases.json"
 DATA = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -35,6 +37,20 @@ def test_resolve(case):
 def test_invalid_layouts_are_refused(case):
     with pytest.raises(L.LayoutError):
         L.validate(case["layout"])
+
+
+def test_document_types_and_names():
+    assert list(sermon_files.EXTENSIONS) == DATA["documentTypes"]
+    # Every type can be read
+    assert set(search_index.READERS) == set(sermon_files.EXTENSIONS)
+    for name, stem in DATA["documentNames"]:
+        assert sermon_files.is_document_name(name) == (stem is not None), name
+        assert sermon_files.document_stem(name) == (name if stem is None else stem)
+
+
+def test_a_document_of_no_known_type_is_an_error(tmp_path):
+    with pytest.raises(ValueError, match="No reader for .pages"):
+        search_index.read_document(tmp_path / "a.pages")
 
 
 def test_defaults_are_filled_in():

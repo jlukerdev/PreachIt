@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
+from sermon_files import document_stem, is_document_name
+
 # index_metadata key the layout is stored under
 METADATA_KEY = "library_layout"
 
@@ -329,18 +331,6 @@ def _split(relative_path: str) -> List[str]:
     return [part for part in relative_path.replace("\\", "/").split("/") if part]
 
 
-def is_document_name(name: str) -> bool:
-    """
-    A Word document an index run reads: .docx (any case on Windows, as
-    glob("*.docx")), not a "~$" lock file, and not a hidden file: unlike
-    glob, "._x.docx" (macOS resource forks on some drives) is skipped, as it
-    never holds text.
-    """
-    if name.startswith(("~$", ".")):
-        return False
-    return name.lower().endswith(".docx") if os.name == "nt" else name.endswith(".docx")
-
-
 def _empty(indexed: bool) -> Dict:
     return {"indexed": indexed, "series": None, "location": None, "year": None, "date": None,
             "title": None, "order": None, "warnings": []}
@@ -380,7 +370,7 @@ def _resolve_parts(parts: List[str], layout: Dict, marked: Optional[Iterable[str
     if not parts or not is_document_name(parts[-1]):
         return _empty(False)
     folders, name = parts[:-1], parts[-1]
-    stem = name[: -len(".docx")]
+    stem = document_stem(name)
     result = _empty(True)
 
     series = None

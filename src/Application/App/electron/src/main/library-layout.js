@@ -17,6 +17,7 @@
 
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { documentStem, isDocumentName } = require('./sermon-files');
 
 const VERSION = 1;
 const MODES = ['markers', 'levels'];
@@ -278,12 +279,6 @@ function orderFromName(stem) {
 
 const splitPath = (relativePath) => relativePath.replace(/\\/g, '/').split('/').filter(Boolean);
 
-/** A Word document an index run reads: .docx, not a "~$" lock file or a hidden file. */
-function isDocumentName(name) {
-  if (name.startsWith('~$') || name.startsWith('.')) return false;
-  return process.platform === 'win32' ? /\.docx$/i.test(name) : name.endsWith('.docx');
-}
-
 const empty = (indexed) => ({
   indexed, series: null, location: null, year: null, date: null, title: null, order: null, warnings: [],
 });
@@ -318,7 +313,7 @@ function resolveParts(parts, layout, marked) {
   if (!parts.length || !isDocumentName(parts[parts.length - 1])) return empty(false);
   const folders = parts.slice(0, -1);
   const name = parts[parts.length - 1];
-  const stem = name.slice(0, -'.docx'.length);
+  const stem = documentStem(name);
   const result = empty(true);
 
   let series = null;
@@ -668,7 +663,7 @@ function isMonthName(name) {
  */
 function suggest(paths, { marked = 0 } = {}) {
   const documents = paths.map(splitPath).filter((parts) => parts.length && isDocumentName(parts[parts.length - 1]));
-  const stems = documents.map((parts) => parts[parts.length - 1].slice(0, -'.docx'.length));
+  const stems = documents.map((parts) => documentStem(parts[parts.length - 1]));
   const date = suggestDateOrder(stems);
 
   // The series are at the depth with the most folders holding documents

@@ -423,18 +423,18 @@ def test_unreadable_skipped_document_is_a_counted_warning(library, capsys):
     conn.close()
     capsys.readouterr()
 
-    original = search_index.read_docx
+    original = search_index.read_document
 
     def broken(path):
         if Path(path).name == "B.docx":
             raise ValueError("locked")
         return original(path)
 
-    sermon_indexer.search_index.read_docx = broken
+    sermon_indexer.search_index.read_document = broken
     try:
         run_indexer(docs, db_path, analysis=None)
     finally:
-        sermon_indexer.search_index.read_docx = original
+        sermon_indexer.search_index.read_document = original
 
     out = capsys.readouterr().out
     assert "Error extracting text from" in out and "locked" in out

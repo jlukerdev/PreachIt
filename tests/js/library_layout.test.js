@@ -12,6 +12,7 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '../..');
 const L = require(path.join(ROOT, 'src/Application/App/electron/src/main/library-layout.js'));
+const F = require(path.join(ROOT, 'src/Application/App/electron/src/main/sermon-files.js'));
 const DATA = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/layout_cases.json'), 'utf8'));
 const LAYOUTS = Object.fromEntries(Object.entries(DATA.layouts).map(([name, l]) => [name, L.validate(l)]));
 const DEFAULTS = {
@@ -31,6 +32,19 @@ test('invalid layouts are refused', () => {
   for (const c of DATA.invalid) {
     assert.throws(() => L.validate(c.layout), L.LayoutError, c.note);
   }
+});
+
+test('document types and names agree with the indexer', () => {
+  assert.deepEqual(F.EXTENSIONS, DATA.documentTypes);
+  for (const [name, stem] of DATA.documentNames) {
+    assert.equal(F.isDocumentName(name), stem !== null, name);
+    assert.equal(F.documentStem(name), stem ?? name);
+  }
+});
+
+test('only Word documents are handed to the OS to open', () => {
+  for (const file of ['/a/x.docx', '/a/X.DOCX', '/a/x.doc', '/a/x.docm']) assert.equal(F.isOpenableDocument(file), true, file);
+  for (const file of ['/a/x.pdf', '/a/x.app', '/a/x.docx.sh', '/a/docx']) assert.equal(F.isOpenableDocument(file), false, file);
 });
 
 test('defaults are filled in', () => {

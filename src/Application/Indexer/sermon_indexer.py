@@ -617,12 +617,12 @@ class EnhancedSermonIndexer:
 
     def _read_document(self, filepath: Path, level: str = "error") -> Optional[search_index.DocumentText]:
         """
-        Read a Word document's text (search_index.read_docx): the body
+        Read a sermon document's text (search_index.read_document): the body
         (paragraphs and tables, footer stripped), stored for search, and the
         footer, which goes to Claude after it. None if it can't be read.
         """
         try:
-            return search_index.read_docx(filepath)
+            return search_index.read_document(filepath)
         except Exception as e:
             self.SendOutput(f"Error extracting text from {filepath}: {e}", level=level)
             return None
