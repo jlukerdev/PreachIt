@@ -193,6 +193,15 @@ export interface LibraryChanges {
   changedFiles: string[];
   missingFiles: string[];
   unanalyzedFiles: string[];
+  /** a managed library's folders where several documents could be the sermon */
+  needsChoiceCount: number;
+  needsChoiceFolders: string[];
+  /** documents outside a managed library's structure */
+  outsideCount: number;
+  outsideFiles: string[];
+  /** indexed sermons that are now an extra file of another sermon in their folder */
+  replacedCount: number;
+  replacedFiles: string[];
   checkedAt: string;
 }
 

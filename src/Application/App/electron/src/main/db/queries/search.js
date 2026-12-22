@@ -10,6 +10,7 @@
 const fts = require('../fts');
 const {
   FILTER_SQL, DATE_KEY_SQL, filterParams, intOption, sortOption, sermonRowsById, asciiLower, byDate, uniqueNames,
+  SERIES_NAME_SQL,
 } = require('./common');
 const { passageHits, countByRole, toPassageRef, overlapMatches } = require('./passage');
 const { suggestText } = require('./suggest');
@@ -53,7 +54,7 @@ UNION ALL
 SELECT 'location', preached_location, NULL, NULL, COUNT(*)
 FROM picked WHERE preached_location IS NOT NULL AND preached_location != '' GROUP BY 2
 UNION ALL
-SELECT 'series', p.series_id, ser.name, NULL, COUNT(*)
+SELECT 'series', p.series_id, ${SERIES_NAME_SQL}, NULL, COUNT(*)
 FROM picked p JOIN series ser ON ser.id = p.series_id GROUP BY 2
 UNION ALL
 SELECT 'book', b.id, b.book_name, b.testament, COUNT(DISTINCT r.sermon_id)
@@ -71,7 +72,7 @@ JOIN v_sermons s ON s.id = st.sermon_id AND ${FILTER_SQL}
 GROUP BY t.id
 `;
 const SERIES_NAMES_SQL = `
-SELECT ser.id, ser.name, COUNT(*) AS count
+SELECT ser.id, ${SERIES_NAME_SQL} AS name, ser.name AS plain_name, COUNT(*) AS count
 FROM series ser JOIN v_sermons s ON s.series_id = ser.id AND ${FILTER_SQL}
 GROUP BY ser.id
 `;
@@ -168,7 +169,9 @@ function findEntities(svc, text, includeArchived) {
   // An exact name first, then the most used
   const whole = words.join(' ');
   const exact = (name) => (entityWords(name).join(' ') === whole ? 0 : 1);
-  const rank = (a, b) => exact(a.name) - exact(b.name) || b.count - a.count
+  // (a series also by its own name, when it is shown with its year)
+  const exactness = (e) => Math.min(exact(e.name), exact(e.plain_name ?? e.name));
+  const rank = (a, b) => exactness(a) - exactness(b) || b.count - a.count
     || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   // A topic is found by its name or by an old term merged into it (an alias)
   const topics = svc.statement(TOPIC_NAMES_SQL).all(params)
@@ -176,7 +179,8 @@ function findEntities(svc, text, includeArchived) {
     .map(({ name, count }) => ({ name, count }))
     .sort(rank).slice(0, MAX_TOPIC_ENTITIES);
   const series = svc.statement(SERIES_NAMES_SQL).all(params)
-    .filter((s) => matches(s.name)).sort(rank).slice(0, MAX_SERIES_ENTITIES);
+    .filter((s) => matches(s.name)).sort(rank).slice(0, MAX_SERIES_ENTITIES)
+    .map(({ id, name, count }) => ({ id, name, count }));
   return { topics, series };
 }
 

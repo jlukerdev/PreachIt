@@ -166,6 +166,7 @@ export function monthFirst(orders: LayoutDateOrder[]): { month: LayoutDateOrder;
 export function describeSources(layout: LibraryLayout, claudeOn: boolean): string[] {
   const fromFolders: string[] = [];
   if (layout.mode === 'markers') fromFolders.push('series (the folders you marked)');
+  else if (layout.mode === 'managed') fromFolders.push('series', 'years');
   else {
     if (layout.levels.includes('series')) fromFolders.push('series');
     if (layout.levels.includes('location')) fromFolders.push('places');

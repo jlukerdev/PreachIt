@@ -190,6 +190,8 @@ describe('indexer output', () => {
   it('describes a run summary', () => {
     expect(describeSummary({ new: 2, updated: 1, skipped: 250, errors: 1 })).toBe('2 new, 1 updated, 250 skipped, 1 error');
     expect(describeSummary({ updated: 3, skipped: 0, errors: 0, calls: 3 })).toBe('3 updated, 0 skipped, 0 errors, 3 Claude calls');
+    expect(describeSummary({ new: 1, needsChoice: 1, outside: 2, replaced: 1 })).toBe(
+      '1 new, 0 updated, 0 skipped, 0 errors, 1 folder where the sermon isn’t clear, 2 documents outside the library’s folders, 1 sermon replaced by another in the same folder');
   });
 
   it('reads and describes --reapply-layout\'s summary', () => {

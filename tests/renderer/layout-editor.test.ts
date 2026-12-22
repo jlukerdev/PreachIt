@@ -230,6 +230,8 @@ describe('layout helpers', () => {
       'Series, places and years from your folders; dates and titles from the file names.',
       'Claude reads each document for a summary, topics, scripture and application points; where your folders or file names give a value, theirs is used.',
     ]);
+    const managed: LibraryLayout = { ...LYS, mode: 'managed', levels: [], filename: { date: null, title: false } };
+    expect(describeSources(managed, true)[0]).toBe('Series and years from your folders.');
     const markers: LibraryLayout = { ...LYS, mode: 'markers', levels: [], filename: { date: null, title: false } };
     expect(describeSources(markers, false)[1]).toBe(
       'With Claude off, the full text is indexed for search, and sermons have no date and place unless the folders or names give one; titles show the file name. Summaries and topics come once Claude is on.',

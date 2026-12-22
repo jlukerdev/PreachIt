@@ -189,6 +189,42 @@ test('compareWithIndex uses the layout it is given: a document only levels mode 
   }
 });
 
+test('compareWithIndex in a managed library: the inbox, extras and what needs sorting out', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-scan-'));
+  const write = (rel) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), rel);
+  };
+  try {
+    ['2025/Hope.docx', '2025/Grace/Grace.docx', '2025/Grace/Handout.docx', '2025/Two/a.docx', '2025/Two/b.docx',
+      'Loose.docx', 'Inbox/New.docx', 'Inbox/Waiting.docx'].forEach(write);
+    const resolve = (stored) => path.join(root, ...stored.split('/'));
+    const sermons = [sermon(root, '2025/Hope.docx'), sermon(root, 'Inbox/Waiting.docx', { file_hash: 'changed' }),
+      sermon(root, '2025/Grace/Handout.docx'), sermon(root, '2025/Two/a.docx')];
+    const result = await compareWithIndex(root, sermons, resolve, { layout: { version: 1, mode: 'managed' } });
+    assert.deepEqual(result.newFiles, ['2025/Grace/Grace.docx']);
+    assert.deepEqual([result.documents, result.changedCount, result.missingCount], [2, 0, 0]);
+    assert.deepEqual([result.needsChoiceCount, result.needsChoiceFolders], [1, ['2025/Two']]);
+    assert.deepEqual([result.outsideCount, result.outsideFiles], [1, ['Loose.docx']]);
+    // Another document has the folder's name now; in 2025/Two it's the folder that is reported
+    assert.deepEqual([result.replacedCount, result.replacedFiles], [1, ['2025/Grace/Handout.docx']]);
+
+    // A filed sermon moved back to the inbox: the next run finds it there, so there is something to index
+    fs.renameSync(path.join(root, '2025/Hope.docx'), path.join(root, 'Inbox/Hope.docx'));
+    const moved = await compareWithIndex(root, sermons, resolve, { layout: { version: 1, mode: 'managed' } });
+    assert.deepEqual(moved.newFiles, ['2025/Grace/Grace.docx', 'Inbox/Hope.docx']);
+    assert.deepEqual(moved.missingFiles, ['2025/Hope.docx']);
+
+    // Renamed only in letter case: new to the next run, not replaced
+    fs.renameSync(path.join(root, 'Inbox/Hope.docx'), path.join(root, '2025/HOPE.docx'));
+    const renamed = await compareWithIndex(root, sermons, resolve, { layout: { version: 1, mode: 'managed' } });
+    assert.ok(renamed.newFiles.includes('2025/HOPE.docx'));
+    assert.deepEqual(renamed.replacedFiles, ['2025/Grace/Handout.docx']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('inspectSermonFolder under a layout: what a run indexes and the series it makes', async () => {
   const lib = yearLibrary();
   try {

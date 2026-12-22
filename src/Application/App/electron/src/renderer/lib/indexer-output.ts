@@ -136,6 +136,9 @@ export function describeSummary(data: IndexerSummary): string {
   if (n('empty')) parts.push(`${n('empty')} without text`);
   if (n('moved')) parts.push(`${n('moved')} found again after a rename or move`);
   if (n('missing')) parts.push(`${plural(n('missing'), 'sermon')} with a missing document`);
+  if (n('needsChoice')) parts.push(`${plural(n('needsChoice'), 'folder')} where the sermon isn’t clear`);
+  if (n('outside')) parts.push(`${plural(n('outside'), 'document')} outside the library’s folders`);
+  if (n('replaced')) parts.push(`${plural(n('replaced'), 'sermon')} replaced by another in the same folder`);
   if (data.calls !== undefined && data.calls !== null) parts.push(plural(n('calls'), 'Claude call'));
   return parts.join(', ');
 }

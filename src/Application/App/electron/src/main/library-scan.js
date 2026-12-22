@@ -7,9 +7,10 @@
  * library_layout.collect): in markers mode the .docx files directly in the
  * sermon folder and in every folder marked with a file ending in .library;
  * in levels mode those in every folder (not hidden ones) the layout places;
- * never "~$" lock files or hidden files. A document is
+ * never "~$" lock files or hidden files; in managed mode the sermons of the
+ * app's own structure. A document is
  * - new: its path isn't a sermon's (a renamed or moved one counts here too;
- *   the next run adopts it),
+ *   the next run adopts it; so does a filed one moved back to the inbox),
  * - changed: not archived, and both its modification time and its contents
  *   (MD5, as the indexer hashes) differ from what was indexed; contents are
  *   only read when the time differs, so a scan reads almost nothing,
@@ -19,6 +20,10 @@
  *   reading every document, so it isn't counted,
  * - missing: a sermon whose document is gone.
  * A document with no text is never indexed, so it stays "new".
+ * A managed library also has what a run leaves out until the user sorts it
+ * out: folders where several documents could be the sermon ("needs a
+ * choice"), documents outside the structure, and sermons whose document
+ * another has replaced as its folder's sermon.
  * Read-only: nothing here writes to the folder or the database.
  */
 
@@ -50,12 +55,10 @@ function documentsIn(root, tree, layout) {
  * @returns {Promise<Map<string, string>>}
  */
 async function indexedDocuments(root, layout = layoutRules.DEFAULT_LAYOUT) {
-  const documents = new Map();
-  for (const document of await layoutRules.collect(root, layoutRules.validate(layout))) {
-    documents.set(document.relative, document.path);
-  }
-  return documents;
+  return byStoredPath(await layoutRules.collect(root, layoutRules.validate(layout)));
 }
+
+const byStoredPath = (documents) => new Map(documents.map((d) => [d.relative, d.path]));
 
 /** Microseconds since the epoch of the indexer's last_modified (local time, isoformat). */
 function storedMicros(value) {
@@ -83,8 +86,22 @@ function md5(file) {
  * @param {{claude?: boolean, layout?: object}} [options] claude: the next run
  *   analyses with Claude; layout: the library's stored layout (default: markers)
  */
-async function compareWithIndex(root, sermons, resolve, { claude = false, layout } = {}) {
-  const documents = await indexedDocuments(root, layout);
+async function compareWithIndex(root, sermons, resolve, { claude = false, layout = layoutRules.DEFAULT_LAYOUT } = {}) {
+  const found = await layoutRules.scan(root, layoutRules.validate(layout));
+  const documents = byStoredPath(found.documents);
+  const leftOut = (reason) => found.notIndexed.filter((e) => e.reason === reason).map((e) => e.path);
+  const needsChoice = leftOut(layoutRules.CHOOSE_SERMON);
+  const outside = leftOut(layoutRules.OUTSIDE_STRUCTURE);
+  // Indexed sermons whose document is there but no longer read as one (another
+  // took the folder's name), as the indexer's _replaced_sermons
+  const reported = new Set(found.notIndexed.map((e) => e.path));
+  // (a document renamed only in letter case still opens under its old path)
+  const readNames = new Set([...documents.keys()].map(layoutRules.sameName));
+  const replaced = layout.mode !== 'managed' ? [] : sermons.map((s) => s.filepath).filter((stored) => {
+    if (readNames.has(layoutRules.sameName(stored)) || reported.has(stored) || reported.has(stored.slice(0, stored.lastIndexOf('/')))) return false;
+    const absolute = resolve(stored);
+    return !layoutRules.inInbox(stored) && !!absolute && fs.existsSync(absolute);
+  });
   const byPath = new Map(sermons.map((s) => [s.filepath, s]));
   const newFiles = [];
   const changedFiles = [];
@@ -121,6 +138,9 @@ async function compareWithIndex(root, sermons, resolve, { claude = false, layout
     const absolute = resolve(s.filepath);
     if (!absolute || !fs.existsSync(absolute)) missingFiles.push(s.filepath);
   }
+  if (layout.mode === 'managed' && missingFiles.length) {
+    newFiles.push(...await movedToInbox(root, missingFiles.map((stored) => byPath.get(stored)), byPath));
+  }
   const list = (files) => files.slice(0, LIST_LIMIT);
   return {
     documents: documents.size,
@@ -128,11 +148,40 @@ async function compareWithIndex(root, sermons, resolve, { claude = false, layout
     changedCount: changedFiles.length,
     missingCount: missingFiles.length,
     unanalyzedCount: unanalyzedFiles.length,
+    needsChoiceCount: needsChoice.length,
+    outsideCount: outside.length,
+    replacedCount: replaced.length,
     newFiles: list(newFiles),
     changedFiles: list(changedFiles),
     missingFiles: list(missingFiles),
     unanalyzedFiles: list(unanalyzedFiles),
+    needsChoiceFolders: list(needsChoice),
+    outsideFiles: list(outside),
+    replacedFiles: list(replaced),
   };
+}
+
+/**
+ * The inbox documents the next run finds missing sermons again by, moved
+ * back there to be filed again: as the indexer's _adopt_into_inbox, one
+ * sermon and one document with the same contents.
+ */
+async function movedToInbox(root, missing, byPath) {
+  const documents = new Map(); // hash -> stored paths
+  for (const { path: file, relative } of await layoutRules.inboxDocuments(root)) {
+    if (byPath.has(relative)) continue;
+    try {
+      const hash = await md5(file);
+      documents.set(hash, [...(documents.get(hash) ?? []), relative]);
+    } catch {
+      // unreadable now: the next scan sees it
+    }
+  }
+  return missing
+    .filter((s) => s.file_hash && missing.filter((other) => other.file_hash === s.file_hash).length === 1)
+    .map((s) => documents.get(s.file_hash) ?? [])
+    .filter((paths) => paths.length === 1)
+    .map(([relative]) => relative);
 }
 
 /**

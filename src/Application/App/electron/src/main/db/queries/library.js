@@ -7,7 +7,7 @@
 
 const {
   FILTER_SQL, ROLE_WEIGHT, filterParams, sortOption, fetchSermonRows, rowComparator, uniqueNames,
-  localToday,
+  localToday, SERIES_NAME_SQL, SERIES_YEAR_SQL,
 } = require('./common');
 const fs = require('node:fs');
 const { bookStats } = require('./passage');
@@ -37,7 +37,7 @@ function listSermons(svc, { filters, sort } = {}) {
 // ----- detail
 
 const DETAIL_SQL = `
-SELECT s.*, ser.name AS series_name, ser.folder_path AS series_folder_path
+SELECT s.*, ${SERIES_NAME_SQL} AS series_name, ser.folder_path AS series_folder_path
 FROM v_sermons s
 LEFT JOIN series ser ON ser.id = s.series_id
 WHERE s.id = :id
@@ -253,12 +253,12 @@ books AS (
            json_group_array(json_object('id', id, 'name', book_name, 'sermonCount', n) ORDER BY id) AS books
     FROM book_counts GROUP BY series_id
 )
-SELECT ser.id, ser.name, ser.folder_path, ser.description,
+SELECT ser.id, ${SERIES_NAME_SQL} AS name, ${SERIES_YEAR_SQL} AS year, ser.folder_path, ser.description,
        counts.n, counts.first_date, counts.last_date, counts.first_year, counts.last_year, books.books
 FROM series ser
 JOIN counts ON counts.series_id = ser.id
 LEFT JOIN books ON books.series_id = ser.id
-ORDER BY ser.name COLLATE NOCASE, ser.id
+ORDER BY ser.name COLLATE NOCASE, ${SERIES_YEAR_SQL}, ser.id
 `;
 
 /**
@@ -271,6 +271,7 @@ function listSeries(svc, { filters } = {}) {
   return svc.statement(SERIES_SQL).all(filterParams(filters)).map((row) => ({
     id: row.id,
     name: row.name,
+    year: row.year ?? null,
     group: String(row.folder_path || '').split(/[\\/]/)[0] || row.name,
     folderPath: row.folder_path,
     absolutePath: svc.resolveDocumentPath(row.folder_path),

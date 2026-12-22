@@ -51,9 +51,9 @@ Sermon_Library/
 
 **Reserved names.** `Series` inside a year folder and `Inbox` at the root. A sermon cannot be given a folder called `Series`.
 
-**What is outside the structure.** Any other path is not indexed. The Library settings page lists it, so nothing disappears silently.
+**What is outside the structure.** Any other path is not indexed. The index status on Overview lists it, so nothing disappears silently.
 
-**Order in a series.** By date, then by number in the file name, then by name.
+**Order in a series.** By date, then by number in the file name, then by name, with undated sermons last. The numbers in the names are shown as part numbers when they rise in that order; otherwise parts are counted 1, 2, 3.
 
 **Planned sermons.** A sermon whose date is after today is *planned*. This is worked out when read and never stored, so it becomes preached when the day passes.
 
@@ -106,7 +106,7 @@ Phases 1 to 3 change nothing visible by themselves. Phase 4 can be tried on a ne
 
 **1.4 Series.** Use the folder name as the series name. Expose the series year from its path, and show it beside the name wherever two series share one, such as Easter 2024 and Easter 2025. Apply the new ordering rule in the indexer and in `layoutDiff`.
 
-**1.5 Leave Inbox rows alone.** A sermon indexed before migration may be waiting in `Inbox` for a year. The indexer must not re-analyse its row, move it or report it as missing.
+**1.5 Leave Inbox rows alone.** A sermon indexed before migration may be waiting in `Inbox` for a year. The indexer must not re-analyse its row, delete it on a re-index or report it as missing. A filed sermon moved back to `Inbox` by hand is recognised there and keeps its analysis and edits.
 
 *Done when:* both implementations pass the same cases, and a fixture library in the new structure indexes correctly with Claude off.
 
@@ -121,7 +121,7 @@ Phases 1 to 3 change nothing visible by themselves. Phase 4 can be tried on a ne
 
 **2.3 Journal.** Record each operation in `.preachit/journal` before it starts. If the database write fails, the file goes back. At startup, an unfinished operation is completed or reversed.
 
-**2.4 Backups.** Use SQLite's backup API to write to `.preachit/backups/`: once a day when the database has changed, and before any bulk operation. Keep the last 10. Add **Restore a backup** to Library settings. This matters more than before, because confirmed dates exist only in the database.
+**2.4 Backups.** Use SQLite's backup API to write to `.preachit/backups/`: once a day when the database has changed, and before any bulk operation or full re-index. Keep the last 10. Add **Restore a backup** to Library settings. This matters more than before, because confirmed dates exist only in the database.
 
 **2.5 One writer.** File operations and indexing share a lock, using the same refusal as `WRITE_HANDLERS`.
 
@@ -175,6 +175,8 @@ When a series numbers its files ("Part 5 - ..."), suggest the next number.
 **5.4 Move a sermon.** One dialog covers a changed year, a new title and a different series. It shows the old and new paths. Editing a standalone sermon's date into another year offers it; a sermon in a series stays put.
 
 **5.5 Rename a series.** Renames its folder and updates the paths of its sermons in one operation.
+
+**5.6 Match hand moves better.** Recognise a moved sermon that was also edited in `Inbox`, was indexed with Claude off, or was moved into a folder that needs a choice, so that a re-index never drops its edits.
 
 *Done when:* every operation keeps the sermon's id, edits, topics and analysis, including two sermons with identical contents.
 
@@ -240,6 +242,7 @@ Migration starts from Welcome, or from **Reorganize library** in Library setting
 | The database is lost or damaged | Daily backups inside the library, with a restore option |
 | OneDrive syncs halfway through | The working database stays local until the end, and the app reconnects to a replaced file as it does now |
 | Two computers file at the same time | The lock covers one computer only. Check for a replaced database before each write, and document one computer at a time |
+| A sermon moved by hand in Finder or Explorer isn't recognised | Moves made in the app keep the sermon by its id. A hand move is matched by contents, so it fails if the document was also edited, was never analysed by Claude, or sits where no run reads it. A full re-index then drops that sermon's edits. Phase 2 backs up the database before a re-index; matching these better is a phase 5 task |
 | Python and JavaScript rules drift apart | Shared layout cases, as today |
 
 ## 4. Not in this plan

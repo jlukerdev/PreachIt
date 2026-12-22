@@ -13,6 +13,7 @@ const { listTopics, browseTopics, listSuggestions, proposalPreview } = require('
 const { listLocationVocabulary } = require('./locations');
 const topicWrites = require('../topic-writes');
 const locationWrites = require('../location-writes');
+const { orderSeriesOf } = require('../series-order');
 const { forgetVocabulary } = require('./suggest');
 const layout = require('./layout');
 const { sermonText, sermonTextLength, searchSnippets, sermonSummaries } = require('./text');
@@ -92,6 +93,16 @@ function sermonId(value) {
   return value;
 }
 
+// After a saved date edit: the edit stands even if its series can't be put in
+// order now (the next index run does it)
+function reorderSeries(svc, id) {
+  try {
+    orderSeriesOf(svc, id);
+  } catch (error) {
+    console.error('Could not put the series in order:', error);
+  }
+}
+
 /**
  * Write channels: main.js wraps each in the same envelope and refuses them
  * while the indexer runs. Each returns the sermon's fresh SermonDetail.
@@ -100,12 +111,16 @@ function sermonId(value) {
 const WRITE_HANDLERS = {
   // changes: {title?, summary?, preachedDate?, preachedLocation?}
   'sermons:update': (svc, id, changes) => {
-    svc.updateSermon(sermonId(id), toColumnUpdates(changes));
+    const updates = toColumnUpdates(changes);
+    svc.updateSermon(sermonId(id), updates);
+    if ('preached_date' in updates) reorderSeries(svc, id);
     return freshDetail(svc, id);
   },
   // field: 'title' | 'summary' | 'preachedDate' | 'preachedLocation'
   'sermons:revert': (svc, id, field) => {
-    svc.revertSermonField(sermonId(id), editableColumn(field));
+    const column = editableColumn(field);
+    svc.revertSermonField(sermonId(id), column);
+    if (column === 'preached_date') reorderSeries(svc, id);
     return freshDetail(svc, id);
   },
   // archived: boolean (set, not toggled, so Undo is exact)

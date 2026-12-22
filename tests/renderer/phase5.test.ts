@@ -171,6 +171,23 @@ describe('Overview', () => {
     expect(screen.getByRole('button', { name: 'Index now' })).toBeTruthy();
   });
 
+  it('says what a managed library holds that is not indexed, with nothing to index', async () => {
+    api.libraryChanges.mockResolvedValueOnce({
+      success: true,
+      data: {
+        documents: 12, newCount: 0, changedCount: 0, missingCount: 0, newFiles: [], changedFiles: [], missingFiles: [], checkedAt: '',
+        needsChoiceCount: 1, needsChoiceFolders: ['2025/Two'], outsideCount: 2, outsideFiles: ['a.docx', 'b.docx'],
+      },
+    } as never);
+    render(Overview, { active: true });
+    await screen.findByText('Needs sorting out: 1 folder where it isn’t clear which document is the sermon, 2 documents outside the library’s folders.');
+    expect(screen.queryByText(/Up to date/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Index now' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Which documents' }));
+    expect(screen.getByText('2025/Two')).toBeTruthy();
+    expect(screen.getByText(/Give the sermon the same name as its folder/)).toBeTruthy();
+  });
+
   it('an empty library points to indexing', async () => {
     overview = stats({ totals: { sermons: 0, archived: 0, series: 0, locations: 0, booksPreached: 0, booksWithMainText: 0 }, perYear: [], recent: [] });
     render(Overview, { active: true });

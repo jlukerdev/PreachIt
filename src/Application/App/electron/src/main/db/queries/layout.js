@@ -97,6 +97,7 @@ async function suggestLayout(folder) {
 // The fields the layout asks the file system for
 function askedFields(layout) {
   const levels = layout.mode === 'levels' ? layout.levels : [];
+  if (layout.mode === 'managed') return { series: true, location: false, year: true, date: false, title: true, order: true };
   return {
     series: layout.mode === 'markers' || levels.includes('series'),
     location: levels.includes('location'),
@@ -236,6 +237,13 @@ async function layoutDiff(svc, layout) {
     marked = new Set((await L.walk(root)).filter((f) => f.marked).map((f) => f.relative));
   }
 
+  // A managed library's series are ordered by the documents a run reads
+  let present = null;
+  if (layout.mode === 'managed') {
+    if (!svc.rootFolder || !fs.existsSync(svc.rootFolder)) throw new Error('The sermon folder is not available');
+    present = new Set((await L.collect(svc.rootFolder, layout)).map((d) => d.relative));
+  }
+
   const rows = svc.queryAll(`
     SELECT id, filepath, filename, series_id, series_order, preached_date, preached_location,
            preached_year, title, additional_metadata
@@ -280,31 +288,36 @@ async function layoutDiff(svc, layout) {
     }
     const [documentValues] = L.storedDocumentValues(row.title, row.preached_date, row.preached_location, row.additional_metadata);
     const merged = L.merge(resolution, documentValues);
+    // One whose document isn't read keeps its place in its series
+    const keepsOrder = present && !present.has(row.filepath)
+      && seriesKey === (row.series_id === null ? null : `id:${row.series_id}`);
     after.set(row.id, {
-      seriesKey, order: resolution.order, date: merged.preached_date, location: merged.preached_location,
+      seriesKey, order: keepsOrder ? row.series_order : resolution.order, date: merged.preached_date, location: merged.preached_location,
       year: merged.preached_year, title: merged.title,
     });
   }
 
-  // Series with no numbers go in date order (levels mode), by the dates the
+  // Series with no numbers (levels mode), and every series in managed mode, go in date order, by the dates the
   // views show (an edited date counts), as the indexer orders them
-  if (layout.mode === 'levels') {
+  if (layout.mode !== 'markers') {
+    const managed = layout.mode === 'managed';
+    const orderMembers = managed ? L.managedOrder : L.dateOrdered;
     const numbered = new Map();
     for (const r of resolutions) {
       if (r.series) numbered.set(r.series.folder, numbered.get(r.series.folder) || r.order !== null);
     }
     const byId = new Map(rows.map((r) => [r.id, r]));
     for (const [folder, hasNumbers] of numbered) {
-      if (hasNumbers) continue;
+      if (hasNumbers && !managed) continue;
       const existing = seriesByFolder.get(folder);
       const key = existing ? `id:${existing.id}` : `new:${folder}`;
-      const members = [...after].filter(([, v]) => v.seriesKey === key).map(([id, v]) => {
+      const members = [...after].filter(([id, v]) => v.seriesKey === key && (!present || present.has(byId.get(id).filepath))).map(([id, v]) => {
         const edited = overrides.get(id) ?? {};
         const date = 'preached_date' in edited ? edited.preached_date : v.date;
         const year = 'preached_date' in edited ? L.yearOf(edited.preached_date) : (L.yearOf(v.date) ?? v.year);
         return [id, date, year, byId.get(id).filename];
       });
-      for (const [id, position] of L.dateOrdered(members)) after.get(id).order = position;
+      for (const [id, position] of orderMembers(members)) after.get(id).order = position;
     }
   }
 

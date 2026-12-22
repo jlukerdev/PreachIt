@@ -88,6 +88,29 @@ def test_date_ordered(case):
     assert {str(k): v for k, v in L.date_ordered(members).items()} == case["expect"]
 
 
+@pytest.mark.parametrize("case", DATA["managedOrder"], ids=lambda c: c["note"])
+def test_managed_order(case):
+    members = [tuple(m) for m in case["members"]]
+    assert {str(k): v for k, v in L.managed_order(members).items()} == case["expect"]
+
+
+@pytest.mark.parametrize("case", DATA["managedScan"], ids=lambda c: c["note"])
+def test_managed_scan(tmp_path, case):
+    tree(tmp_path, case["files"])
+    documents, not_indexed = L.scan(tmp_path, LAYOUTS["managed"])
+    assert sorted(d.relative for d in documents) == sorted(case["indexed"])
+    by_path = lambda e: e["path"]  # noqa: E731
+    assert sorted(not_indexed, key=by_path) == sorted(case["notIndexed"], key=by_path)
+
+
+def test_the_preferred_type_is_the_sermon(monkeypatch):
+    monkeypatch.setattr(sermon_files, "EXTENSIONS", (".docx", ".pdf"))
+    monkeypatch.setattr(L, "EXTENSIONS", (".docx", ".pdf"))
+    assert L.sermon_in_folder("Pardon Me", ["Pardon Me.pdf", "Pardon Me.docx", "x.docx"]) == "Pardon Me.docx"
+    assert L.sermon_in_folder("Pardon Me", ["Pardon Me.pdf", "x.docx"]) == "Pardon Me.pdf"
+    assert L.sermon_in_folder("Pardon Me", ["a.pdf", "x.docx"]) is None
+
+
 def tree(root, files):
     for rel in files:
         path = root / rel

@@ -12,15 +12,21 @@
  *   the last two parts of their path; documents in the sermon folder too.
  * - levels mode: each folder level below the sermon folder has a role
  *   (location, year, series or group); every Word document is indexed.
- * Either mode can read a date and a title from the file name.
+ * - managed mode: the structure the app itself keeps (managedPlace()):
+ *   [year]/[sermon] and [year]/Series/[name]/[sermon], where a sermon with
+ *   extra files has a folder of its own, and Inbox holds what isn't filed
+ *   yet. It has no options.
+ * The first two can read a date and a title from the file name. In managed
+ * mode the file name is the title when nothing else gives one, and dates are
+ * only in the database.
  */
 
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { documentStem, isDocumentName } = require('./sermon-files');
+const { EXTENSIONS, documentExtension, documentStem, isDocumentName } = require('./sermon-files');
 
 const VERSION = 1;
-const MODES = ['markers', 'levels'];
+const MODES = ['markers', 'levels', 'managed'];
 const ROLES = ['location', 'year', 'series', 'group'];
 const UNIQUE_ROLES = ['location', 'year', 'series'];
 const SERIES_NAMES = ['folder', 'folderWithYear', 'folderWithLocation'];
@@ -39,6 +45,14 @@ const DEFAULT_LAYOUT = Object.freeze({
 const YEAR_MISMATCH = 'yearMismatch';
 const YEAR_FOLDER_UNMATCHED = 'yearFolderUnmatched';
 const TWO_DIGIT_YEAR_PIVOT = 70;
+
+// Managed mode's own folders (matched in any case)
+const INBOX_FOLDER = 'Inbox'; // in the library's root
+const SERIES_FOLDER = 'Series'; // in a year folder
+
+// Why scan() left something out of a managed library
+const CHOOSE_SERMON = 'chooseSermon'; // a sermon folder where several documents could be the sermon
+const OUTSIDE_STRUCTURE = 'outsideStructure'; // a document where the structure has no place for one
 
 class LayoutError extends Error {
   constructor(message) {
@@ -95,6 +109,11 @@ function validate(layout) {
   }
   const title = valueOf(filename, 'title', false);
   if (typeof title !== 'boolean') throw new LayoutError('filename.title must be true or false');
+
+  if (mode === 'managed'
+      && (levels.length || notSeries.length || seriesName !== DEFAULT_LAYOUT.seriesName || date !== null || title)) {
+    throw new LayoutError("A managed library's structure is fixed: it takes no other layout settings");
+  }
 
   return {
     version: VERSION,
@@ -275,6 +294,83 @@ function orderFromName(stem) {
   return null;
 }
 
+// ---------------------------------------------------------------- the managed structure
+
+// No series has more parts: a larger number in a name is a year or a date
+const MAX_PART = 999;
+const NAMED_PART = /(?:part|week|session|message)\s*[0-9]+/i;
+
+const YEAR_FOLDER = /^(?:19[0-9]{2}|20[0-9]{2}|2100)$/;
+
+// Where managedPlace() says a document is
+const IN_LIBRARY = 'loose'; // [year]/x or [year]/Series/[name]/x: a sermon
+const IN_SERMON_FOLDER = 'folder'; // one folder further down: the sermon or one of its extras
+const EXTRA = 'extra'; // deeper in a sermon folder
+const INBOX = 'inbox';
+const OUTSIDE = 'outside';
+const HIDDEN = 'hidden';
+
+/**
+ * What a folder (its path as parts, from the library's root) is for in a
+ * managed library. As the indexer's library_layout.managed_place.
+ * @param {string[]} folders
+ * @returns {{place: string, year: number|null, series: string|null}} series: its folder's path
+ */
+function managedPlace(folders) {
+  const nowhere = (place) => ({ place, year: null, series: null });
+  if (folders.some((f) => f.startsWith('.'))) return nowhere(HIDDEN);
+  if (folders.length && folders[0].toLowerCase() === INBOX_FOLDER.toLowerCase()) return nowhere(INBOX);
+  if (!folders.length || !YEAR_FOLDER.test(folders[0])) return nowhere(OUTSIDE);
+  let rest = folders.slice(1);
+  let series = null;
+  if (rest.length && rest[0].toLowerCase() === SERIES_FOLDER.toLowerCase()) {
+    if (rest.length === 1) return nowhere(OUTSIDE);
+    series = folders.slice(0, 3).join('/');
+    rest = rest.slice(2);
+  }
+  return { place: [IN_LIBRARY, IN_SERMON_FOLDER, EXTRA][Math.min(rest.length, 2)], year: Number(folders[0]), series };
+}
+
+/**
+ * orderFromName() for a managed library's names, where a full date isn't read
+ * as a number: "2025-03-04 Hope" and "2024 Focus" have none. A number called
+ * a part, week, session or message is it whatever else is there ("Part 3 -
+ * December 7"), and a date with no year isn't looked for ("3 - December").
+ * As the indexer's part_number.
+ */
+function partNumber(stem) {
+  const named = NAMED_PART.exec(stem);
+  const match = named ? null
+    : ['YMD', 'MDY', 'DMY'].map((order) => findDate(stem, order)).find((d) => d && d.year !== null) ?? null;
+  const number = orderFromName(named ? named[0] : withoutDate(stem, match, ' '));
+  return number !== null && number <= MAX_PART ? number : null;
+}
+
+/** Whether a stored document path is in a managed library's inbox. */
+const inInbox = (storedPath) => storedPath.toLowerCase().startsWith(`${INBOX_FOLDER.toLowerCase()}/`);
+
+/**
+ * A name or path as compared: in any case, and with accents composed or
+ * decomposed (macOS and OneDrive differ). As the indexer's same_name.
+ */
+const sameName = (text) => casefold(text.normalize('NFC')).normalize('NFC');
+
+/**
+ * Which of a sermon folder's documents is the sermon: the one with the
+ * folder's name (of two types, the preferred one), else the only one. null
+ * when that doesn't settle it. As the indexer's sermon_in_folder.
+ */
+function sermonInFolder(folderName, names) {
+  const named = names.filter((n) => sameName(documentStem(n)) === sameName(folderName));
+  if (named.length) {
+    const rank = (n) => EXTENSIONS.indexOf(documentExtension(n));
+    const lowest = Math.min(...named.map(rank));
+    const best = named.filter((n) => rank(n) === lowest);
+    return best.length === 1 ? best[0] : null;
+  }
+  return names.length === 1 ? names[0] : null;
+}
+
 // ---------------------------------------------------------------- one document
 
 const splitPath = (relativePath) => relativePath.replace(/\\/g, '/').split('/').filter(Boolean);
@@ -285,7 +381,9 @@ const empty = (indexed) => ({
 
 /**
  * What the file system says about one document (path relative to the sermon
- * folder, either separator). The layout must already be validated.
+ * folder, either separator). The layout must already be validated. In managed
+ * mode, a document in a sermon folder resolves as that sermon: which of
+ * several it is takes the folder's contents (scan()).
  * @param {string} relativePath
  * @param {object} layout
  * @param {{marked?: Iterable<string>}} [options] marked: in markers mode, the
@@ -315,6 +413,17 @@ function resolveParts(parts, layout, marked) {
   const name = parts[parts.length - 1];
   const stem = documentStem(name);
   const result = empty(true);
+  if (layout.mode === 'managed') {
+    const where = managedPlace(folders);
+    if (where.place !== IN_LIBRARY && where.place !== IN_SERMON_FOLDER) return empty(false);
+    return {
+      ...result,
+      series: where.series ? { folder: where.series, name: folders[2].trim() } : null,
+      year: where.year,
+      title: titleFromName(stem, null),
+      order: where.series ? partNumber(stem) : null,
+    };
+  }
 
   let series = null;
   let location = null;
@@ -471,9 +580,37 @@ const casefold = (text) => String(text ?? '').toUpperCase().toLowerCase();
  * @returns {Map<number, number>} sermon id -> 1..n
  */
 function dateOrdered(members) {
-  const key = ([id, date, year, filename]) => {
+  return new Map(sortedMembers(members, (m) => [casefold(m[3])]).map(([id], i) => [id, i + 1]));
+}
+
+/**
+ * Order for a managed library's series, whether or not its names are
+ * numbered: by date, then by the number in the name, then by name. Undated
+ * sermons come last: the year they have is only their series' folder's. As
+ * the indexer's managed_order.
+ * @param {Array<[number, string|null, number|null, string]>} members as for dateOrdered
+ * @returns {Map<number, number>} sermon id -> the number in its name when
+ *   every name has its own and those of the dated sermons rise with their
+ *   dates (so "Part 22" stays 22 with part 20 missing, and an undated part
+ *   has its place by number), else 1..n
+ */
+function managedOrder(members) {
+  const number = (m) => partNumber(documentStem(m[3]));
+  const undated = members.map(([id, date, , filename]) => [id, date, null, filename]);
+  const sorted = sortedMembers(undated, (m) => [number(m) === null ? 1 : 0, number(m) ?? 0, casefold(m[3])]);
+  const numbers = sorted.map(number);
+  const dated = numbers.filter((_, i) => sorted[i][1]);
+  const keep = !numbers.includes(null) && new Set(numbers).size === numbers.length
+    && dated.every((n, i) => i === 0 || dated[i - 1] < n);
+  return new Map(sorted.map(([id], i) => [id, keep ? numbers[i] : i + 1]));
+}
+
+/** Members by date, then by what `rest` gives, then by id. */
+function sortedMembers(members, rest) {
+  const key = (member) => {
+    const [id, date, year] = member;
     const sortDate = date ? String(date) : year !== null && year !== undefined ? `${year}-99` : null;
-    return [sortDate === null ? 1 : 0, sortDate ?? '', casefold(filename), id];
+    return [sortDate === null ? 1 : 0, sortDate ?? '', ...rest(member), id];
   };
   // Strings by code point, as Python compares them (not UTF-16 units)
   const order = (a, b) => {
@@ -493,8 +630,7 @@ function dateOrdered(members) {
     }
     return 0;
   };
-  const sorted = members.map((m) => [key(m), m[0]]).sort((a, b) => compare(a[0], b[0]));
-  return new Map(sorted.map(([, id], i) => [id, i + 1]));
+  return members.map((m) => [key(m), m]).sort((a, b) => compare(a[0], b[0])).map(([, m]) => m);
 }
 
 // ---------------------------------------------------------------- every document
@@ -554,6 +690,24 @@ async function walk(root, { skipHidden = false } = {}) {
   return out;
 }
 
+/** Every sermon document in a managed library's inbox, its folders included: [{path, relative}]. */
+async function inboxDocuments(root) {
+  const entries = await classify(root, await readDir(root));
+  const found = [];
+  for (const { name, directory } of entries) {
+    if (!directory || name.toLowerCase() !== INBOX_FOLDER.toLowerCase()) continue;
+    for (const folder of await walk(path.join(root, name), { skipHidden: true })) {
+      for (const document of folder.documents) {
+        found.push({
+          path: path.join(folder.dir, document),
+          relative: [name, folder.relative, document].filter(Boolean).join('/'),
+        });
+      }
+    }
+  }
+  return found;
+}
+
 /**
  * Every document an index run reads, with what the layout says about it.
  * @param {string} root the sermon folder
@@ -562,13 +716,43 @@ async function walk(root, { skipHidden = false } = {}) {
  * @returns {Promise<Array<{path: string, relative: string, folder: string, resolution: object}>>}
  */
 async function collect(root, layout, folders) {
+  return (await scan(root, layout, folders)).documents;
+}
+
+/**
+ * collect(), and in managed mode what the user has to sort out for it to be
+ * read: notIndexed [{path, reason}], with a folder's path for CHOOSE_SERMON
+ * and a document's for OUTSIDE_STRUCTURE. Extra files and the inbox aren't
+ * listed. As the indexer's library_layout.scan.
+ */
+async function scan(root, layout, folders) {
   const markers = layout.mode === 'markers';
   const tree = folders ?? (await walk(root, { skipHidden: !markers }));
   const marked = new Set(tree.filter((f) => f.marked).map((f) => f.relative));
   const documents = [];
+  const notIndexed = [];
+  const sermonFolders = new Set(); // managed mode: those with a document of their own
   for (const folder of tree) {
     if (markers && folder.relative && !marked.has(folder.relative)) continue;
-    for (const name of folder.documents) {
+    let names = folder.documents;
+    if (layout.mode === 'managed' && names.length) {
+      const folderParts = folder.relative ? folder.relative.split('/') : [];
+      const { place, series } = managedPlace(folderParts);
+      // Deeper documents are a sermon's extras, unless there is no sermon
+      // above them (folders come before their subfolders)
+      const extraOfNothing = place === EXTRA && !sermonFolders.has(folderParts.slice(0, series ? 4 : 2).join('/'));
+      if (place === IN_SERMON_FOLDER) {
+        sermonFolders.add(folder.relative);
+        const sermon = sermonInFolder(path.basename(folder.dir), names);
+        if (sermon === null) notIndexed.push({ path: folder.relative, reason: CHOOSE_SERMON });
+        names = sermon === null ? [] : [sermon];
+      } else if (place === OUTSIDE || extraOfNothing) {
+        for (const name of names) {
+          notIndexed.push({ path: folder.relative ? `${folder.relative}/${name}` : name, reason: OUTSIDE_STRUCTURE });
+        }
+      }
+    }
+    for (const name of names) {
       const relative = folder.relative ? `${folder.relative}/${name}` : name;
       // Split here, not by resolve(): on macOS and Linux a backslash is part of a name
       const parts = [...(folder.relative ? folder.relative.split('/') : []), name];
@@ -578,7 +762,7 @@ async function collect(root, layout, folders) {
       }
     }
   }
-  return documents;
+  return { documents, notIndexed };
 }
 
 // ---------------------------------------------------------------- suggesting a layout
@@ -783,6 +967,10 @@ module.exports = {
   DEFAULT_LAYOUT,
   YEAR_MISMATCH,
   YEAR_FOLDER_UNMATCHED,
+  INBOX_FOLDER,
+  SERIES_FOLDER,
+  CHOOSE_SERMON,
+  OUTSIDE_STRUCTURE,
   LayoutError,
   validate,
   findDate,
@@ -796,7 +984,13 @@ module.exports = {
   merge,
   storedDocumentValues,
   dateOrdered,
+  managedOrder,
+  sameName,
+  sermonInFolder,
+  inInbox,
+  inboxDocuments,
   walk,
   collect,
+  scan,
   suggest,
 };

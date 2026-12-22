@@ -131,6 +131,19 @@ function sortOption(value, allowed, fallback) {
 }
 
 /**
+ * Over `ser` (a series row): the year folder of a series in a managed
+ * library ("2025/Series/Easter"), else NULL; and the name to show, with that
+ * year when another series with sermons has the same name ("Easter (2025)").
+ */
+const SERIES_YEAR_SQL = `CASE WHEN ser.folder_path GLOB '[0-9][0-9][0-9][0-9]/*/*'
+      AND lower(substr(ser.folder_path, 6, 7)) = 'series/' THEN CAST(substr(ser.folder_path, 1, 4) AS INTEGER) END`;
+const SERIES_NAME_SQL = `(ser.name || CASE
+      WHEN (${SERIES_YEAR_SQL}) IS NOT NULL
+        AND EXISTS (SELECT 1 FROM series other WHERE other.id != ser.id AND other.name = ser.name COLLATE NOCASE
+                    AND EXISTS (SELECT 1 FROM sermons WHERE series_id = other.id))
+      THEN ' (' || (${SERIES_YEAR_SQL}) || ')' ELSE '' END)`;
+
+/**
  * Sermon rows with their tags in one statement: v_sermons + series, and
  * grouped sub-queries for main texts, topics and cited books (GROUP BY
  * sermon, no per-sermon queries). `:ids` (JSON array or NULL) restricts it.
@@ -166,7 +179,7 @@ tags AS (
     WHERE st.sermon_id IN (SELECT id FROM picked)
     GROUP BY st.sermon_id
 )
-SELECT p.*, ser.name AS series_name, mains.main_texts, books.book_ids, tags.topics
+SELECT p.*, ${SERIES_NAME_SQL} AS series_name, mains.main_texts, books.book_ids, tags.topics
 FROM picked p
 LEFT JOIN series ser ON ser.id = p.series_id
 LEFT JOIN mains ON mains.sermon_id = p.id
@@ -290,6 +303,8 @@ module.exports = {
   ROLES,
   FILTER_SQL,
   SERMON_ROWS_SQL,
+  SERIES_NAME_SQL,
+  SERIES_YEAR_SQL,
   asciiLower,
   filterParams,
   intOption,

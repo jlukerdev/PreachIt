@@ -108,6 +108,20 @@ test('collect, levels mode: every folder but hidden ones', async () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+test('managed mode: order and scan agree with the indexer', async () => {
+  for (const c of DATA.managedOrder) {
+    assert.deepEqual(Object.fromEntries([...L.managedOrder(c.members)].map(([id, n]) => [String(id), n])), c.expect, c.note);
+  }
+  const byPath = (a, b) => (a.path < b.path ? -1 : 1);
+  for (const c of DATA.managedScan) {
+    const root = tree(c.files);
+    const { documents, notIndexed } = await L.scan(root, LAYOUTS.managed);
+    assert.deepEqual(documents.map((d) => d.relative).sort(), [...c.indexed].sort(), c.note);
+    assert.deepEqual(notIndexed.sort(byPath), [...c.notIndexed].sort(byPath), c.note);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // ---------------------------------------------------------------- suggest
 
 test('suggest: Location > Year > Series with year-first dates', () => {

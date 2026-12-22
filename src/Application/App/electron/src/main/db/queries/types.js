@@ -461,6 +461,8 @@
  * @typedef {Object} SeriesSummary
  * @property {number} id
  * @property {string} name
+ *   with its year when, in a managed library, another series has the same name ("Easter (2025)")
+ * @property {number|null} year      its year folder in a managed library, else null
  * @property {string} group          first folder of its path ("Holidays")
  * @property {string} folderPath
  * @property {string|null} absolutePath
@@ -531,8 +533,8 @@
  * @typedef {'folder'|'folderWithYear'|'folderWithLocation'} LayoutSeriesName
  * @typedef {Object} LibraryLayout
  * @property {1} version
- * @property {'markers'|'levels'} mode  markers: series are folders holding a .library file;
- *   levels: each folder level has a role
+ * @property {'markers'|'levels'|'managed'} mode  markers: series are folders holding a .library file;
+ *   levels: each folder level has a role; managed: the app's own structure
  * @property {LayoutRole[]} levels
  * @property {string[]} notSeries        series-level folders (relative, "/") that aren't series
  * @property {LayoutSeriesName} seriesName
