@@ -5,6 +5,7 @@
 import { bridge, check, db } from '../api';
 import { describeSummary, LineBuffer, parseLine, type IndexerSummary, type LogLine, type Progress } from '../indexer-output';
 import type { IndexerComplete, IndexerOptions, LibraryLayout } from '../types';
+import { plural } from '../format';
 import { app, invalidate, refreshDatabaseState } from './app.svelte';
 import { confirm } from './dialogs.svelte';
 import { toast } from './toasts.svelte';
@@ -188,6 +189,13 @@ async function handleComplete(data: IndexerComplete) {
       addLine(`Database upgrade failed (${indexer.failure})`, 'error');
       toast.error(`The database upgrade failed (${indexer.failure}). The failed step was rolled back.`);
     }
+  } else if (data.code === 0 && indexer.summary?.mode === 'only') {
+    indexer.status = 'complete';
+    const { new: added = 0, updated = 0, errors = 0, empty = 0 } = indexer.summary as Record<string, number>;
+    const unread = errors + empty;
+    addLine('Finished with the filed sermons', 'success');
+    if (added + updated) toast.success(`${plural(added + updated, 'filed sermon')} ${onlyWithClaude ? 'analyzed' : 'indexed'}`);
+    if (unread) toast.warning(`${plural(unread, 'filed sermon')} couldn’t be ${onlyWithClaude ? 'analyzed' : 'read'}. The next indexing run tries again.`);
   } else if (data.code === 0) {
     indexer.status = 'complete';
     const what = indexer.mode === 'reapply-layout' ? 'Library layout applied' : 'Indexing complete';
@@ -209,6 +217,9 @@ async function handleComplete(data: IndexerComplete) {
   indexer.upgrading = false;
   invalidate();
 }
+
+// Whether the run of just the filed sermons has Claude
+let onlyWithClaude = false;
 
 let started = false;
 
@@ -247,11 +258,13 @@ async function sermonCount(): Promise<number | null> {
  * a run that calls Claude for every sermon, or that re-applies the layout to
  * every sermon (unless `confirmed`: the caller has shown what changes).
  * `libraryLayout`: the layout for this run, stored when it succeeds (for
- * 'reapply-layout'). Resolves false if not started.
+ * 'reapply-layout'). `onlyDocuments`: read just these (sermons that were
+ * filed), with Claude if it can be used and without it otherwise: nobody
+ * pressed Start, so there is nothing to refuse. Resolves false if not started.
  */
 export async function startIndexing(
   mode: IndexMode,
-  { libraryLayout, confirmed = false }: { libraryLayout?: LibraryLayout; confirmed?: boolean } = {},
+  { libraryLayout, confirmed = false, onlyDocuments }: { libraryLayout?: LibraryLayout; confirmed?: boolean; onlyDocuments?: string[] } = {},
 ): Promise<boolean> {
   const config = app.config;
   if (indexer.running || !config) return false;
@@ -263,7 +276,8 @@ export async function startIndexing(
     toast.error('Choose your library folder in Settings first.');
     return false;
   }
-  const claudeOn = !!config.enableClaudeIntegration;
+  const claudeOn = !!config.enableClaudeIntegration && (!onlyDocuments || config.hasApiKey);
+  if (onlyDocuments) onlyWithClaude = claudeOn;
   if (mode === 'reanalyze-roles' && !claudeOn) {
     toast.error('Re-analyzing scripture roles calls Claude. Turn on Enable Claude integration in Settings → AI first.');
     return false;
@@ -303,7 +317,7 @@ export async function startIndexing(
 
   indexer.mode = mode;
   beginRun(false);
-  addLine(`Starting: ${INDEX_MODES.find((m) => m.value === mode)?.label ?? mode}`, 'info');
+  addLine(onlyDocuments ? `Reading ${plural(onlyDocuments.length, 'filed sermon')}` : `Starting: ${INDEX_MODES.find((m) => m.value === mode)?.label ?? mode}`, 'info');
   try {
     await check(
       bridge().startIndexer({
@@ -313,6 +327,7 @@ export async function startIndexing(
         reindex: false,
         ...MODE_OPTIONS[mode],
         // a copy: IPC can't clone a $state proxy
+        ...(onlyDocuments ? { onlyDocuments: [...onlyDocuments] } : {}),
         ...(libraryLayout ? { libraryLayout: JSON.parse(JSON.stringify(libraryLayout)) as LibraryLayout } : {}),
       }),
     );

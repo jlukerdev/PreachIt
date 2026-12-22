@@ -1,9 +1,11 @@
 // The sidebar's destinations, in order, with their ⌘ digits. Ask is listed
 // second, under Overview, only while the chat is available (mainNav); it
 // keeps ⌘7 so the other pages' shortcuts don't move when it comes and goes.
+// Inbox (⌘8) is there for a library whose files Preach It keeps.
 import type { IconComponent } from './icons';
-import type { AppConfig } from './types';
+import type { AppConfig, LibraryInfo } from './types';
 import { chatStatus } from './chat';
+import Inbox from '@lucide/svelte/icons/inbox';
 import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
 import Search from '@lucide/svelte/icons/search';
 import BookOpen from '@lucide/svelte/icons/book-open';
@@ -35,9 +37,20 @@ export const MAIN_NAV: NavItem[] = [
 /** Ask your library: in the sidebar, ⌘7 and the palette only while the chat is available */
 export const ASK_NAV: NavItem = { name: 'ask', label: 'Ask', path: '/ask', icon: MessagesSquare, shortcut: '7' };
 
-/** The sidebar's main items for this config: MAIN_NAV, with Ask under Overview when the chat is available */
-export function mainNav(config: AppConfig | null | undefined): NavItem[] {
-  return chatStatus(config).available ? [MAIN_NAV[0], ASK_NAV, ...MAIN_NAV.slice(1)] : MAIN_NAV;
+/** Sermons waiting to be filed: only in a managed library */
+export const INBOX_NAV: NavItem = { name: 'inbox', label: 'Inbox', path: '/inbox', icon: Inbox, shortcut: '8' };
+
+/** Whether the open library has an inbox */
+export const hasInbox = (library: LibraryInfo | null | undefined) => library?.kind === 'managed';
+
+/** The sidebar's main items: MAIN_NAV, with Ask (when the chat is available) and Inbox (in a managed library) under Overview */
+export function mainNav(config: AppConfig | null | undefined, library?: LibraryInfo | null): NavItem[] {
+  return [
+    MAIN_NAV[0],
+    ...(chatStatus(config).available ? [ASK_NAV] : []),
+    ...(hasInbox(library) ? [INBOX_NAV] : []),
+    ...MAIN_NAV.slice(1),
+  ];
 }
 
 export const FOOTER_NAV: NavItem[] = [

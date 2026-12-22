@@ -14,6 +14,7 @@ const { createChatStore } = require('./chat/store');
 const { createChatService } = require('./chat/service');
 const { createLibrary } = require('./library');
 const { inspectLibraryFolder, createLibraryIn } = require('./library/folder');
+const { createInbox } = require('./library/inbox');
 const { createLibraryLock } = require('./library/lock');
 const isDev = process.argv.includes('--dev');
 
@@ -975,6 +976,39 @@ handleDatabase('restore-backup', async (event, id) => {
     notifyDatabaseChanged('restored');
   }
 });
+
+// ===== The inbox of a managed library (src/main/library/inbox.js) =====
+
+const inbox = createInbox({
+  database: databaseService,
+  library,
+  // Whether 3/4/2025 is in March or April, as this computer writes dates
+  dateOrder: () => {
+    const parts = new Intl.DateTimeFormat(app.getSystemLocale() || undefined).formatToParts(new Date());
+    return parts.find((p) => p.type === 'day' || p.type === 'month')?.type === 'day' ? 'DMY' : 'MDY';
+  },
+});
+const enveloped = (handler) => async (event, ...args) => {
+  try {
+    return { success: true, data: await handler(...args) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+handleDatabase('inbox:list', enveloped(() => inbox.list()));
+// What to fill the form in with, for an entry of inbox:list and one of its documents
+handleDatabase('inbox:suggest', enveloped((id, document) => inbox.suggest(id, document)));
+// Where a filled-in form would put the sermon; changes nothing
+handleDatabase('inbox:destination', enveloped((request) => inbox.destination(request)));
+// Refused while the indexer runs or files are being moved (library.runOperation)
+handleDatabase('inbox:file', enveloped((request) => inbox.file(request)));
+handleDatabase('inbox:undo', enveloped((undoId) => inbox.undo(undoId)));
+handleDatabase('inbox:show', enveloped(async () => {
+  const problem = await shell.openPath(await inbox.folder());
+  if (problem) throw new Error(problem);
+  return null;
+}));
 
 // ===== Sermon documents =====
 // Keyed by sermon id: the path is resolved here from the database, so the

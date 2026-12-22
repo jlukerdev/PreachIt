@@ -26,6 +26,7 @@
   import { searchState, addRecentSearch, recentSearches, toFilters, activeSearchFilters } from '../stores/search.svelte';
   import { toast } from '../stores/toasts.svelte';
   import { href, navigateHash } from '../router.svelte';
+  import { hasInbox, INBOX_NAV } from '../nav';
   import { topicsHref } from '../topic-links';
   import { pageForRefs } from '../scripture-links';
   import { ROLE_LABELS, formatPreached, plural, shortcutLabel } from '../format';
@@ -143,6 +144,7 @@
       }
       out.push({ kind: 'link', hash: href('/scriptures'), label: 'Browse Scriptures', icon: BookOpen, group: 'go' });
       out.push({ kind: 'link', hash: href('/search'), label: 'Open the Search page', icon: SearchIcon, group: 'go' });
+      if (hasInbox(app.library)) out.push({ kind: 'link', hash: href('/inbox'), label: 'Open the Inbox', icon: INBOX_NAV.icon, group: 'go' });
       if (chatOn) out.push({ kind: 'link', hash: href('/ask'), label: 'Ask your library', icon: MessagesSquare, group: 'go' });
       return out;
     }

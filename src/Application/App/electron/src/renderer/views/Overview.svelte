@@ -25,6 +25,7 @@
   import { indexer } from '../lib/stores/indexer.svelte';
   import { href, navigate } from '../lib/router.svelte';
   import { formatDate, plural } from '../lib/format';
+  import { hasInbox } from '../lib/nav';
   import type { OverviewStats } from '../lib/types';
 
   let { active = true }: { active?: boolean } = $props();
@@ -78,11 +79,14 @@
         <EmptyState icon={FolderSearch} title="Your library is empty">
           {#if indexer.running}
             Indexing is running: sermons appear here as soon as it finishes.
+          {:else if hasInbox(app.library)}
+            Put a sermon’s Word document in the library’s Inbox folder, then file it from the Inbox page.
           {:else}
             Index your sermon folder to fill it. Preach It reads each Word document’s title, date, place and scripture{app.config?.enableClaudeIntegration ? ', and Claude summarizes it' : ''}.
           {/if}
           {#snippet actions()}
-            <Button href={href('/indexing')} variant="primary">Go to Indexing</Button>
+            {#if hasInbox(app.library)}<Button href={href('/inbox')} variant="primary">Go to the Inbox</Button>{/if}
+            <Button href={href('/indexing')} variant={hasInbox(app.library) ? 'secondary' : 'primary'}>Go to Indexing</Button>
             {#if !app.config?.setupComplete}<Button href={href('/welcome')}>Set up your library</Button>{/if}
           {/snippet}
         </EmptyState>

@@ -1,0 +1,203 @@
+<!--
+  Inbox (#/inbox): the sermons waiting in the library's Inbox folder. Each
+  opens a form that files it into the library; nothing is filed by itself.
+-->
+<script lang="ts">
+  import { tick } from 'svelte';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import FileIcon from '@lucide/svelte/icons/file';
+  import FileText from '@lucide/svelte/icons/file-text';
+  import Folder from '@lucide/svelte/icons/folder';
+  import FolderOpen from '@lucide/svelte/icons/folder-open';
+  import InboxIcon from '@lucide/svelte/icons/inbox';
+  import TopBar from '../lib/shell/TopBar.svelte';
+  import Button from '../lib/components/Button.svelte';
+  import EmptyState from '../lib/components/EmptyState.svelte';
+  import LoadError from '../lib/components/LoadError.svelte';
+  import Skeleton from '../lib/components/Skeleton.svelte';
+  import InboxForm from '../lib/domain/InboxForm.svelte';
+  import LibraryState from './LibraryState.svelte';
+  import { inboxApi } from '../lib/api';
+  import { app } from '../lib/stores/app.svelte';
+  import { inbox, refreshInbox } from '../lib/stores/inbox.svelte';
+  import { toast } from '../lib/stores/toasts.svelte';
+  import { hasInbox } from '../lib/nav';
+  import { plural } from '../lib/format';
+  import type { InboxEntry } from '../lib/types';
+
+  let { active }: { active: boolean } = $props();
+
+  // Files can arrive at any time while the page is open
+  const CHECK_MS = 10_000;
+  $effect(() => {
+    if (!active) return;
+    void refreshInbox();
+    const timer = setInterval(() => void refreshInbox(), CHECK_MS);
+    return () => clearInterval(timer);
+  });
+
+  let openId = $state<string | null>(null);
+  // Forms opened so far stay mounted, so what was typed is there on coming back to one
+  let opened = $state<Record<string, boolean>>({});
+
+  function toggle(entry: InboxEntry) {
+    openId = openId === entry.id ? null : entry.id;
+    if (openId) opened[openId] = true;
+  }
+
+  const canFile = (entry: InboxEntry) => entry.problem === null || entry.problem === 'open';
+  const PROBLEMS: Record<Exclude<InboxEntry['problem'], null>, string> = {
+    'not-a-sermon': 'Not a sermon document. To keep it with a sermon, put both in one folder here.',
+    'no-document': 'There is no sermon document in this folder. Add it, and the other files are kept with it.',
+    syncing: 'Hasn’t finished syncing or downloading. It can be filed when it has.',
+    unreadable: 'Can’t be read. Check that you have permission to open it.',
+    open: 'Open in Word. Close it to file it.',
+  };
+  function about(entry: InboxEntry): string {
+    if (entry.problem) return PROBLEMS[entry.problem];
+    if (entry.sermon === null) return `${plural(entry.documents.length, 'document')}: choose which is the sermon`;
+    const others = entry.files.length - 1;
+    return others ? `With ${plural(others, 'other file')}` : '';
+  }
+
+  // The entry with the focus has gone: on to the next one, or the heading
+  async function filed(entry: InboxEntry, index: number) {
+    delete opened[entry.id];
+    if (openId === entry.id) openId = null;
+    await tick();
+    const next = document.querySelectorAll<HTMLElement>('[data-inbox-entry]')[index];
+    const heading = document.querySelector<HTMLElement>('[data-view="inbox"] h1');
+    if (heading) heading.tabIndex = -1;
+    (next ?? heading)?.focus();
+  }
+
+  async function show() {
+    try {
+      await inboxApi.show();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+</script>
+
+<div class="view">
+  <TopBar title="Inbox" subtitle={inbox.loaded ? `${inbox.entries.length} waiting` : undefined}>
+    {#snippet actions()}
+      {#if hasInbox(app.library)}<Button icon={FolderOpen} onclick={show}>Open Inbox folder</Button>{/if}
+    {/snippet}
+  </TopBar>
+  <LibraryState>
+    <div class="scroll">
+      {#if !hasInbox(app.library)}
+        <EmptyState icon={InboxIcon} title="This library has no Inbox">
+          The Inbox needs a library in the new structure, where Preach It keeps the files in order. This one has the older structure.
+        </EmptyState>
+      {:else}
+        {#if inbox.error}<LoadError title="Couldn’t read the Inbox" message={inbox.error} stale={inbox.loaded} />{/if}
+        {#if !inbox.loaded && !inbox.error}
+          <div aria-busy="true"><Skeleton lines={4} height="40px" /></div>
+        {:else if inbox.loaded && !inbox.entries.length}
+          <EmptyState icon={InboxIcon} title="Nothing to file">
+            Put a sermon’s Word document in the Inbox folder, or a folder with the document and the files that go with it.
+          </EmptyState>
+        {:else}
+          <ul class="entries">
+            {#each inbox.entries as entry, index (entry.id)}
+              {@const open = openId === entry.id && canFile(entry)}
+              {@const Icon = entry.folder ? Folder : entry.documents.length ? FileText : FileIcon}
+              <li class="entry">
+                {#if canFile(entry)}
+                  <button type="button" class="head" data-inbox-entry aria-expanded={open} onclick={() => toggle(entry)}>
+                    <Icon size={18} aria-hidden="true" />
+                    <span class="text"><span class="name">{entry.name}</span>{#if about(entry)}<span class="about">{about(entry)}</span>{/if}</span>
+                    {#if open}<ChevronDown size={16} aria-hidden="true" />{:else}<ChevronRight size={16} aria-hidden="true" />{/if}
+                  </button>
+                {:else}
+                  <div class="head">
+                    <Icon size={18} aria-hidden="true" />
+                    <span class="text"><span class="name">{entry.name}</span><span class="about">{about(entry)}</span></span>
+                  </div>
+                {/if}
+                {#if opened[entry.id] && canFile(entry)}
+                  <div class="body" hidden={!open}><InboxForm {entry} onfiled={() => filed(entry, index)} /></div>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {/if}
+    </div>
+  </LibraryState>
+</div>
+
+<style>
+  .view {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-4) var(--space-6) var(--space-8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    max-width: 880px;
+  }
+  .entries {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+  .entry {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-lg);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    padding: var(--space-3) var(--space-4);
+    border: none;
+    border-radius: var(--radius-lg);
+    background: none;
+    color: var(--text-secondary);
+    text-align: left;
+  }
+  button.head:hover {
+    background: var(--bg-hover);
+  }
+  .head :global(svg) {
+    flex-shrink: 0;
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .name {
+    color: var(--text-primary);
+    font-size: var(--text-14);
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
+  }
+  .about {
+    font-size: var(--text-12);
+  }
+  .body {
+    margin: 0 var(--space-4);
+    padding-bottom: var(--space-4);
+    border-top: 1px solid var(--border-subtle);
+  }
+  .body[hidden] {
+    display: none;
+  }
+</style>

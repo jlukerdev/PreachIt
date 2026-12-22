@@ -84,6 +84,8 @@ class IndexerSettings:
     reapply_layout: bool = False
     # With migrate_only: a missing database is created (first-run setup) instead of refused
     create_database: bool = False
+    # An index run of these documents only (stored paths): the ones just filed
+    only_documents: Optional[List[str]] = None
 
 
 class OutputHandler:
@@ -151,6 +153,20 @@ def sqlite_version_problem(version_info=None, version=None) -> Optional[str]:
     return (f"The indexer needs SQLite {needed} or newer, but this Python ({sys.executable}) "
             f"has SQLite {version}. Use a newer Python (3.12+ from python.org includes one), "
             f"or the app's bundled Python.")
+
+
+def only_documents_error(options: Dict) -> Optional[str]:
+    """Why the JSON option onlyDocuments can't be used with the others, or None if it can."""
+    value = options.get("onlyDocuments")
+    if value is None:
+        return None
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and v for v in value):
+        return "onlyDocuments must be a list of document paths"
+    others = [name for name in ("migrateOnly", "reparseScripture", "rebuildSearch", "reindex", "reanalyze",
+                                "proposeTopics", "applyTopics", "reapplyLayout") if options.get(name)]
+    if options.get("libraryLayout") is not None:
+        others.append("libraryLayout")
+    return f"onlyDocuments can't be combined with {', '.join(others)}" if others else None
 
 
 REANALYZE_ONLY_CHOICES = ("scripture-roles",)
@@ -1103,10 +1119,22 @@ class EnhancedSermonIndexer:
         Emits a progress event per document (total = every document in every
         folder, counted first) and ends with a summary event; returns the
         summary's counts.
+
+        With only_documents, the run reads just those and says nothing about
+        the rest of the library: what is missing or left out, and when the
+        library was last indexed, are for a run that looked at all of it.
         """
         root = Path(self.settings.documents_dir)
         self.SendOutput(f"Searching {root} directory for sermon files...")
         documents, not_indexed = library_layout.scan(root, self.layout)
+        everything = documents
+        only = self.settings.only_documents
+        if only is not None:
+            documents = [d for d in everything if d.relative in only]
+            gone = sorted(set(only) - {d.relative for d in documents})
+            if gone:
+                self.SendOutput(f"Not among the library's sermons any more, so not read: {', '.join(gone)}",
+                                level="warning")
         total = len(documents)
         self._by_name = self._stored_by_name()
         # Folder by folder, as collect() lists them
@@ -1207,7 +1235,14 @@ class EnhancedSermonIndexer:
                     self._progress(done, total, filepath.name)
         
         # Series whose names carry no numbers are put in date order
-        self._order_series_by_date((d.resolution for d in documents), present={d.relative for d in documents})
+        self._order_series_by_date((d.resolution for d in documents), present={d.relative for d in everything})
+
+        if only is not None:
+            self.conn.commit()
+            self._rebuild_search_index()
+            summary = dict(counts, total=total, mode="only")
+            self._send_summary(summary)
+            return summary
 
         # Put back edits and archived flags saved by --reindex (this run's or
         # an interrupted earlier one's)
@@ -1912,9 +1947,9 @@ def main():
                          and not migrate_only and not reparse_scripture and not rebuild_search
                          and not apply_topics and not reapply)
 
-        problem = None
+        problem = only_documents_error(options)
         topic_modes = [name for name, on in (("proposeTopics", propose_topics), ("applyTopics", apply_topics)) if on]
-        if topic_modes:
+        if topic_modes and not problem:
             others = [name for name, on in (("migrateOnly", migrate_only), ("reparseScripture", options.get('reparseScripture')),
                                             ("rebuildSearch", options.get('rebuildSearch')), ("reindex", options.get('reindex')),
                                             ("reanalyze", reanalyze), ("reapplyLayout", reapply)) if on] + topic_modes[1:]
@@ -1985,6 +2020,7 @@ def main():
             library_layout=layout,
             reapply_layout=reapply,
             create_database=bool(options.get('createDatabase')) and migrate_only,
+            only_documents=options.get('onlyDocuments'),
         )
     else:
         # Standard CLI usage

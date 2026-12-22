@@ -4,6 +4,7 @@
   import { modLabel } from '../format';
   import { app } from '../stores/app.svelte';
   import { chatStatus } from '../chat';
+  import { hasInbox } from '../nav';
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
   const mod = $derived(modLabel(app.info?.platform));
@@ -16,6 +17,7 @@
         [join('K'), 'Search (the Search page’s box when it is open)'],
         [`${join('1')} – ${join('6')}`, 'Overview, Search, Scriptures, Topics, Sermons, Series'],
         ...(chatStatus(app.config).available ? [[join('7'), 'Ask']] : []),
+        ...(hasInbox(app.library) ? [[join('8'), 'Inbox']] : []),
         [join(','), 'Settings'],
         [`${join('[')}  ${join(']')}`, 'Back / forward'],
         [join('/'), 'This list'],

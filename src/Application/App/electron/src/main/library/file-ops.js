@@ -360,4 +360,4 @@ function createFileOps(root) {
   return { root, list, prepare, apply, reverse, appFolder };
 }
 
-module.exports = { createFileOps, FileError, APP_FOLDER, SYSTEM_FILES, whenFree };
+module.exports = { createFileOps, FileError, APP_FOLDER, SYSTEM_FILES, isOpenInOffice, whenFree };

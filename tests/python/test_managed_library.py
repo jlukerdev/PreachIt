@@ -366,3 +366,74 @@ def test_a_reindex_keeps_which_file_moves_were_finished(library):
         assert conn.execute("SELECT key FROM index_metadata WHERE key LIKE 'file%'").fetchall() == [("file_operation:abc",)]
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------- only the documents just filed
+
+def run_only(docs, db_path, only, claude=None):
+    indexer = sermon_indexer.EnhancedSermonIndexer(sermon_indexer.IndexerSettings(
+        documents_dir=str(docs), db_path=str(db_path), prompt_template="x {text}", only_documents=only))
+    indexer.settings.enable_claude_integration = claude is not None
+    indexer._analyze_sermon_with_claude = lambda text, filename: claude(filename)
+    try:
+        return indexer.index_documents()
+    finally:
+        indexer.close()
+
+
+def test_only_the_filed_documents_are_read(library, capsys):
+    docs, db_path = library
+    run(docs, db_path, analysis=analysis, layout=MANAGED)
+    conn = connect(db_path)
+    conn.execute("UPDATE index_metadata SET value = 'before' WHERE key = 'last_updated'")
+    conn.commit()
+    conn.close()
+    write(docs, "2025/Other.docx")
+    (docs / "2025/A Holy Temple.docx").unlink()
+    filed = write(docs, "2025/Series/Easter/Filed.docx", "words of the filed one")
+    capsys.readouterr()
+
+    asked = []
+
+    def claude(name):
+        asked.append(name)
+        return {**analysis(name), "preached": {"date": "2025-05-15"}}
+
+    summary = run_only(docs, db_path, ["2025/Series/Easter/Filed.docx", "2025/Gone.docx"], claude)
+    assert asked == ["Filed.docx"]
+    assert (summary["total"], summary["new"], summary["mode"]) == (1, 1, "only")
+    # Nothing is claimed about the rest of the library
+    assert "missing" not in summary and "outside" not in summary
+    out = capsys.readouterr().out
+    assert "2025/Gone.docx" in out and "no document at their recorded path" not in out
+    found = rows(db_path)
+    assert "2025/Other.docx" not in found and "2025/A Holy Temple.docx" in found
+    # The whole series is put in order, not just what was read
+    easter = {k.rsplit("/", 1)[1]: v["series_order"] for k, v in found.items() if "Easter" in k}
+    assert easter == {"Sooner.docx": 1, "Filed.docx": 2, "Later.docx": 3, "Part 1 Later.docx": 4}
+    conn = connect(db_path)
+    assert conn.execute("SELECT value FROM index_metadata WHERE key = 'last_updated'").fetchone()[0] == "before"
+    assert conn.execute("SELECT COUNT(*) FROM sermons_fts WHERE sermons_fts MATCH 'filed'").fetchone()[0] == 1
+    conn.close()
+    assert filed.is_file()
+
+
+def test_a_failed_analysis_leaves_the_filed_sermon_unanalysed(library):
+    docs, db_path = library
+    run(docs, db_path, layout=MANAGED)
+    summary = run_only(docs, db_path, ["2025/A Holy Temple.docx"], lambda name: None)
+    assert summary["errors"] == 1
+    assert rows(db_path)["2025/A Holy Temple.docx"]["file_hash"] == ""
+
+
+@pytest.mark.parametrize("options, problem", [
+    ({}, None),
+    ({"onlyDocuments": ["2025/A.docx"]}, None),
+    ({"onlyDocuments": []}, "must be a list"),
+    ({"onlyDocuments": "2025/A.docx"}, "must be a list"),
+    ({"onlyDocuments": ["2025/A.docx"], "reindex": True}, "combined with reindex"),
+    ({"onlyDocuments": ["2025/A.docx"], "libraryLayout": MANAGED}, "combined with libraryLayout"),
+])
+def test_only_documents_is_for_a_normal_run(options, problem):
+    error = sermon_indexer.only_documents_error(options)
+    assert (error is None) if problem is None else problem in error

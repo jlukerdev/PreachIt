@@ -72,6 +72,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     lastIndexed: () => ipcRenderer.invoke('db-last-indexed')
   },
 
+  // The inbox of a managed library ({success, data|error}): what waits in it,
+  // what to suggest for one, where it would go, filing it and taking that back
+  inbox: {
+    list: () => ipcRenderer.invoke('inbox:list'),
+    suggest: (id, document) => ipcRenderer.invoke('inbox:suggest', id, document),
+    destination: (request) => ipcRenderer.invoke('inbox:destination', request),
+    file: (request) => ipcRenderer.invoke('inbox:file', request),
+    undo: (undoId) => ipcRenderer.invoke('inbox:undo', undoId),
+    show: () => ipcRenderer.invoke('inbox:show')
+  },
+
   // Ask your library: the chat ({success, data|error}). send is refused
   // ({success: false, error, reason}) unless the chat is available
   chat: {

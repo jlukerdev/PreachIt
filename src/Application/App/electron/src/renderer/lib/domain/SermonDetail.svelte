@@ -482,6 +482,7 @@
       <div class="toolbar">
         <div class="badges">
           {#if detail.archived}<Badge kind="warning">Archived</Badge>{/if}
+          {#if detail.analyzed === false}<Badge title="Claude hasn’t read this sermon, so it has no summary, topics or scriptures. The next indexing run with Claude on reads it.">Not analyzed yet</Badge>{/if}
           {#if detail.edited}
             <Badge kind="accent" title="Edited in Preach It: {detail.editedFields.join(', ').replaceAll('_', ' ')}">Edited</Badge>
           {/if}

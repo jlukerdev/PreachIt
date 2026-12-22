@@ -19,6 +19,11 @@ import type {
   IndexerComplete,
   IndexerOptions,
   IpcResult,
+  InboxDestination,
+  InboxFiled,
+  InboxList,
+  InboxRequest,
+  InboxSuggestion,
   LibraryChanges,
   LibraryBackups,
   LibraryFolderInfo,
@@ -89,6 +94,15 @@ interface ElectronAPI {
   onIndexerComplete(callback: (data: IndexerComplete) => void): Unsubscribe;
   onDatabaseChanged(callback: (data: { reason: string; connected: boolean }) => void): Unsubscribe;
   onNavigateHistory(callback: (direction: 'back' | 'forward') => void): Unsubscribe;
+  inbox: {
+    list(): Promise<IpcResult<InboxList>>;
+    suggest(id: string, document?: string): Promise<IpcResult<InboxSuggestion>>;
+    destination(request: InboxRequest): Promise<IpcResult<InboxDestination>>;
+    file(request: InboxRequest): Promise<IpcResult<InboxFiled>>;
+    undo(undoId: string): Promise<IpcResult<null>>;
+    /** open the Inbox folder in Finder or Explorer */
+    show(): Promise<IpcResult<null>>;
+  };
   chat: {
     send(payload: { conversationId?: string | null; question: string }): Promise<IpcResult<{ conversationId: string }> & { reason?: 'off' | 'claude-off' | 'no-key' }>;
     stop(conversationId?: string | null): Promise<IpcResult<boolean>>;
@@ -210,6 +224,16 @@ export const topicAdmin = {
   unreject: (name: string) => unwrap(bridge().v2.unrejectSuggestion(name)),
   revealProposal: () => check(bridge().topicsProposal.reveal()),
   discardProposal: () => check(bridge().topicsProposal.discard()),
+};
+
+/** The inbox of a managed library (requests are copied: IPC can't clone a $state proxy) */
+export const inboxApi = {
+  list: () => unwrap(bridge().inbox.list()),
+  suggest: (id: string, document?: string) => unwrap(bridge().inbox.suggest(id, document)),
+  destination: (request: InboxRequest) => unwrap(bridge().inbox.destination(plain(request))),
+  file: (request: InboxRequest) => unwrap(bridge().inbox.file(plain(request))),
+  undo: (undoId: string) => unwrap(bridge().inbox.undo(undoId)),
+  show: () => unwrap(bridge().inbox.show()),
 };
 
 /** Ask your library: stored chats (send and stop go through bridge().chat, for their reason) */

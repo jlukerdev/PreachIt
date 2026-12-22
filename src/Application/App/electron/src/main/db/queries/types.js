@@ -332,6 +332,7 @@
  * @property {boolean} edited
  * @property {string[]} editedFields  'title'|'summary'|'preached_date'|'preached_location'
  * @property {boolean} archived
+ * @property {boolean} analyzed       Claude has read this sermon's document (perhaps before it last changed)
  * @property {string|null} indexedAt
  * @property {string|null} lastModified
  * @property {Citation[]} mainTexts   main-role citations (also in `citations`)

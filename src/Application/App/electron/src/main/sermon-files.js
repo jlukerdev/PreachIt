@@ -32,6 +32,16 @@ function documentExtension(name) {
 /** Whether a file name is a sermon document's. */
 const isDocumentName = (name) => documentExtension(name) !== null;
 
+/**
+ * The name with a sermon type's extension in lower case ("A.DOCX" -> "A.docx");
+ * another name as it is. For files that get a new name anyway, so their type
+ * can be told whatever case it was written in.
+ */
+function withPlainExtension(name) {
+  const extension = EXTENSIONS.find((one) => name.toLowerCase().endsWith(one));
+  return extension ? name.slice(0, -extension.length) + extension : name;
+}
+
 /** A sermon document's name without its extension (another name is returned as it is). */
 function documentStem(name) {
   const extension = documentExtension(name);
@@ -44,4 +54,4 @@ function isOpenableDocument(file) {
   return OPENABLE.some((extension) => lower.endsWith(extension));
 }
 
-module.exports = { EXTENSIONS, documentExtension, isDocumentName, documentStem, isOpenableDocument };
+module.exports = { EXTENSIONS, documentExtension, isDocumentName, withPlainExtension, documentStem, isOpenableDocument };

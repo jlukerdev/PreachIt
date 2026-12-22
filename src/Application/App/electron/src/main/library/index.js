@@ -230,7 +230,7 @@ function createLibrary({ database, lock, configDir, report, now }) {
     }
   }
 
-  return { status, ensureInbox, runOperation, settle, backupIfDue, beforeIndexing, listBackups, restoreBackup };
+  return { managedRoot, status, ensureInbox, runOperation, settle, backupIfDue, beforeIndexing, listBackups, restoreBackup };
 }
 
 module.exports = { createLibrary, computerId };

@@ -186,6 +186,8 @@ export interface IndexerOptions {
   reapplyLayout?: boolean;
   /** the layout for this run instead of the stored one; stored when it succeeds */
   libraryLayout?: Layout;
+  /** read only these documents (their paths in the library): the ones just filed */
+  onlyDocuments?: string[];
 }
 
 export interface IndexerComplete {
@@ -240,6 +242,85 @@ export interface LibraryFolderInfo {
   /** the library it is inside */
   parent?: string;
   error?: string;
+}
+
+// ----- The inbox (src/main/library/inbox.js)
+
+/** One thing waiting in the Inbox: a loose file or a folder */
+export interface InboxEntry {
+  /** its path in the library */
+  id: string;
+  name: string;
+  folder: boolean;
+  /** the sermon documents in it (paths in the folder; its own name for a loose one) */
+  documents: string[];
+  /** which of them is the sermon; null when the user has to say */
+  sermon: string | null;
+  /** every file in it, documents included */
+  files: string[];
+  /** why it can't be filed now */
+  problem: 'not-a-sermon' | 'no-document' | 'syncing' | 'open' | 'unreadable' | null;
+}
+
+/** inbox:list; available is false for a library without an inbox */
+export interface InboxList {
+  available: boolean;
+  entries: InboxEntry[];
+}
+
+export interface InboxSeries {
+  id: number;
+  name: string;
+  /** its folder's year, the one it started in */
+  year: number;
+  /** the next part, when it numbers its files */
+  nextPart: number | null;
+}
+
+/** inbox:suggest: what to fill the form in with */
+export interface InboxSuggestion {
+  document: string;
+  /** it is a sermon in the library already, and these are its details */
+  known: boolean;
+  /** and it is archived: filing it takes it out of the archive */
+  archived: boolean;
+  title: string;
+  date: string | null;
+  location: string | null;
+  seriesId: number | null;
+  /** the series it can go in, newest first */
+  series: InboxSeries[];
+}
+
+/** The filled-in form (inbox:destination, inbox:file) */
+export interface InboxRequest {
+  id: string;
+  document: string;
+  title: string;
+  date: string;
+  location: string;
+  /** null: standalone; id: one that is there; name: a new one */
+  series: { id: number } | { name: string } | null;
+  /** for a series that numbers its files */
+  part: number | null;
+}
+
+export interface InboxDestination {
+  /** the document's path in the library */
+  document: string;
+  /** how many files go with it */
+  extras: number;
+  /** the name was taken, so it got a number */
+  renamed: boolean;
+  /** the part number is in the file name (not when the title starts with a number itself) */
+  numbered: boolean;
+}
+
+export interface InboxFiled {
+  undoId: string;
+  sermonId: number;
+  title: string;
+  document: string;
 }
 
 // ----- Ask your library (src/main/chat): conversations and chat-event

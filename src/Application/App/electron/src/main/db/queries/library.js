@@ -213,6 +213,7 @@ function getSermonDetail(svc, sermonId) {
     edited: editedFields.length > 0,
     editedFields,
     archived: !!s.archived,
+    analyzed: !!s.file_hash,
     indexedAt: s.indexed_at ?? null,
     lastModified: s.last_modified ?? null,
     mainTexts: citations.filter((c) => c.role === 'main'),
