@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { app } = require('electron');
+const { DATABASE_NAME } = require('../main/library/paths');
 
 const isString = (v) => typeof v === 'string';
 const isBoolean = (v) => typeof v === 'boolean';
@@ -12,7 +13,6 @@ const isAbsolutePath = (v) => isString(v) && path.isAbsolute(v);
 const UPDATABLE_KEYS = {
   apiKey: isString,
   sermonFolder: isAbsolutePath,
-  databaseLocation: isAbsolutePath,
   enableClaudeIntegration: isBoolean,
   claudeModel: isString,
   libraryFolders: (v) => Array.isArray(v) && v.every(isString),
@@ -55,8 +55,13 @@ class ConfigManager {
     
     this.defaultConfig = {
       apiKey: '',
-      sermonFolder: path.join(os.homedir(), 'Documents', 'Sermons'),
-      databaseLocation: path.join(this.configDir, 'sermon_index.db'),
+      // The library folder; its database is in it (databasePath())
+      sermonFolder: '',
+      // Only a library from before the managed structure has its own database
+      // location: openLibrary() drops it
+      databaseLocation: null,
+      // The older library left for a managed one, to go back to: {sermonFolder, databaseLocation}
+      olderLibrary: null,
       lastIndexTime: null,
       version: '1.0.0',
       enableClaudeIntegration: false,
@@ -98,6 +103,12 @@ class ConfigManager {
         const saved = JSON.parse(data);
         const config = { ...this.defaultConfig, ...saved };
         for (const key of RETIRED_KEYS) delete config[key];
+        // Before 3.0 every save wrote these paths, chosen or not. That database
+        // is on this computer, so one that isn't there was never made
+        if (config.databaseLocation === path.join(this.configDir, DATABASE_NAME) && !fs.existsSync(config.databaseLocation)) {
+          config.databaseLocation = null;
+          config.sermonFolder = '';
+        }
         if (config.apiKeyEncrypted) {
           config.apiKey = this.decryptKey(config.apiKeyEncrypted);
         }
@@ -215,6 +226,8 @@ class ConfigManager {
    */
   toDisk(config) {
     const out = { ...config };
+    if (!out.databaseLocation) delete out.databaseLocation;
+    if (!out.olderLibrary) delete out.olderLibrary;
     if (out.apiKey) {
       const cached = this.secretCache && this.secretCache.plain === out.apiKey ? this.secretCache.encrypted : null;
       if (this.canEncrypt() && cached) {
@@ -256,6 +269,7 @@ class ConfigManager {
   publicConfig(config = this.load()) {
     const out = { ...config };
     for (const key of SECRET_KEYS) delete out[key];
+    out.databaseLocation = this.databasePath(config) ?? '';
     // As the chat's availability rule (src/main/chat/availability.js) reads it
     out.hasApiKey = typeof config.apiKey === 'string' && config.apiKey.trim() !== '';
     out.apiKeyHint = out.hasApiKey ? config.apiKey.trim().slice(-4) : null;
@@ -293,9 +307,11 @@ class ConfigManager {
         throw new Error(`Unknown setting: ${key}`);
       }
       if (!check(value)) {
-        throw new Error(check === isAbsolutePath
-          ? `${key === 'databaseLocation' ? 'The database location' : 'The sermon folder'} must be a full path`
-          : `Invalid value for ${key}`);
+        throw new Error(check === isAbsolutePath ? 'The sermon folder must be a full path' : `Invalid value for ${key}`);
+      }
+      // Another folder is another library, unless the database is kept apart from it
+      if (key === 'sermonFolder' && !config.databaseLocation) {
+        throw new Error('The library folder is changed by opening another library');
       }
       config[key] = value;
       if (key === 'apiKey') {
@@ -312,6 +328,30 @@ class ConfigManager {
       throw new Error('Could not save settings');
     }
     return config;
+  }
+
+  /** The library's database: in the library folder, unless one from before that says otherwise. null: no library chosen */
+  databasePath(config = this.load()) {
+    if (config.databaseLocation) return config.databaseLocation;
+    return config.sermonFolder ? path.join(config.sermonFolder, DATABASE_NAME) : null;
+  }
+
+  /** Make a managed library's folder the library. Throws if it can't be saved. */
+  openLibrary(folder) {
+    if (!isAbsolutePath(folder)) throw new Error('The library folder must be a full path');
+    const config = this.load();
+    const { sermonFolder, databaseLocation } = config;
+    const olderLibrary = databaseLocation ? { sermonFolder, databaseLocation } : config.olderLibrary;
+    if (!this.save({ ...config, sermonFolder: path.resolve(folder), databaseLocation: null, olderLibrary })) {
+      throw new Error('Could not save settings');
+    }
+  }
+
+  /** Go back to the older library openLibrary() left */
+  reopenOlderLibrary() {
+    const config = this.load();
+    if (!config.olderLibrary) throw new Error('There is no older library to go back to');
+    if (!this.save({ ...config, ...config.olderLibrary, olderLibrary: null })) throw new Error('Could not save settings');
   }
 
   getPromptTemplate() {

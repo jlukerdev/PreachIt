@@ -141,6 +141,13 @@ describe('Settings › Library layout', () => {
     expect((screen.getByRole('radio', { name: /I mark series folders myself/ }) as HTMLInputElement).checked).toBe(true);
   });
 
+  it('a managed library has no layout to set', async () => {
+    api.v2.getLayout.mockResolvedValueOnce({ success: true, data: { layout: { ...MARKERS, mode: 'managed' }, saved: true, error: null } });
+    render(LayoutSettings, { active: true });
+    await screen.findByText('Preach It keeps this library in order');
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+
   it('a library with no sermons just saves the layout', async () => {
     sermons = 0;
     await fireEvent.click(await chooseLys());

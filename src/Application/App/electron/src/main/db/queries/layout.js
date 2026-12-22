@@ -381,6 +381,13 @@ async function layoutDiff(svc, layout) {
   };
 }
 
+/** A managed library's structure is the app's own: no other layout may take its place. */
+function refuseLeavingManaged(svc, layout) {
+  if (layout.mode !== 'managed' && layoutInfo(svc).layout?.mode === 'managed') {
+    throw new Error('Preach It manages this library’s structure, so its layout can’t be changed');
+  }
+}
+
 /**
  * Store the layout. A library with sermons indexed under another layout is
  * refused, as the indexer refuses it: the sermons would keep the old
@@ -388,6 +395,7 @@ async function layoutDiff(svc, layout) {
  */
 function saveLibraryLayout(svc, layout) {
   const valid = L.validate(layout);
+  refuseLeavingManaged(svc, valid);
   const hasSermons = !!svc.queryOne('SELECT EXISTS (SELECT 1 FROM sermons) AS any').any;
   if (hasSermons) {
     let stored = null;
@@ -403,4 +411,4 @@ function saveLibraryLayout(svc, layout) {
   return saveLayout(svc, valid);
 }
 
-module.exports = { layoutInfo, suggestLayout, previewLayout, layoutDiff, saveLibraryLayout, exampleDocuments };
+module.exports = { refuseLeavingManaged, layoutInfo, suggestLayout, previewLayout, layoutDiff, saveLibraryLayout, exampleDocuments };

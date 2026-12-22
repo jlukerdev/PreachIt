@@ -13,7 +13,6 @@ import type {
   ChapterStats,
   ClaudeModel,
   ConfigChanges,
-  DatabaseInfo,
   EditableField,
   Filters,
   FolderEntry,
@@ -22,6 +21,8 @@ import type {
   IpcResult,
   LibraryChanges,
   LibraryBackups,
+  LibraryFolderInfo,
+  LibraryInfo,
   LayoutDiff,
   LayoutInfo,
   LayoutPreview,
@@ -40,7 +41,6 @@ import type {
   SearchResult,
   SermonChanges,
   SermonDetail,
-  SermonFolderInfo,
   SermonRow,
   SeriesSummary,
   TopicBrowseParams,
@@ -58,7 +58,6 @@ interface ElectronAPI {
   updateConfig(changes: ConfigChanges): Promise<IpcResult<AppConfig>>;
   getAppInfo(): Promise<AppInfo>;
   selectFolder(title: string): Promise<string | null>;
-  selectFile(title: string, filters?: Array<{ name: string; extensions: string[] }>): Promise<string | null>;
   listClaudeModels(apiKey?: string): Promise<{ success: boolean; models?: ClaudeModel[]; error?: string }>;
   getPromptTemplate(): Promise<string | null>;
   getDefaultPromptTemplate(): Promise<string | null>;
@@ -66,9 +65,11 @@ interface ElectronAPI {
   resetPromptTemplate(): Promise<boolean>;
   getSubfolders(basePath: string): Promise<FolderEntry[]>;
   libraryChanges(): Promise<IpcResult<LibraryChanges | null>>;
-  inspectSermonFolder(folder: string, layout?: LibraryLayout): Promise<IpcResult<SermonFolderInfo>>;
-  inspectDatabase(file: string): Promise<IpcResult<DatabaseInfo>>;
-  chooseNewDatabase(defaultFolder?: string): Promise<string | null>;
+  libraryStatus(): Promise<IpcResult<LibraryInfo>>;
+  inspectLibraryFolder(folder: string): Promise<IpcResult<LibraryFolderInfo>>;
+  openLibrary(folder: string): Promise<IpcResult<AppConfig>>;
+  createLibrary(folder: string): Promise<IpcResult<AppConfig>>;
+  reopenOlderLibrary(): Promise<IpcResult<AppConfig>>;
   libraryBackups(): Promise<IpcResult<LibraryBackups>>;
   restoreBackup(id: string): Promise<IpcResult<{ problems: string[] }>>;
   updateLibraryMarkers(options: { toAdd: string[]; toRemove: string[] }): Promise<Ok>;
@@ -80,10 +81,9 @@ interface ElectronAPI {
     running: boolean;
     migrateOnly: boolean;
     topicStep?: 'propose' | 'apply' | null;
-    kind?: 'reapply-layout' | 'layout-setup' | null;
+    kind?: 'reapply-layout' | null;
   }>;
   upgradeDatabase(): Promise<Ok>;
-  storeLibraryLayout(layout: LibraryLayout): Promise<IpcResult<{ saved: true; layout: LibraryLayout } | { started: true }>>;
   onIndexerOutput(callback: (data: string) => void): Unsubscribe;
   onIndexerError(callback: (data: string) => void): Unsubscribe;
   onIndexerComplete(callback: (data: IndexerComplete) => void): Unsubscribe;
@@ -253,10 +253,11 @@ export const db = {
   libraryChanges: () => unwrap(bridge().libraryChanges()),
   libraryBackups: () => unwrap(bridge().libraryBackups()),
   restoreBackup: (id: string) => unwrap(bridge().restoreBackup(id)),
-  // a copy: IPC can't clone a $state proxy
-  inspectSermonFolder: (folder: string, layout?: LibraryLayout) =>
-    unwrap(bridge().inspectSermonFolder(folder, layout ? plain(layout) : undefined)),
-  inspectDatabase: (file: string) => unwrap(bridge().inspectDatabase(file)),
+  libraryStatus: () => unwrap(bridge().libraryStatus()),
+  inspectLibraryFolder: (folder: string) => unwrap(bridge().inspectLibraryFolder(folder)),
+  openLibrary: (folder: string) => unwrap(bridge().openLibrary(folder)),
+  createLibrary: (folder: string) => unwrap(bridge().createLibrary(folder)),
+  reopenOlderLibrary: () => unwrap(bridge().reopenOlderLibrary()),
   overviewStats: (options?: { today?: string; includeArchived?: boolean }) =>
     unwrap(bridge().v2.overviewStats(options)),
   updateSermon: (id: number, changes: SermonChanges) => unwrap(bridge().v2.updateSermon(id, changes)),

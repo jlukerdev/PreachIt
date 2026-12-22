@@ -9,6 +9,7 @@ import Overview from '../../src/Application/App/electron/src/renderer/views/Over
 import LocationSettings from '../../src/Application/App/electron/src/renderer/views/LocationSettings.svelte';
 import Welcome from '../../src/Application/App/electron/src/renderer/views/Welcome.svelte';
 import LibraryState from '../../src/Application/App/electron/src/renderer/views/LibraryState.svelte';
+import LibraryBanner from '../../src/Application/App/electron/src/renderer/lib/shell/LibraryBanner.svelte';
 import YearBars from '../../src/Application/App/electron/src/renderer/lib/domain/YearBars.svelte';
 import ApiKeyField from '../../src/Application/App/electron/src/renderer/lib/domain/ApiKeyField.svelte';
 import ConfirmHost from '../../src/Application/App/electron/src/renderer/lib/components/ConfirmHost.svelte';
@@ -58,18 +59,6 @@ function vocabulary(): LocationVocabulary {
   };
 }
 
-const MARKERS = { version: 1, mode: 'markers', levels: [], notSeries: [], seriesName: 'folder', filename: { date: null, title: false } };
-const SUGGESTION = {
-  layout: MARKERS, confidence: { levels: [], date: null }, dateOrder: null, dateAmbiguous: null, dateExample: null,
-  dateMatched: 0, documents: 12, examples: ['Romans/Part 1.docx'],
-};
-const FIELD = { asked: false, matched: 0, unmatched: 0, unmatchedFiles: [] };
-const PREVIEW = {
-  layout: MARKERS, documents: 12, indexed: 9, notIndexed: 3, notIndexedFiles: ['Loose/a.docx'], rows: [],
-  fields: { series: FIELD, location: FIELD, year: FIELD, date: FIELD, title: FIELD, order: FIELD },
-  warnings: {}, series: [], seriesCount: 1,
-};
-
 let overview = stats();
 const api = {
   getConfig: vi.fn(),
@@ -83,31 +72,24 @@ const api = {
     return { success: true, data: next };
   }),
   selectFolder: vi.fn(async () => '/Users/me/Sermons'),
-  selectFile: vi.fn(async () => null),
-  chooseNewDatabase: vi.fn(async () => null),
   getSubfolders: vi.fn(async () => []),
   updateLibraryMarkers: vi.fn(async () => ({ success: true })),
   startIndexer: vi.fn(async () => ({ success: true })),
-  storeLibraryLayout: vi.fn(async (layout: unknown) => ({ success: true, data: { saved: true, layout } })),
   listClaudeModels: vi.fn(async () => ({ success: true, models: [] })),
   libraryChanges: vi.fn(async () => ({
     success: true,
     data: { documents: 12, newCount: 2, changedCount: 1, missingCount: 0, newFiles: ['a.docx', 'b.docx'], changedFiles: ['c.docx'], missingFiles: [], checkedAt: '' },
   })),
-  inspectSermonFolder: vi.fn(async () => ({
-    success: true,
-    data: { exists: true, documents: 12, indexable: 9, folders: 3, seriesFolders: 1, databaseFile: '/Users/me/Sermons/sermon_index.db' },
-  })),
-  inspectDatabase: vi.fn(async (file: string) => ({
-    success: true,
-    data: file === '/Users/me/Sermons/sermon_index.db'
-      ? { exists: true, valid: true, schemaVersion: 7, sermons: 250, needsUpgrade: false, newerThanApp: false }
-      : { exists: false, valid: false },
-  })),
+  inspectLibraryFolder: vi.fn(async (folder: string): Promise<unknown> => ({ success: true, data: { kind: 'empty', folder } })),
+  openLibrary: vi.fn(async (folder: string): Promise<unknown> => ({ success: true, data: { ...app.config, sermonFolder: folder } })),
+  createLibrary: vi.fn(async (folder: string): Promise<unknown> => ({ success: true, data: { ...app.config, sermonFolder: folder } })),
+  libraryStatus: vi.fn(async (): Promise<unknown> => ({ success: true, data: { kind: 'managed', folder: '/Users/me/Sermons', problem: null, inboxRecreated: false } })),
+  database: {
+    isConnected: vi.fn(async () => true),
+    schemaStatus: vi.fn(async () => ({ success: true, data: { version: 9, required: 9, needsUpgrade: false, newerThanApp: false } })),
+    lastIndexed: vi.fn(async () => ({ success: true, data: null })),
+  },
   v2: {
-    suggestLayout: vi.fn(async () => ({ success: true, data: SUGGESTION })),
-    getLayout: vi.fn(async () => ({ success: true, data: { layout: MARKERS, saved: false, error: null } })),
-    previewLayout: vi.fn(async () => ({ success: true, data: PREVIEW })),
     overviewStats: vi.fn(async () => ({ success: true, data: overview })),
     locationVocabulary: vi.fn(async () => ({ success: true, data: vocabulary() })),
     mergeLocations: vi.fn(async (_names: string[], into: string) => ({ success: true, data: { into } })),
@@ -133,6 +115,7 @@ beforeEach(() => {
     ready: true,
     initError: null,
     databaseError: null,
+    library: null,
     connected: true,
     schema: { version: 7, required: 7, needsUpgrade: false, newerThanApp: false },
     info: { platform: 'darwin' },
@@ -258,87 +241,134 @@ describe('ApiKeyField', () => {
 });
 
 describe('First-run setup', () => {
-  it('finds the database in the sermon folder, saves it, then goes through series to indexing', async () => {
+  const choose = async () => fireEvent.click(await screen.findByRole('button', { name: 'Choose folder…' }));
+
+  beforeEach(async () => {
     Object.assign(app.config!, { setupComplete: false, sermonFolder: '' });
-    render(Welcome);
-    await fireEvent.click(screen.getByRole('button', { name: 'Choose…' }));
-    expect(api.updateConfig).toHaveBeenCalledWith({ sermonFolder: '/Users/me/Sermons' });
-    await screen.findByText(/Found 12 Word documents in 4 folders/);
-    const found = screen.getByRole('radio', { name: /Use the library database already in this folder/ }) as HTMLInputElement;
-    expect(found.checked).toBe(true);
-    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(api.updateConfig).toHaveBeenCalledWith({ databaseLocation: '/Users/me/Sermons/sermon_index.db' }));
-    await screen.findByRole('heading', { name: 'How is your library organized?' });
-    // The library already has sermons: its stored layout is kept (no save), its series folders can still be marked
-    await screen.findByText(/already has 250 sermons, indexed as/);
-    await fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'Index your sermons' });
-    expect(api.storeLibraryLayout).not.toHaveBeenCalled();
-    expect(screen.getByText(/9 documents will be indexed/)).toBeTruthy();
-    await fireEvent.click(screen.getByRole('button', { name: 'Start indexing' }));
-    await waitFor(() => expect(api.startIndexer).toHaveBeenCalled());
-    const options = api.startIndexer.mock.calls[0][0] as Record<string, unknown>;
-    expect(options).not.toHaveProperty('anthropicApiKey');
-    // The run finishes: on to the Overview, setup done
-    Object.assign(indexer, { running: false, status: 'complete' });
-    await fireEvent.click(await screen.findByRole('button', { name: 'Go to Overview' }));
-    await waitFor(() => expect(api.updateConfig).toHaveBeenCalledWith({ setupComplete: true }));
-  });
-
-  it('won’t use a database in the folder made by a newer version', async () => {
-    api.inspectDatabase.mockResolvedValueOnce({
-      success: true,
-      data: { exists: true, valid: true, schemaVersion: 9, sermons: 10, needsUpgrade: false, newerThanApp: true },
-    } as never);
-    Object.assign(app.config!, { setupComplete: false });
-    render(Welcome);
-    await screen.findByText('The library database in this folder can’t be used');
-    expect(screen.queryByRole('radio', { name: /already in this folder/ })).toBeNull();
-    expect(screen.queryByRole('radio', { name: /In the sermon folder/ })).toBeNull();
-    expect((screen.getByRole('radio', { name: /On this computer only/ }) as HTMLInputElement).checked).toBe(true);
-  });
-
-  it('writes ticked series folders on Next instead of dropping them', async () => {
-    api.getSubfolders.mockResolvedValueOnce([
-      { name: 'Romans', path: '/Users/me/Sermons/Romans', relativePath: 'Romans', depth: 0, isLibrary: false },
-    ] as never);
-    Object.assign(app.config!, { setupComplete: false });
-    render(Welcome);
-    await screen.findByText(/Found 12 Word documents/);
-    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'How is your library organized?' });
-    await fireEvent.click(await screen.findByRole('checkbox', { name: /Romans/ }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(api.updateLibraryMarkers).toHaveBeenCalledWith({ toAdd: ['/Users/me/Sermons/Romans'], toRemove: [] }));
-    await screen.findByRole('heading', { name: 'Index your sermons' });
-  });
-
-  it('Skip for now marks setup done and opens the Overview', async () => {
-    Object.assign(app.config!, { setupComplete: false });
     await goTo('#/welcome');
     render(Welcome);
-    await screen.findByText(/Found 12 Word documents/);
-    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'How is your library organized?' });
-    await screen.findByText(/already has 250 sermons/);
-    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await fireEvent.click(await screen.findByRole('button', { name: 'Skip for now' }));
+    render(ConfirmHost);
+  });
+
+  it('makes a library in an empty folder, once agreed, then asks about Claude', async () => {
+    await choose();
+    const ask = await screen.findByRole('alertdialog');
+    expect(within(ask).getByText(/may not have finished syncing/)).toBeTruthy();
+    expect(api.createLibrary).not.toHaveBeenCalled();
+    await fireEvent.click(within(ask).getByRole('button', { name: 'Create library' }));
+    await screen.findByRole('heading', { name: 'Your library is ready' });
+    expect(api.createLibrary).toHaveBeenCalledWith('/Users/me/Sermons');
+    expect(app.config!.sermonFolder).toBe('/Users/me/Sermons');
+
+    // Claude needs a key; without Claude there is nothing more to choose
+    await fireEvent.click(screen.getByRole('switch', { name: 'Analyze sermons with Claude' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Go to Overview' }) as HTMLButtonElement).disabled).toBe(true));
+    await fireEvent.click(screen.getByRole('switch', { name: 'Analyze sermons with Claude' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Go to Overview' }) as HTMLButtonElement).disabled).toBe(false));
+    await fireEvent.click(screen.getByRole('button', { name: 'Go to Overview' }));
     await waitFor(() => expect(api.updateConfig).toHaveBeenCalledWith({ setupComplete: true }));
     await waitFor(() => expect(route.name).toBe('overview'));
+  });
+
+  it('makes nothing when the user says no', async () => {
+    await choose();
+    await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    await tick();
+    expect(api.createLibrary).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Where is your library?' })).toBeTruthy();
+  });
+
+  it('opens the library in the folder, with no question', async () => {
+    api.inspectLibraryFolder.mockResolvedValueOnce({ success: true, data: { kind: 'library', folder: '/Users/me/Sermons', sermons: 250 } });
+    await choose();
+    await screen.findByRole('heading', { name: 'Your library is open' });
+    expect(screen.getByText(/It has 250 sermons/)).toBeTruthy();
+    expect(api.openLibrary).toHaveBeenCalledWith('/Users/me/Sermons');
+    expect(api.createLibrary).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['old-library', /older structure/],
+    ['other', /isn’t a Preach It library/],
+    ['incomplete', /database isn’t here yet/],
+    ['unusable', /can’t be opened/],
+    ['inside', /inside another library/],
+  ])('refuses a folder that is %s, and says why', async (kind, title) => {
+    api.inspectLibraryFolder.mockResolvedValueOnce({ success: true, data: { kind, folder: '/x', parent: '/y', error: 'broken' } });
+    await choose();
+    await screen.findByText(title);
+    expect(api.openLibrary).not.toHaveBeenCalled();
+    expect(api.createLibrary).not.toHaveBeenCalled();
+  });
+
+  it('says why a library couldn’t be created, and can be tried again', async () => {
+    api.createLibrary.mockResolvedValueOnce({ success: false, error: 'the disk is full' });
+    await choose();
+    await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Create library' }));
+    await screen.findByText('The library couldn’t be created');
+    expect(screen.getByText('the disk is full.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Choose folder…' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 
 describe('LibraryState', () => {
-  it('no database leads to setup; an unreadable one offers Try again', async () => {
+  const show = () => render(LibraryState, { children: (() => {}) as never });
+  const library = (overrides: object) => ({ kind: 'managed', folder: '/Users/me/Sermons', problem: null, inboxRecreated: false, ...overrides }) as never;
+
+  it('no library leads to setup; an unreadable database offers Try again', async () => {
     app.connected = false;
-    const { unmount } = render(LibraryState, { children: (() => {}) as never });
+    const { unmount } = show();
     expect(screen.getByRole('link', { name: 'Set up your library' }).getAttribute('href')).toBe('#/welcome');
     unmount();
     app.connected = true;
     app.schema = null;
     app.databaseError = 'database is locked';
-    render(LibraryState, { children: (() => {}) as never });
+    show();
     expect(screen.getByText(/database is locked/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('a missing folder or database is said to be missing, and not offered as a new setup', async () => {
+    Object.assign(app, { connected: false, library: library({ problem: 'folder-missing' }) });
+    show();
+    expect(screen.getByText('Your library folder isn’t there')).toBeTruthy();
+    expect(screen.queryByText('No library yet')).toBeNull();
+    app.library = library({ problem: 'database-missing' });
+    await screen.findByText('Your library’s database isn’t there');
+    // It has arrived
+    await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText('Your library’s database isn’t there')).toBeNull());
+    expect(app.connected).toBe(true);
+  });
+
+  it('a database that is there but can’t be opened isn’t taken for no library', () => {
+    Object.assign(app, { connected: false, library: library({}) });
+    show();
+    expect(screen.getByText('Couldn’t read the library database')).toBeTruthy();
+  });
+});
+
+describe('LibraryBanner', () => {
+  const old = (problem: string | null) => ({ kind: 'old', folder: '/old', problem, inboxRecreated: false }) as never;
+
+  it('says once what an older library lacks', async () => {
+    localStorage.removeItem('preachit.oldLibraryNoticeDismissed');
+    app.library = old(null);
+    const { unmount } = render(LibraryBanner);
+    expect(screen.getByText(/needs a library in the new structure/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(/older structure/)).toBeNull();
+    unmount();
+    render(LibraryBanner);
+    expect(screen.queryByText(/older structure/)).toBeNull();
+    // A missing folder is said even so
+    app.library = old('folder-missing');
+    await screen.findByText('Your sermon folder isn’t there');
+  });
+
+  it('says nothing for a managed library', () => {
+    app.library = { kind: 'managed', folder: '/new', problem: null, inboxRecreated: false } as never;
+    render(LibraryBanner);
+    expect(screen.queryByText(/older structure/)).toBeNull();
   });
 });

@@ -56,6 +56,7 @@ const api = {
   onDatabaseChanged: vi.fn(() => () => {}),
   onNavigateHistory: vi.fn(() => () => {}),
   onChatEvent: vi.fn(() => () => {}),
+  libraryStatus: vi.fn(async () => ({ success: true, data: { kind: 'none', folder: null, problem: null, inboxRecreated: false } })),
   database: {
     isConnected: vi.fn(async () => false),
     schemaStatus: vi.fn(async () => ({ success: true, data: null })),

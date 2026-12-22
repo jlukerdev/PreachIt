@@ -16,6 +16,7 @@ const { getStoredLayout } = require('../db/layout-store');
 const { createFileOps, whenFree, APP_FOLDER } = require('./file-ops');
 const { createJournal } = require('./journal');
 const { createBackups, checkDatabase } = require('./backups');
+const folders = require('./folder');
 
 /** This computer's id, made once and kept in the app's own folder (which isn't synced) */
 function computerId(configDir) {
@@ -59,6 +60,36 @@ function createLibrary({ database, lock, configDir, report, now }) {
     }
     // A damaged database can't say. Only a managed library has the app's folder
     return fs.existsSync(path.join(root, APP_FOLDER)) ? root : null;
+  }
+
+  /**
+   * The library as a whole, for the interface. kind: 'managed', 'old' (its
+   * files aren't the app's to change) or 'none' (nothing chosen). problem:
+   * 'folder-missing' | 'database-missing' | null; either may only not have
+   * synced yet, so nothing is made in their place.
+   * @param {{ownDatabase: boolean}} options the settings name a database apart from the folder
+   */
+  function status({ ownDatabase }) {
+    const folder = database.rootFolder;
+    if (!folder && !database.dbPath) return { kind: 'none', folder: null, problem: null };
+    const folderThere = !!folder && fs.existsSync(folder);
+    let managed = !ownDatabase;
+    if (database.isConnected()) {
+      try {
+        managed = getStoredLayout(database).layout.mode === 'managed' && path.resolve(path.dirname(database.dbPath)) === path.resolve(folder ?? '');
+      } catch {
+        // unreadable: as the settings say
+      }
+    }
+    const problem = folder && !folderThere ? 'folder-missing' : !fs.existsSync(database.dbPath) ? 'database-missing' : null;
+    return { kind: managed ? 'managed' : 'old', folder, problem };
+  }
+
+  /** Make the Inbox again if it has gone from the open library. Whether it did. */
+  async function ensureInbox() {
+    if (lock.holder() || !database.isConnected() || !fs.existsSync(database.dbPath)) return false;
+    const root = managedRoot();
+    return root ? folders.ensureInbox(root) : false;
   }
 
   const journalOf = (root) => createJournal({ files: createFileOps(root), database, computer: computerId(configDir), report });
@@ -199,7 +230,7 @@ function createLibrary({ database, lock, configDir, report, now }) {
     }
   }
 
-  return { runOperation, settle, backupIfDue, beforeIndexing, listBackups, restoreBackup };
+  return { status, ensureInbox, runOperation, settle, backupIfDue, beforeIndexing, listBackups, restoreBackup };
 }
 
 module.exports = { createLibrary, computerId };

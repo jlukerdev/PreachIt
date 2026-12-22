@@ -16,7 +16,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateConfig: (changes) => ipcRenderer.invoke('update-config', changes),
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
   selectFolder: (title) => ipcRenderer.invoke('select-folder', title),
-  selectFile: (title, filters) => ipcRenderer.invoke('select-file', title, filters),
   
   // Claude model list (from the Anthropic Models API)
   listClaudeModels: (apiKey) => ipcRenderer.invoke('list-claude-models', apiKey),
@@ -27,12 +26,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   savePromptTemplate: (promptText) => ipcRenderer.invoke('save-prompt-template', promptText),
   resetPromptTemplate: () => ipcRenderer.invoke('reset-prompt-template'),
   
-  // The sermon folder and database files ({success, data|error})
+  // The library folder ({success, data|error}). open and create resolve with
+  // the settings as saved
   libraryChanges: () => ipcRenderer.invoke('library-changes'),
-  inspectSermonFolder: (folder, layout) => ipcRenderer.invoke('inspect-sermon-folder', folder, layout),
-  inspectDatabase: (file) => ipcRenderer.invoke('inspect-database', file),
-  // Save dialog for a new database file: the chosen path, or null
-  chooseNewDatabase: (defaultFolder) => ipcRenderer.invoke('choose-new-database', defaultFolder),
+  libraryStatus: () => ipcRenderer.invoke('library-status'),
+  inspectLibraryFolder: (folder) => ipcRenderer.invoke('inspect-library-folder', folder),
+  openLibrary: (folder) => ipcRenderer.invoke('open-library', folder),
+  createLibrary: (folder) => ipcRenderer.invoke('create-library', folder),
+  // Back to the older library that was left for a managed one
+  reopenOlderLibrary: () => ipcRenderer.invoke('reopen-older-library'),
 
   // Database backups of a library whose files the app manages
   libraryBackups: () => ipcRenderer.invoke('library-backups'),
@@ -52,10 +54,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getIndexerStatus: () => ipcRenderer.invoke('get-indexer-status'),
   // Upgrade the open database's schema (runs the indexer with migrateOnly)
   upgradeDatabase: () => ipcRenderer.invoke('upgrade-database'),
-  // First-run setup: store the library layout, creating the database if
-  // needed ({success, data: {saved, layout} | {started}}; started: wait for
-  // indexer-complete)
-  storeLibraryLayout: (layout) => ipcRenderer.invoke('store-library-layout', layout),
 
   // Event listeners (each returns an unsubscribe function)
   onIndexerOutput: (callback) => subscribe('indexer-output', callback),

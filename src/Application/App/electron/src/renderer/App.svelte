@@ -1,5 +1,5 @@
 <!--
-  The app shell: sidebar, the schema banner, and the views. Views are kept
+  The app shell: sidebar, the schema and library banners, and the views. Views are kept
   mounted once visited (hidden when not current), so each keeps its scroll
   position, filters and selection while you go elsewhere and come back.
 -->
@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import Sidebar from './lib/shell/Sidebar.svelte';
   import SchemaBanner from './lib/shell/SchemaBanner.svelte';
+  import LibraryBanner from './lib/shell/LibraryBanner.svelte';
   import ShortcutsDialog from './lib/shell/ShortcutsDialog.svelte';
   import CommandPalette from './lib/shell/CommandPalette.svelte';
   import ToastRegion from './lib/components/ToastRegion.svelte';
@@ -178,6 +179,7 @@
   <Sidebar bind:collapsed />
   <main class="main" id="main">
     <SchemaBanner />
+    <LibraryBanner />
     <div class="views">
       {#if visited.overview}<div class="view" data-view="overview" hidden={current !== 'overview'}><Overview active={current === 'overview'} /></div>{/if}
       {#if visited.search}<div class="view" data-view="search" hidden={current !== 'search'}><Search active={current === 'search'} /></div>{/if}

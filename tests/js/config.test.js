@@ -215,3 +215,41 @@ test('chat settings: checked like the others', async () => {
     assert.equal(config.load().enableChat, false);
   });
 });
+
+test('the library is one folder with its database in it; an older one keeps its own database location', async () => {
+  await withConfig(async (config, file) => {
+    // Nothing chosen: no folder is guessed at
+    assert.deepEqual([config.load().sermonFolder, config.databasePath(), config.publicConfig().databaseLocation], ['', null, '']);
+
+    // From before: opened from where it was saved, and its documents' folder can change
+    const database = path.join(path.dirname(file), 'elsewhere', 'mine.db');
+    fs.writeFileSync(file, JSON.stringify({ sermonFolder: path.resolve('/old'), databaseLocation: database, theme: 'light' }));
+    assert.equal(config.databasePath(), database);
+    await config.update({ theme: 'dark', sermonFolder: path.resolve('/moved') });
+    assert.deepEqual([onDisk(file).sermonFolder, onDisk(file).databaseLocation], [path.resolve('/moved'), database]);
+    await assert.rejects(config.update({ databaseLocation: path.resolve('/x.db') }), /Unknown setting/);
+
+    const folder = path.resolve('/Library');
+    config.openLibrary(folder);
+    assert.equal(config.databasePath(), path.join(folder, 'sermon_index.db'));
+    assert.equal(config.publicConfig().databaseLocation, path.join(folder, 'sermon_index.db'));
+    // Only the folder is saved, and saving other settings doesn't pin the database's path
+    await config.update({ theme: 'light' });
+    assert.deepEqual([onDisk(file).sermonFolder, 'databaseLocation' in onDisk(file), onDisk(file).theme], [folder, false, 'light']);
+    await assert.rejects(config.update({ sermonFolder: path.resolve('/other') }), /opening another library/);
+    assert.throws(() => config.openLibrary('Library'), /full path/);
+
+    // The older library can be gone back to, also after opening a second managed one
+    config.openLibrary(path.resolve('/Second'));
+    config.reopenOlderLibrary();
+    assert.deepEqual([config.load().sermonFolder, config.databasePath()], [path.resolve('/moved'), database]);
+    assert.throws(() => config.reopenOlderLibrary(), /no older library/);
+
+    // Paths an earlier version saved without a library ever being made: nothing is chosen
+    const never = path.join(path.dirname(file), 'sermon_index.db');
+    fs.writeFileSync(file, JSON.stringify({ sermonFolder: path.resolve('/Documents/Sermons'), databaseLocation: never }));
+    assert.deepEqual([config.load().sermonFolder, config.databasePath()], ['', null]);
+    fs.writeFileSync(never, '');
+    assert.equal(config.databasePath(), never);
+  });
+});

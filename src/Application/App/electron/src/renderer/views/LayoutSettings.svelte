@@ -173,7 +173,7 @@
 {/snippet}
 
 <div class="view">
-  <TopBar title="Library layout" above={crumbs} subtitle={info?.layout ? presetLabel(info.layout) : undefined} />
+  <TopBar title="Library layout" above={crumbs} subtitle={info?.layout && info.layout.mode !== 'managed' ? presetLabel(info.layout) : undefined} />
   <LibraryState>
     <div class="scroll">
       {#if !folder}
@@ -191,7 +191,11 @@
         </InlineAlert>
       {/if}
 
-      {#if !draft && !error}
+      {#if info?.layout?.mode === 'managed'}
+        <InlineAlert kind="info" title="Preach It keeps this library in order">
+          Its folders have a fixed structure: a folder for each year, with a Series folder in it. There is no layout to set.
+        </InlineAlert>
+      {:else if !draft && !error}
         <div aria-busy="true"><Skeleton lines={6} height="24px" /></div>
       {:else if draft}
         <p class="intro">

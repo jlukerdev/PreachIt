@@ -1,10 +1,10 @@
-// First-run setup, step 2 "How is your library organized?"
-// against a fake main process: a new
-// library (no database yet), pre-filled from layout:suggest.
+// The layout editor and its preview (LayoutEditor, LayoutPreview) in Settings ›
+// Library layout, against a fake main process: a library with no layout
+// saved, pre-filled from layout:suggest.
 import { ipcLike } from './helpers';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
-import Welcome from '../../src/Application/App/electron/src/renderer/views/Welcome.svelte';
+import LayoutSettings from '../../src/Application/App/electron/src/renderer/views/LayoutSettings.svelte';
 import { app } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
 import { indexer } from '../../src/Application/App/electron/src/renderer/lib/stores/indexer.svelte';
 import { applyPreset, describeSources, presetOf, previewSummary, setRole } from '../../src/Application/App/electron/src/renderer/lib/layout';
@@ -41,32 +41,19 @@ function preview(layout: LibraryLayout): LayoutPreview {
 
 let suggested = suggestion();
 const api = {
-  updateConfig: vi.fn(async (changes: Record<string, unknown>) => ({ success: true, data: { ...app.config, ...changes } })),
-  selectFolder: vi.fn(async () => null),
-  getSubfolders: vi.fn(async () => [
-    { name: 'Romans', path: '/Users/me/Sermons/Romans', relativePath: 'Romans', depth: 0, isLibrary: false },
-  ]),
-  updateLibraryMarkers: vi.fn(async () => ({ success: true })),
-  storeLibraryLayout: vi.fn(async (layout: LibraryLayout) => ({ success: true, data: { saved: true, layout } }) as unknown),
-  inspectSermonFolder: vi.fn(async () => ({
-    success: true,
-    data: { exists: true, documents: 12, indexable: 0, folders: 6, series: 0, seriesFolders: 0, databaseFile: null },
-  })),
-  inspectDatabase: vi.fn(async () => ({ success: true, data: { exists: false, valid: false } })),
+  getSubfolders: vi.fn(async () => []),
   v2: {
     suggestLayout: vi.fn(async () => ({ success: true, data: suggested })),
-    getLayout: vi.fn(async () => ({ success: true, data: { layout: LYS, saved: true, error: null } })),
+    getLayout: vi.fn(async () => ({ success: true, data: { layout: null, saved: false, error: null } })),
     previewLayout: vi.fn(async (_folder: string, layout: LibraryLayout) => ({ success: true, data: preview(layout) })),
   },
 };
 
 const lastPreviewed = () => api.v2.previewLayout.mock.calls.at(-1)?.[1] as LibraryLayout | undefined;
 
-async function toStep2() {
-  render(Welcome);
-  await screen.findByText(/Found 12 Word documents/);
-  await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  await screen.findByRole('heading', { name: 'How is your library organized?' });
+async function openEditor() {
+  render(LayoutSettings, { active: true });
+  await screen.findByRole('radio', { name: /Location › Year › Series/ });
 }
 
 beforeEach(() => {
@@ -76,7 +63,7 @@ beforeEach(() => {
   Object.assign(indexer, { running: false, status: 'idle' });
   (window as unknown as { electronAPI: unknown }).electronAPI = ipcLike(api);
   Object.assign(app, {
-    ready: true, initError: null, databaseError: null, connected: false, schema: null, info: { platform: 'darwin' },
+    ready: true, initError: null, databaseError: null, connected: true, schema: { version: 9, required: 9, needsUpgrade: false, newerThanApp: false }, info: { platform: 'darwin' },
     config: {
       sermonFolder: '/Users/me/Sermons', databaseLocation: '/Users/me/.sermon-index/sermon_index.db',
       hasApiKey: false, apiKeyHint: null, apiKeyStorage: 'keychain', apiKeyUnreadable: false,
@@ -85,9 +72,9 @@ beforeEach(() => {
   });
 });
 
-describe('the layout step', () => {
+describe('the layout editor', () => {
   it('is pre-filled from the suggestion, shows a real example path, and marks an uncertain choice', async () => {
-    await toStep2();
+    await openEditor();
     expect((await screen.findByRole('radio', { name: /Location › Year › Series/ }) as HTMLInputElement).checked).toBe(true);
     const roles = screen.getAllByRole('combobox', { name: /Role of the folder/ }) as HTMLSelectElement[];
     expect(roles.map((s) => s.value)).toEqual(['location', 'year', 'series']);
@@ -102,13 +89,13 @@ describe('the layout step', () => {
   });
 
   it('a preset sets the levels, and the preview follows', async () => {
-    await toStep2();
+    await openEditor();
     await fireEvent.click(await screen.findByRole('radio', { name: /^Year › Series/ }));
     await waitFor(() => expect(lastPreviewed()?.levels).toEqual(['year', 'series']));
   });
 
   it('changing a folder’s role re-runs the preview, and the preset becomes Custom', async () => {
-    await toStep2();
+    await openEditor();
     await waitFor(() => expect(api.v2.previewLayout).toHaveBeenCalled());
     const calls = api.v2.previewLayout.mock.calls.length;
     const [location] = screen.getAllByRole('combobox', { name: /Role of the folder/ }) as HTMLSelectElement[];
@@ -119,8 +106,8 @@ describe('the layout step', () => {
     expect((screen.getByRole('radio', { name: /Custom/ }) as HTMLInputElement).checked).toBe(true);
   });
 
-  it('asks about the date order only when the names read both ways; Next waits for the answer', async () => {
-    await toStep2();
+  it('asks about the date order only when the names read both ways; Review waits for the answer', async () => {
+    await openEditor();
     expect(screen.queryByText('How are dates written in your file names?')).toBeNull();
     cleanup();
 
@@ -129,23 +116,14 @@ describe('the layout step', () => {
       confidence: { levels: ['high', 'high', 'high'], date: 'low' },
       dateExample: { name: '03-04-2019 Romans 1', MDY: { month: 3, day: 4, year: 2019 }, DMY: { month: 4, day: 3, year: 2019 } },
     });
-    await toStep2();
+    await openEditor();
     await screen.findByText('How are dates written in your file names?');
     expect(screen.getByText(/Is “03-04-2019 Romans 1” from/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
     expect(api.v2.previewLayout).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('radio', { name: /Day first \(3 April 2019\)/ }));
     await waitFor(() => expect(lastPreviewed()?.filename.date).toBe('DMY'));
-    expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it('“I mark series folders myself” shows the series-folder checklist, written on Next', async () => {
-    await toStep2();
-    await fireEvent.click(await screen.findByRole('radio', { name: /I mark series folders myself/ }));
-    await fireEvent.click(await screen.findByRole('checkbox', { name: /Romans/ }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(api.updateLibraryMarkers).toHaveBeenCalledWith({ toAdd: ['/Users/me/Sermons/Romans'], toRemove: [] }));
-    await waitFor(() => expect(api.storeLibraryLayout).toHaveBeenCalledWith(expect.objectContaining({ mode: 'markers' })));
+    expect((screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('choosing the date order in the menu answers the question', async () => {
@@ -154,12 +132,12 @@ describe('the layout step', () => {
       confidence: { levels: ['high', 'high', 'high'], date: 'low' },
       dateExample: { name: '03-04-2019 Romans 1', MDY: { month: 3, day: 4, year: 2019 }, DMY: { month: 4, day: 3, year: 2019 } },
     });
-    await toStep2();
+    await openEditor();
     await screen.findByText('How are dates written in your file names?');
     const menu = screen.getByRole('combobox', { name: 'Date in the file names' }) as HTMLSelectElement;
     menu.selectedIndex = [...menu.options].findIndex((o) => o.value === 'DMY');
     await fireEvent.change(menu);
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(false));
     expect(screen.getByRole('radio', { name: /Day first/ }).getAttribute('aria-checked')).toBe('true');
     // No date in the name: no question
     menu.selectedIndex = 0;
@@ -168,48 +146,20 @@ describe('the layout step', () => {
   });
 
   it('two folders unticked quickly are both notSeries (the preview lags behind)', async () => {
-    await toStep2();
+    await openEditor();
     await fireEvent.click(await screen.findByRole('button', { name: /Folders at the series level that aren’t series/ }));
     await fireEvent.click(await screen.findByRole('checkbox', { name: /Grace Church\/2019\/Misc/ }));
     await fireEvent.click(screen.getByRole('checkbox', { name: /Grace Church\/2019\/Romans/ }));
     await waitFor(() => expect(lastPreviewed()?.notSeries).toEqual(['Grace Church/2019/Misc', 'Grace Church/2019/Romans']));
   });
 
-  it('series folders written on Next are counted again for step 3', async () => {
-    await toStep2();
-    await fireEvent.click(await screen.findByRole('radio', { name: /I mark series folders myself/ }));
-    await fireEvent.click(await screen.findByRole('checkbox', { name: /Romans/ }));
-    api.inspectSermonFolder.mockResolvedValueOnce({
-      success: true,
-      data: { exists: true, documents: 12, indexable: 5, folders: 6, series: 1, seriesFolders: 1, databaseFile: null },
-    });
-    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'Index your sermons' });
-    expect(api.inspectSermonFolder).toHaveBeenLastCalledWith('/Users/me/Sermons', expect.objectContaining({ mode: 'markers' }));
-    expect(screen.getByText(/5 documents will be indexed/)).toBeTruthy();
-  });
-
   it('unticking a series-level folder makes it notSeries', async () => {
-    await toStep2();
+    await openEditor();
     await fireEvent.click(await screen.findByRole('button', { name: /Folders at the series level that aren’t series/ }));
     await fireEvent.click(await screen.findByRole('checkbox', { name: /Grace Church\/2019\/Misc/ }));
     await waitFor(() => expect(lastPreviewed()?.notSeries).toEqual(['Grace Church/2019/Misc']));
   });
 
-  it('leaving the step saves the layout; a failure keeps the step open', async () => {
-    api.storeLibraryLayout.mockResolvedValueOnce({ success: false, error: 'the disk is full' });
-    await toStep2();
-    await waitFor(() => expect(api.v2.previewLayout).toHaveBeenCalled());
-    await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(api.storeLibraryLayout).toHaveBeenCalledWith(LYS));
-    expect(screen.getByRole('heading', { name: 'How is your library organized?' })).toBeTruthy();
-    await fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
-    await screen.findByRole('heading', { name: 'Index your sermons' });
-    expect(api.storeLibraryLayout).toHaveBeenCalledTimes(2);
-    // Step 3 says what comes from where, and counts what the layout reads
-    expect(screen.getByText(/12 documents will be indexed/)).toBeTruthy();
-    expect(screen.getByText(/Series, places and years from your folders; dates and titles from the file names/)).toBeTruthy();
-  });
 });
 
 describe('layout helpers', () => {

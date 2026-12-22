@@ -98,8 +98,12 @@ export interface AppConfig {
   apiKeyStorage: 'keychain' | 'file';
   /** saved encrypted but unreadable here (keychain access refused) */
   apiKeyUnreadable: boolean;
+  /** the library folder ('': none chosen) */
   sermonFolder: string;
+  /** in the library folder, except for a library from before the managed structure */
   databaseLocation: string;
+  /** the older library left for a managed one, which can be opened again */
+  olderLibrary?: { sermonFolder: string; databaseLocation: string } | null;
   lastIndexTime: string | null;
   version: string;
   enableClaudeIntegration: boolean;
@@ -123,7 +127,6 @@ export type ConfigChanges = { apiKey?: string } & Partial<
     AppConfig,
     | 'setupComplete'
     | 'sermonFolder'
-    | 'databaseLocation'
     | 'enableClaudeIntegration'
     | 'claudeModel'
     | 'libraryFolders'
@@ -218,30 +221,24 @@ export interface LibraryChanges {
   checkedAt: string;
 }
 
-/** inspect-sermon-folder */
-export interface SermonFolderInfo {
-  exists: boolean;
-  /** every .docx under it */
-  documents: number;
-  /** those a run indexes under the layout given (default: the series markers) */
-  indexable: number;
-  folders: number;
-  /** the series a run under that layout makes */
-  series: number;
-  /** folders marked with a .library file */
-  seriesFolders: number;
-  /** a sermon_index.db in the folder, if there is one */
-  databaseFile: string | null;
+/** library-status: the open library's folder (src/main/library/index.js status()) */
+export interface LibraryInfo {
+  /** 'managed': Preach It keeps its files; 'old': one from before that; 'none': none chosen */
+  kind: 'managed' | 'old' | 'none';
+  folder: string | null;
+  /** what isn't there; it may only not have synced yet */
+  problem: 'folder-missing' | 'database-missing' | null;
+  /** its Inbox was gone and has been made again (said once) */
+  inboxRecreated: boolean;
 }
 
-/** inspect-database */
-export interface DatabaseInfo {
-  exists: boolean;
-  valid: boolean;
-  schemaVersion?: number;
+/** inspect-library-folder (src/main/library/folder.js) */
+export interface LibraryFolderInfo {
+  kind: 'library' | 'empty' | 'old-library' | 'unusable' | 'incomplete' | 'inside' | 'other' | 'missing' | 'unreadable';
+  folder: string;
   sermons?: number;
-  needsUpgrade?: boolean;
-  newerThanApp?: boolean;
+  /** the library it is inside */
+  parent?: string;
   error?: string;
 }
 

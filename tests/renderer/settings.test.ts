@@ -33,6 +33,16 @@ const api = {
   getDefaultPromptTemplate: vi.fn(async () => 'Analyze {text}'),
   savePromptTemplate: vi.fn(async (_text: string) => true),
   getSubfolders: vi.fn(async () => []),
+  selectFolder: vi.fn(async () => '/Users/me/Other'),
+  inspectLibraryFolder: vi.fn(async (folder: string): Promise<unknown> => ({ success: true, data: { kind: 'library', folder, sermons: 3 } })),
+  openLibrary: vi.fn(async (folder: string) => ({ success: true, data: { ...app.config, sermonFolder: folder, databaseLocation: `${folder}/sermon_index.db` } })),
+  reopenOlderLibrary: vi.fn(async () => ({ success: true, data: { ...app.config, sermonFolder: '/Users/me/Sermons', olderLibrary: null } })),
+  libraryStatus: vi.fn(async () => ({ success: true, data: { kind: 'managed', folder: '/Users/me/Other', problem: null, inboxRecreated: false } })),
+  database: {
+    isConnected: vi.fn(async () => true),
+    schemaStatus: vi.fn(async () => ({ success: true, data: { version: 9, required: 9, needsUpgrade: false, newerThanApp: false } })),
+    lastIndexed: vi.fn(async () => ({ success: true, data: null })),
+  },
   libraryBackups: vi.fn(async (): Promise<unknown> => ({ success: true, data: { available: false, backups: [] } })),
   restoreBackup: vi.fn(async (_id: string): Promise<unknown> => ({ success: true, data: { problems: [] } })),
   getIndexerStatus: vi.fn(async () => ({ running: false, migrateOnly: false })),
@@ -62,6 +72,7 @@ beforeEach(() => {
   (window as unknown as { electronAPI: unknown }).electronAPI = ipcLike(api);
   Object.assign(app, {
     ready: true, initError: null, databaseError: null, connected: true,
+    library: { kind: 'old', folder: '/Users/me/Sermons', problem: null, inboxRecreated: false },
     schema: { version: 9, required: 9, needsUpgrade: false, newerThanApp: false },
     info: { platform: 'darwin', version: '2.5.1', schemaRequired: 9 }, config: config(),
   });
@@ -109,17 +120,49 @@ describe('Settings tabs', () => {
     expect(screen.getByRole('textbox', { name: 'Sermon folder' })).toBeTruthy();
   });
 
-  it('Library holds the folder and database, and summarises layout, topics and locations with links to their pages', async () => {
+  it('Library holds an older library’s folder and database, and summarises layout, topics and locations with links to their pages', async () => {
     await goTo('#/settings/library');
     render(Settings, { active: true });
     expect(screen.getByRole('textbox', { name: 'Sermon folder' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: 'Database file' })).toBeTruthy();
+    expect(screen.getByText('Its database is /Users/me/.sermon-index/sermon_index.db.')).toBeTruthy();
     expect(await screen.findByText(/12 topics in 2 groups/)).toBeTruthy();
     expect(screen.getByText('3 to review')).toBeTruthy();
     expect(await screen.findByText(/2 locations/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Manage topics' }).getAttribute('href')).toBe('#/settings/topics');
     expect(screen.getByRole('link', { name: 'Manage locations' }).getAttribute('href')).toBe('#/settings/locations');
     expect((await screen.findByRole('link', { name: 'Series folders and layout' })).getAttribute('href')).toBe('#/settings/layout');
+  });
+
+  it('an older library’s moved documents are found again without touching its database', async () => {
+    await goTo('#/settings/library');
+    render(Settings, { active: true });
+    await fireEvent.click(screen.getByRole('button', { name: 'Choose…' }));
+    await waitFor(() => expect(api.updateConfig).toHaveBeenCalledWith({ sermonFolder: '/Users/me/Other' }));
+    expect(api.openLibrary).not.toHaveBeenCalled();
+  });
+
+  it('another library is opened by its folder alone; a managed one has no layout or database to set', async () => {
+    await goTo('#/settings/library');
+    render(Settings, { active: true });
+    await fireEvent.click(screen.getByRole('button', { name: 'Open or create…' }));
+    await waitFor(() => expect(api.openLibrary).toHaveBeenCalledWith('/Users/me/Other'));
+    const folder = (await screen.findByRole('textbox', { name: 'Library folder' })) as HTMLInputElement;
+    expect(folder.value).toBe('/Users/me/Other');
+    expect(screen.queryByText(/Its database is/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /layout/i })).toBeNull();
+    expect(api.updateConfig).not.toHaveBeenCalled();
+  });
+
+  it('an older library that was left can be opened again', async () => {
+    Object.assign(app, {
+      library: { kind: 'managed', folder: '/new', problem: null, inboxRecreated: false },
+      config: config({ sermonFolder: '/new', olderLibrary: { sermonFolder: '/Users/me/Sermons', databaseLocation: '/x.db' } }),
+    });
+    await goTo('#/settings/library');
+    render(Settings, { active: true });
+    await fireEvent.click(screen.getByRole('button', { name: 'Open it again' }));
+    await waitFor(() => expect(app.config!.sermonFolder).toBe('/Users/me/Sermons'));
+    expect(screen.queryByText('Your older library')).toBeNull();
   });
 
   it('arrow keys move through the tabs without adding history; a click adds it', async () => {
@@ -160,7 +203,7 @@ describe('Settings tabs', () => {
 
 describe('ways into Settings', () => {
   it('the library screens’ Open Settings goes to the Library tab', async () => {
-    Object.assign(app, { connected: false, schema: null });
+    Object.assign(app, { connected: false, schema: null, library: null });
     await goTo('#/sermons');
     render(LibraryState, { children: (() => {}) as never });
     expect(screen.getByRole('link', { name: 'Open Settings' }).getAttribute('href')).toBe('#/settings/library');

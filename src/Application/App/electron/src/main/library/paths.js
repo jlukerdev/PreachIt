@@ -13,6 +13,9 @@
 const { YEAR_FOLDER, SERIES_FOLDER, sameName } = require('../library-layout');
 const { documentExtension, documentStem } = require('../sermon-files');
 
+/** The database's name, in the library folder */
+const DATABASE_NAME = 'sermon_index.db';
+
 // Longest file or folder name made from a title. In a series, a sermon with a
 // folder of its own has its title in the path twice, and Word on Windows opens
 // no path over 259 characters.
@@ -189,4 +192,4 @@ function planSermon({ title, document, year, series = null, extras = [] }, list,
   };
 }
 
-module.exports = { planSermon, cleanName, PathError, MAX_NAME };
+module.exports = { DATABASE_NAME, planSermon, cleanName, PathError, MAX_NAME };

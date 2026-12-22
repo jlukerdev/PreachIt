@@ -34,7 +34,6 @@ const crypto = require('node:crypto');
 const layoutRules = require('./library-layout');
 
 const LIST_LIMIT = 50;
-const DATABASE_NAME = 'sermon_index.db';
 
 const isHidden = (relative) => relative.split('/').some((part) => part.startsWith('.'));
 
@@ -185,37 +184,6 @@ async function movedToInbox(root, missing, byPath) {
 }
 
 /**
- * A folder someone is about to choose as the sermon folder: does it exist,
- * how many Word documents are in it (all, and those a run would index under
- * the layout), the series a run would make, the folders marked with a
- * .library file, and is there a library database in it.
- * @param {string} folder
- * @param {object} [layout] default: markers, today's behaviour
- */
-async function inspectSermonFolder(folder, layout = layoutRules.DEFAULT_LAYOUT) {
-  layout = layoutRules.validate(layout);
-  let exists = false;
-  try {
-    exists = (await fsp.stat(folder)).isDirectory();
-  } catch {
-    exists = false;
-  }
-  if (!exists) return { exists, documents: 0, indexable: 0, folders: 0, series: 0, seriesFolders: 0, databaseFile: null };
-  const tree = await layoutRules.walk(folder);
-  const indexable = await documentsIn(folder, tree, layout);
-  const databaseFile = path.join(folder, DATABASE_NAME);
-  return {
-    exists,
-    documents: tree.reduce((n, f) => n + f.documents.length, 0),
-    indexable: indexable.length,
-    folders: tree.length - 1,
-    series: new Set(indexable.filter((d) => d.resolution.series).map((d) => d.resolution.series.folder)).size,
-    seriesFolders: tree.filter((f) => f.marked).length,
-    databaseFile: fs.existsSync(databaseFile) ? databaseFile : null,
-  };
-}
-
-/**
  * Every Word document under the folder (relative, "/"), and how many folders
  * are marked with a .library file: what layout:suggest works from.
  */
@@ -228,10 +196,8 @@ async function documentPaths(folder) {
 }
 
 module.exports = {
-  DATABASE_NAME,
   indexedDocuments,
   compareWithIndex,
-  inspectSermonFolder,
   documentPaths,
   documentsIn,
   storedMicros,

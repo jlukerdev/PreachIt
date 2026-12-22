@@ -19,8 +19,6 @@ import {
   formatRange,
   formatPreached,
   formatSeriesRange,
-  joinPath,
-  pathPlaceholders,
   plural,
   revealLabel,
   shortcutLabel,
@@ -251,10 +249,6 @@ describe('format', () => {
     expect(shortcutLabel('K', 'win32')).toBe('Ctrl+K');
     expect(revealLabel('darwin')).toBe('Reveal in Finder');
     expect(revealLabel('win32')).toBe('Show in Explorer');
-    expect(pathPlaceholders('win32', 'C:\\Users\\pat').folder).toBe('C:\\Users\\pat\\Documents\\Sermons');
-    expect(pathPlaceholders('darwin', '/Users/pat').database).toBe('/Users/pat/.sermon-index/sermon_index.db');
-    expect(joinPath('C:\\Data\\', 'x.db')).toBe('C:\\Data\\x.db');
-    expect(joinPath('/data/', 'x.db')).toBe('/data/x.db');
     expect(plural(1, 'sermon')).toBe('1 sermon');
     expect(plural(1200, 'series', 'series')).toBe('1,200 series');
   });

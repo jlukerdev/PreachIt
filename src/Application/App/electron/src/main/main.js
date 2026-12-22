@@ -1,16 +1,19 @@
 const { app, BrowserWindow, Menu, ipcMain, dialog, shell, nativeTheme, safeStorage, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { spawn, execFile } = require('child_process');
 const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
 const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries');
-const { compareWithIndex, inspectSermonFolder } = require('./library-scan');
+const { refuseLeavingManaged } = require('./db/queries/layout');
+const { compareWithIndex } = require('./library-scan');
 const { getStoredLayout } = require('./db/layout-store');
 const { validate: validateLayout } = require('./library-layout');
 const { isOpenableDocument } = require('./sermon-files');
 const { createChatStore } = require('./chat/store');
 const { createChatService } = require('./chat/service');
 const { createLibrary } = require('./library');
+const { inspectLibraryFolder, createLibraryIn } = require('./library/folder');
 const { createLibraryLock } = require('./library/lock');
 const isDev = process.argv.includes('--dev');
 
@@ -46,7 +49,7 @@ let pythonProcesses = {
 };
 let databaseService = new DatabaseService();
 
-// Held by an indexer run, a file operation or a restore: one at a time, and
+// Held by an indexer run, a file operation, a restore or a new library: one at a time, and
 // the app's own edits are refused meanwhile
 const libraryLock = createLibraryLock();
 const library = createLibrary({
@@ -63,10 +66,7 @@ let stopBeforeStart = false;
 // Whether the current run is a database upgrade (migrateOnly), not indexing
 let indexerRunIsUpgrade = false;
 let indexerTopicStep = null; // 'propose' | 'apply' while a topic step runs
-let indexerRunKind = null; // 'reapply-layout' | 'layout-setup' | null: what a reloaded renderer shows
-// Set when the config is saved mid-run; the database is then reloaded from
-// the saved config, rather than the one indexed, once the indexer exits
-let configSavedDuringIndexing = false;
+let indexerRunKind = null; // 'reapply-layout' | null: what a reloaded renderer shows
 const sendToWindow = (channel, data) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, data);
@@ -210,30 +210,67 @@ function handleDatabase(channel, handler) {
 }
 
 // ...and a quiet check, so the views show a file swapped in meanwhile
+// (or synced in at last, or a library folder that went away or came back)
 const DATABASE_FILE_CHECK_MS = 15000;
-setInterval(() => {
-  if (refreshDatabaseFile()) notifyDatabaseChanged('replaced');
+setInterval(async () => {
+  if (libraryLock.holder()) return;
+  const before = shownProblem;
+  let changed = refreshDatabaseFile();
+  if (await openIfThere()) changed = true;
+  if (await ensureInbox()) changed = true;
+  if (libraryStatus().problem !== before) changed = true;
+  if (changed) notifyDatabaseChanged('replaced');
 }, DATABASE_FILE_CHECK_MS).unref();
 
 // Open a connection to the configured database. This (plus the reopen after
 // indexing) is the only time a connection is opened; views query through it.
 async function openConfiguredDatabase() {
   const config = configManager.load();
-  // Stored document paths are relative to the configured sermon folder
+  const file = configManager.databasePath(config);
+  // Stored document paths are relative to the library folder
   databaseService.setRootFolder(config.sermonFolder);
-  if (!config.databaseLocation || !fs.existsSync(config.databaseLocation)) {
-    // Remember the path even though the file doesn't exist yet, so the
-    // database the first index run creates is loaded when it finishes
+  if (!file || !fs.existsSync(file)) {
+    // It may not have synced yet: openIfThere() opens it when it has
     databaseService.close();
-    databaseService.dbPath = config.databaseLocation || null;
+    databaseService.dbPath = file;
     return false;
   }
   try {
     // open() keeps the current connection if the new file can't be opened
-    await databaseService.open(config.databaseLocation);
+    await databaseService.open(file);
     return true;
   } catch (error) {
     console.error('Error opening database:', error);
+    return false;
+  }
+}
+
+// The library's database wasn't there (or couldn't be opened) and now it is
+async function openIfThere() {
+  if (libraryLock.holder() || databaseService.isConnected()) return false;
+  const file = configManager.databasePath();
+  if (!file || !fs.existsSync(file) || !(await openConfiguredDatabase())) return false;
+  await settleLibrary();
+  return true;
+}
+
+// Problem last told to the window, so a change in it is noticed
+let shownProblem = null;
+function libraryStatus() {
+  const status = library.status({ ownDatabase: !!configManager.get('databaseLocation') });
+  shownProblem = status.problem;
+  return status;
+}
+
+// Set when the open library's Inbox was gone and has been made again, until the window has said so
+let inboxRecreated = false;
+async function ensureInbox() {
+  try {
+    if (!(await library.ensureInbox())) return false;
+    inboxRecreated = true;
+    return true;
+  } catch (error) {
+    showFileProblems([error.message]);
     return false;
   }
 }
@@ -250,14 +287,15 @@ function showFileProblems(problems) {
   }).catch((error) => console.error('[library]', news, error));
 }
 
-// Settle file changes the app was stopped in the middle of, then make today's
-// backup. After every open; only a managed library has either.
+// Settle file changes the app was stopped in the middle of, see to the Inbox,
+// then make today's backup. After every open; only for a managed library.
 async function settleLibrary() {
   try {
     showFileProblems(await library.settle());
   } catch (error) {
     console.error('[library] Could not check for unfinished file changes:', error);
   }
+  await ensureInbox();
   void backupIfDue();
 }
 
@@ -352,7 +390,7 @@ function createMenu() {
 ipcMain.handle('select-folder', async (event, title) => {
   const result = await dialog.showOpenDialog(mainWindow, {
     title,
-    properties: ['openDirectory']
+    properties: ['openDirectory', 'createDirectory']
   });
   return result.filePaths[0] || null;
 });
@@ -426,44 +464,17 @@ ipcMain.handle('update-library-markers', async (event, options) => {
   }
 });
 
-// Dialog for selecting files
-ipcMain.handle('select-file', async (event, title, filters) => {
-  const result = await dialog.showOpenDialog(mainWindow, {
-    title,
-    properties: ['openFile'],
-    filters: filters || [{ name: 'All Files', extensions: ['*'] }]
-  });
-  return result.filePaths[0] || null;
-});
-
 // Get configuration. The renderer never receives the API key itself
 // (publicConfig: whether one is saved, its last characters)
 ipcMain.handle('get-config', async () => configManager.publicConfig());
-
-// Pick up a changed database location or sermon folder after a settings
-// save. Not while the indexer runs: the close handler reloads the database
-// when it exits.
-async function reloadDatabaseForConfig(config) {
-  if (isIndexerRunning()) {
-    configSavedDuringIndexing = true;
-  } else if (config.databaseLocation !== databaseService.dbPath
-      || config.sermonFolder !== databaseService.rootFolder
-      || !databaseService.isConnected()) {
-    await openConfiguredDatabase();
-    await settleLibrary();
-    notifyDatabaseChanged('config');
-  }
-}
 
 // Change some settings. Main merges them into the saved config, so
 // settings saved separately never overwrite each other. Returns
 // {success, data: config} with the config as saved.
 ipcMain.handle('update-config', async (event, changes) => {
   try {
-    // Never another library in the middle of changing this one's files
-    if (('databaseLocation' in changes || 'sermonFolder' in changes) && !isIndexerRunning() && libraryLock.busy()) {
-      throw new Error(libraryLock.busy());
-    }
+    // Never another folder in the middle of a run
+    if ('sermonFolder' in changes && libraryLock.busy()) throw new Error(libraryLock.busy());
     const before = configManager.load();
     const config = await configManager.update(changes);
     // Claude turned off or the key cleared: stop a chat that is answering
@@ -472,8 +483,10 @@ ipcMain.handle('update-config', async (event, changes) => {
       applyTheme(config.theme);
       if (mainWindow) mainWindow.setBackgroundColor(windowBackground());
     }
-    if ('databaseLocation' in changes || 'sermonFolder' in changes) {
-      await reloadDatabaseForConfig(config);
+    if ('sermonFolder' in changes) {
+      await openConfiguredDatabase();
+      await settleLibrary();
+      notifyDatabaseChanged('config');
     }
     return { success: true, data: configManager.publicConfig(config) };
   } catch (error) {
@@ -530,11 +543,46 @@ ipcMain.handle('list-claude-models', async (event, apiKey) => {
   }
 });
 
+// How to run the indexer: the bundled Python in a packaged app; in development
+// the repo's .venv (which has the indexer's dependencies), else the system's.
+// Its options go last, as JSON.
+function indexerCommand() {
+  const windows = process.platform === 'win32';
+  // PYTHONDONTWRITEBYTECODE: no .pyc files in the (code-signed) app bundle
+  const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
+  if (app.isPackaged) {
+    const python = path.join(process.resourcesPath, 'python');
+    return {
+      command: windows ? path.join(python, 'python.exe') : path.join(python, 'bin', 'python3'),
+      args: [path.join(python, 'scripts', 'sermon_indexer.py')],
+      env,
+    };
+  }
+  const venv = path.join(__dirname, '../../../../../..', '.venv', ...(windows ? ['Scripts', 'python.exe'] : ['bin', 'python3']));
+  return {
+    command: fs.existsSync(venv) ? venv : windows ? 'python' : 'python3',
+    args: [path.join(__dirname, '../../../..', 'Indexer/sermon_indexer.py')],
+    env,
+  };
+}
+
+// The database of a new, empty managed library, made by the indexer (which
+// has the schema)
+function makeLibraryDatabase(file) {
+  const { command, args, env } = indexerCommand();
+  const options = { databaseLocation: file, migrateOnly: true, createDatabase: true, libraryLayout: validateLayout({ version: 1, mode: 'managed' }) };
+  return new Promise((resolve, reject) => {
+    execFile(command, [...args, JSON.stringify(options)], { env, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (!error) return resolve();
+      console.error('[library] Could not make a database:', error.message, stdout, stderr);
+      reject(new Error('The library database couldn’t be made. Try again, or reinstall Preach It if it keeps happening'));
+    });
+  });
+}
+
 // Run the Python indexer. Indexing and "Upgrade database" (migrateOnly) share
 // this path, so both block edits while running and reopen the database after.
 async function launchIndexer(options) {
-  const { spawn } = require('child_process');
-
   if (isIndexerRunning()) {
     return { success: false, error: 'The indexer is already running' };
   }
@@ -544,26 +592,19 @@ async function launchIndexer(options) {
 
   const release = libraryLock.acquire('indexer');
   stopBeforeStart = false;
-  // Nothing was started. A folder or database chosen meanwhile is opened now
-  const abandon = async () => {
+  // Nothing was started
+  const abandon = () => {
     pythonProcesses.indexer = null;
     release();
-    if (configSavedDuringIndexing) {
-      configSavedDuringIndexing = false;
-      await openConfiguredDatabase();
-      notifyDatabaseChanged('config');
-    }
   };
-  configSavedDuringIndexing = false;
   indexerRunIsUpgrade = !!options.migrateOnly;
   indexerTopicStep = options.proposeTopics ? 'propose' : options.applyTopics ? 'apply' : null;
-  indexerRunKind = options.reapplyLayout ? 'reapply-layout'
-    : options.migrateOnly && options.libraryLayout !== undefined ? 'layout-setup' : null;
+  indexerRunKind = options.reapplyLayout ? 'reapply-layout' : null;
 
   try {
     await library.beforeIndexing(options);
     if (stopBeforeStart) {
-      await abandon();
+      abandon();
       sendToWindow('indexer-complete', { code: null, signal: null, migrateOnly: !!options.migrateOnly });
       return { success: true };
     }
@@ -573,7 +614,7 @@ async function launchIndexer(options) {
     // line (where other processes could read it): one sent anyway is dropped
     const { anthropicApiKey, ...indexerOptions } = options;
     options = indexerOptions;
-    const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1' };
+    const { command, args, env } = indexerCommand();
     const config = configManager.load();
     if (!options.migrateOnly) {
       // Get the prompt template and add it to options
@@ -588,29 +629,7 @@ async function launchIndexer(options) {
       }
     }
     
-    // Get the correct paths for Python and script based on whether app is packaged
-    let pythonExe, pythonScript;
-    
-    if (app.isPackaged) {
-      // In packaged app, use bundled Python
-      pythonExe = process.platform === 'win32'
-        ? path.join(process.resourcesPath, 'python', 'python.exe')
-        : path.join(process.resourcesPath, 'python', 'bin', 'python3');
-      pythonScript = path.join(process.resourcesPath, 'python', 'scripts', 'sermon_indexer.py');
-    } else {
-      // In development, prefer the repo's .venv (which has the indexer's
-      // dependencies installed), falling back to system Python
-      const venvPython = process.platform === 'win32'
-        ? path.join(__dirname, '../../../../../..', '.venv', 'Scripts', 'python.exe')
-        : path.join(__dirname, '../../../../../..', '.venv', 'bin', 'python3');
-      pythonExe = fs.existsSync(venvPython)
-        ? venvPython
-        : (process.platform === 'win32' ? 'python' : 'python3');
-      pythonScript = path.join(__dirname, '../../../..', 'Indexer/sermon_indexer.py');
-    }
-    
-    // PYTHONDONTWRITEBYTECODE: no .pyc files in the (code-signed) app bundle
-    pythonProcesses.indexer = spawn(pythonExe, [pythonScript, JSON.stringify(options)], { env });
+    pythonProcesses.indexer = spawn(command, [...args, JSON.stringify(options)], { env });
 
     // Decode as UTF-8 streams so a character split across chunks survives
     pythonProcesses.indexer.stdout.setEncoding('utf8');
@@ -629,27 +648,10 @@ async function launchIndexer(options) {
     const finish = async (code, signal) => {
       if (finished) return;
       finished = true;
-      // Reopen the database that was indexed (it may have been created by this
-      // run) before views re-query. The indexer only counts as stopped once
-      // this is done, so edits stay blocked until then.
+      // Reopen the database before views re-query. The indexer only counts as
+      // stopped once this is done, so edits stay blocked until then.
       try {
-        if (!configSavedDuringIndexing && options.databaseLocation
-            && fs.existsSync(options.databaseLocation)) {
-          // Show what was just indexed (the renderer may hold unsaved paths).
-          // The root only changes once the open has succeeded.
-          await databaseService.open(options.databaseLocation);
-          // An upgrade doesn't index any folder: keep the current root
-          if (!options.migrateOnly) {
-            databaseService.setRootFolder(options.sermonFolder);
-          }
-        }
-        // A save during the run (or during the reopen above) wins
-        if (configSavedDuringIndexing) {
-          configSavedDuringIndexing = false;
-          await openConfiguredDatabase();
-        }
-      } catch (error) {
-        console.error('Error reloading database after indexing:', error);
+        await openConfiguredDatabase();
       } finally {
         pythonProcesses.indexer = null;
         release();
@@ -670,13 +672,27 @@ async function launchIndexer(options) {
 
     return { success: true };
   } catch (error) {
-    await abandon();
+    abandon();
     return { success: false, error: error.message };
   }
 }
 
+// Always the library in the settings, whatever the options say. The indexer
+// would make a database that isn't there: a second library, if the first has
+// only not synced yet
 ipcMain.handle('start-indexer', async (event, options) => {
-  return launchIndexer({ ...options, migrateOnly: false });
+  const config = configManager.load();
+  const databaseLocation = configManager.databasePath(config);
+  if (!databaseLocation) return { success: false, error: 'Choose your library folder first' };
+  if (!fs.existsSync(databaseLocation)) {
+    return { success: false, error: `The library database isn’t there: ${databaseLocation}. If it is in a synced folder, wait until it has synced` };
+  }
+  try {
+    if (options.libraryLayout && databaseService.isConnected()) refuseLeavingManaged(databaseService, validateLayout(options.libraryLayout));
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+  return launchIndexer({ ...options, sermonFolder: config.sermonFolder, databaseLocation, migrateOnly: false });
 });
 
 // Upgrade the open database's schema (the indexer with migrateOnly). Always
@@ -687,38 +703,6 @@ ipcMain.handle('upgrade-database', async () => {
     return { success: false, error: 'No database is open' };
   }
   return launchIndexer({ databaseLocation: databaseService.dbPath, migrateOnly: true });
-});
-
-// First-run setup: store the library's
-// layout in the configured database, so it is kept in one place from the
-// start. A database that is open and current takes it directly (layout:save,
-// refused for sermons indexed under another layout); otherwise the indexer
-// creates the database (or upgrades it) and stores the layout, as a
-// migrateOnly run whose end the renderer waits for (indexer-complete).
-// data: {saved: true, layout} or {started: true}
-ipcMain.handle('store-library-layout', async (event, layout) => {
-  if (libraryLock.busy()) return { success: false, error: libraryLock.busy() };
-  try {
-    const valid = validateLayout(layout);
-    const location = configManager.get('databaseLocation');
-    if (!location || !path.isAbsolute(location)) throw new Error('Choose where the library database goes first');
-    refreshDatabaseFile();
-    if (databaseService.isConnected() && databaseService.dbPath
-        && path.resolve(databaseService.dbPath) === path.resolve(location) && fs.existsSync(location)) {
-      const schema = databaseService.getSchemaStatus();
-      if (schema.newerThanApp) throw new Error('This library database was made by a newer version of Preach It');
-      if (!schema.needsUpgrade) {
-        return { success: true, data: { saved: true, layout: WRITE_HANDLERS['layout:save'](databaseService, valid) } };
-      }
-    }
-    if (!fs.existsSync(path.dirname(location))) throw new Error(`Folder not found: ${path.dirname(location)}`);
-    const started = await launchIndexer({
-      databaseLocation: location, migrateOnly: true, createDatabase: true, libraryLayout: valid,
-    });
-    return started.success ? { success: true, data: { started: true } } : started;
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
 });
 
 // Lets a (re)loaded renderer pick up a run that is already in progress, and
@@ -863,9 +847,7 @@ ipcMain.handle('topics-proposal-discard', async () => {
 // null when there is no library to compare with.
 handleDatabase('library-changes', async () => {
   try {
-    // The folder the open database resolves its paths against (the config's
-    // can be newer while an indexing run holds the old one)
-    const root = databaseService.rootFolder || configManager.get('sermonFolder');
+    const root = databaseService.rootFolder;
     if (!databaseService.isConnected() || !root || !fs.existsSync(root)) {
       return { success: true, data: null };
     }
@@ -883,37 +865,93 @@ handleDatabase('library-changes', async () => {
   }
 });
 
-// A folder about to be chosen as the sermon folder (first-run setup); with a
-// layout, what a run under it would index (default: markers)
-ipcMain.handle('inspect-sermon-folder', async (event, folder, layout) => {
+// ===== The library folder (src/main/library/folder.js) =====
+
+// The open library: {kind, folder, problem, inboxRecreated}. Opens it first
+// if it has synced in since; inboxRecreated is said once.
+ipcMain.handle('library-status', async () => {
   try {
-    if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new Error('Not a full path');
-    return { success: true, data: await inspectSermonFolder(folder, layout ?? undefined) };
+    await openIfThere();
+    const data = { ...libraryStatus(), inboxRecreated };
+    inboxRecreated = false;
+    return { success: true, data };
   } catch (error) {
     return { success: false, error: error.message };
   }
 });
 
-// Is this file a Preach It library database? Opened read-only, never changed.
-ipcMain.handle('inspect-database', async (event, file) => {
+const currentFolder = () => configManager.get('sermonFolder') || null;
+
+function requireFullPath(folder) {
+  if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new Error('Not a full path');
+}
+
+// What a folder is, before it is opened or a library is made in it. Changes nothing.
+ipcMain.handle('inspect-library-folder', async (event, folder) => {
   try {
-    if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('Not a full path');
-    if (!fs.existsSync(file)) return { success: true, data: { exists: false, valid: false } };
-    return { success: true, data: { exists: true, ...DatabaseService.inspect(file) } };
+    requireFullPath(folder);
+    return { success: true, data: await inspectLibraryFolder(folder, { current: currentFolder() }) };
   } catch (error) {
     return { success: false, error: error.message };
   }
 });
 
-// Save dialog for a new library database (first-run setup, Settings)
-ipcMain.handle('choose-new-database', async (event, defaultFolder) => {
-  const result = await dialog.showSaveDialog(mainWindow, {
-    title: 'Create a library database',
-    defaultPath: path.join(typeof defaultFolder === 'string' && defaultFolder ? defaultFolder : app.getPath('documents'), 'sermon_index.db'),
-    filters: [{ name: 'Library database', extensions: ['db'] }],
-    properties: ['createDirectory'],
-  });
-  return result.canceled ? null : result.filePath || null;
+// Change which library the settings name, and open it. If it can't be opened,
+// the settings and the open library stay as they were.
+async function switchLibrary(change) {
+  const { sermonFolder, databaseLocation, olderLibrary } = configManager.load();
+  change();
+  if (await openConfiguredDatabase()) return;
+  configManager.save({ ...configManager.load(), sermonFolder, databaseLocation, olderLibrary });
+  await openConfiguredDatabase();
+  throw new Error('The library database couldn’t be opened. If the folder is synced, it may still be syncing');
+}
+
+// These resolve with the settings as saved
+ipcMain.handle('open-library', async (event, folder) => {
+  try {
+    requireFullPath(folder);
+    const { kind } = await inspectLibraryFolder(folder, { current: currentFolder() });
+    if (kind !== 'library') throw new Error('There is no library Preach It can open in this folder');
+    if (libraryLock.busy()) throw new Error(libraryLock.busy());
+    await switchLibrary(() => configManager.openLibrary(folder));
+    await settleLibrary();
+    notifyDatabaseChanged('config');
+    return { success: true, data: configManager.publicConfig() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// Back to the older library the user left for a managed one
+ipcMain.handle('reopen-older-library', async () => {
+  try {
+    if (libraryLock.busy()) throw new Error(libraryLock.busy());
+    await switchLibrary(() => configManager.reopenOlderLibrary());
+    await settleLibrary();
+    notifyDatabaseChanged('config');
+    return { success: true, data: configManager.publicConfig() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+ipcMain.handle('create-library', async (event, folder) => {
+  try {
+    requireFullPath(folder);
+    const release = libraryLock.acquire('create');
+    try {
+      await createLibraryIn(folder, { makeDatabase: makeLibraryDatabase, current: currentFolder() });
+      await switchLibrary(() => configManager.openLibrary(folder));
+    } finally {
+      release();
+    }
+    await settleLibrary();
+    notifyDatabaseChanged('config');
+    return { success: true, data: configManager.publicConfig() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
 });
 
 // ===== Database backups (a managed library's: src/main/library) =====

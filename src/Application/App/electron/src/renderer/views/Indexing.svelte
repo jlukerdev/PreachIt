@@ -50,7 +50,7 @@
   const selected = $derived(INDEX_MODES.find((m) => m.value === mode));
   const callsClaude = $derived(selected?.claude === 'always' || (selected?.claude === 'when-on' && claudeOn));
   const blocked = $derived(
-    !config?.sermonFolder ? 'Choose your sermon folder in Settings first.'
+    !config?.sermonFolder ? 'Choose your library folder in Settings first.'
       : app.schema?.newerThanApp ? 'This database was made by a newer version of Preach It.'
       : mode === 'reanalyze-roles' && !claudeOn ? 'Turn on Enable Claude integration in Settings → AI to use this mode.'
       : null,
@@ -87,7 +87,7 @@
       <dl class="facts">
         <dt>Last indexed</dt>
         <dd>{formatDateTime(app.lastIndexed)}</dd>
-        <dt>Sermon folder</dt>
+        <dt>{app.library?.kind === 'old' ? 'Sermon folder' : 'Library folder'}</dt>
         <dd class="path">{config?.sermonFolder || 'Not set'}</dd>
         <dt>Claude</dt>
         <dd>

@@ -113,26 +113,10 @@ export function revealLabel(platform?: string): string {
   return 'Show in folder';
 }
 
-/** Example paths for empty path fields, in the platform's own form */
-export function pathPlaceholders(platform: string | undefined, home: string | undefined) {
-  if (platform === 'win32') {
-    const base = home || 'C:\\Users\\you';
-    return { folder: `${base}\\Documents\\Sermons`, database: `${base}\\.sermon-index\\sermon_index.db` };
-  }
-  const base = home || (platform === 'darwin' ? '/Users/you' : '/home/you');
-  return { folder: `${base}/Documents/Sermons`, database: `${base}/.sermon-index/sermon_index.db` };
-}
-
 /** The folder part of a path (either separator) */
 export function dirname(value: string): string {
   const index = Math.max(value.lastIndexOf('/'), value.lastIndexOf('\\'));
   return index > 0 ? value.slice(0, index) : value;
-}
-
-/** Join a folder and a file name with the folder's own separator */
-export function joinPath(folder: string, name: string): string {
-  const sep = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
-  return folder.replace(/[\\/]+$/, '') + sep + name;
 }
 
 /** A message ending in one full stop, whether or not it came with one */

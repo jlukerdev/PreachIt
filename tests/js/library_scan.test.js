@@ -14,7 +14,7 @@ const { spawnSync } = require('node:child_process');
 const { INDEXER_DIR, findPython } = require('./helpers/python_db');
 
 const MAIN = path.resolve(__dirname, '../../src/Application/App/electron/src/main');
-const { compareWithIndex, inspectSermonFolder, indexedDocuments, documentPaths, storedMicros } = require(path.join(MAIN, 'library-scan.js'));
+const { compareWithIndex, indexedDocuments, documentPaths, storedMicros } = require(path.join(MAIN, 'library-scan.js'));
 const { getStoredLayout, saveLayout } = require(path.join(MAIN, 'db/layout-store.js'));
 const { DEFAULT_LAYOUT, LayoutError } = require(path.join(MAIN, 'library-layout.js'));
 
@@ -109,20 +109,6 @@ test('compareWithIndex: any file ending in .library marks a series; with Claude 
     assert.equal(result.unanalyzedCount, 0); // Claude off: the next run skips it too
     result = await compareWithIndex(root, sermons, resolve, { claude: true });
     assert.deepEqual([result.unanalyzedCount, result.unanalyzedFiles, result.changedCount], [1, ['root.docx'], 0]);
-  } finally {
-    lib.cleanup();
-  }
-});
-
-test('inspectSermonFolder: documents, the ones a run indexes, series folders, a database in it', async () => {
-  const lib = library();
-  try {
-    let info = await inspectSermonFolder(lib.root);
-    assert.deepEqual(info, { exists: true, documents: 4, indexable: 3, folders: 3, series: 1, seriesFolders: 1, databaseFile: null });
-    lib.write('sermon_index.db', '');
-    info = await inspectSermonFolder(lib.root);
-    assert.equal(info.databaseFile, path.join(lib.root, 'sermon_index.db'));
-    assert.equal((await inspectSermonFolder(path.join(lib.root, 'nope'))).exists, false);
   } finally {
     lib.cleanup();
   }
@@ -225,23 +211,6 @@ test('compareWithIndex in a managed library: the inbox, extras and what needs so
   }
 });
 
-test('inspectSermonFolder under a layout: what a run indexes and the series it makes', async () => {
-  const lib = yearLibrary();
-  try {
-    const markers = await inspectSermonFolder(lib.root);
-    assert.deepEqual([markers.indexable, markers.series, markers.seriesFolders], [3, 1, 1]);
-    const levels = await inspectSermonFolder(lib.root, LEVELS);
-    const collected = [...(await indexedDocuments(lib.root, LEVELS)).keys()];
-    assert.equal(levels.indexable, collected.length);
-    // 2019/Advent, 2020/Advent and Series/A at the series level; 2019/Misc isn't a series
-    assert.equal(levels.series, 3);
-    assert.equal(levels.documents, markers.documents);
-    await assert.rejects(() => inspectSermonFolder(lib.root, { ...LEVELS, mode: 'tree' }), LayoutError);
-  } finally {
-    lib.cleanup();
-  }
-});
-
 test('documentPaths: every Word document (hidden folders too) and the marked folders, for layout:suggest', async () => {
   const lib = yearLibrary();
   try {
@@ -278,7 +247,6 @@ test('the scan reads the documents the indexer reads, in both modes', { skip: py
       const tree = await require(path.join(MAIN, 'library-layout.js')).collect(lib.root, layout);
       assert.deepEqual(order(tree.map((d) => [d.relative, d.resolution.series?.folder ?? null])), expected, layout.mode);
       assert.deepEqual(order([...(await indexedDocuments(lib.root, layout)).keys()].map((r) => [r])), expected.map(([relative]) => [relative]));
-      assert.equal((await inspectSermonFolder(lib.root, layout)).indexable, expected.length);
     }
   } finally {
     lib.cleanup();

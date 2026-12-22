@@ -3,7 +3,8 @@
 // database, indexing, an upgrade, an edit): views re-query when it does.
 
 import { bridge, db } from '../api';
-import type { AppConfig, AppInfo, ConfigChanges, SchemaStatus } from '../types';
+import type { AppConfig, AppInfo, ConfigChanges, LibraryInfo, SchemaStatus } from '../types';
+import { toast } from './toasts.svelte';
 
 export const app = $state({
   ready: false,
@@ -13,6 +14,8 @@ export const app = $state({
   databaseError: null as string | null,
   config: null as AppConfig | null,
   info: null as AppInfo | null,
+  /** the library folder, and whether it is there (null: not known) */
+  library: null as LibraryInfo | null,
   connected: false,
   schema: null as SchemaStatus | null,
   lastIndexed: null as string | null,
@@ -31,6 +34,9 @@ export function invalidate() {
 export async function refreshDatabaseState() {
   const api = bridge();
   try {
+    // First: main opens a database that has synced in since
+    app.library = await db.libraryStatus();
+    if (app.library.inboxRecreated) toast.warning('Your library’s Inbox folder was missing, so it was made again.');
     app.connected = await api.database.isConnected();
     app.schema = app.connected ? await db.schemaStatus() : null;
     app.lastIndexed = app.connected && app.schema && !app.schema.needsUpgrade ? await db.lastIndexed() : null;
@@ -79,6 +85,12 @@ export async function updateConfig(changes: ConfigChanges): Promise<AppConfig> {
   if (!result.success) throw new Error(result.error);
   app.config = result.data;
   return result.data;
+}
+
+/** Another library was opened: its settings, as main saved them */
+export async function adoptConfig(config: AppConfig): Promise<void> {
+  app.config = config;
+  await retryDatabase();
 }
 
 /** Read the saved settings again (main changed them: the chat said it was turned off) */
