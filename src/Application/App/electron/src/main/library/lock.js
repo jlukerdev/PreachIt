@@ -1,0 +1,41 @@
+'use strict';
+
+/**
+ * One writer at a time: an indexer run, a file operation or a restore. The
+ * app's own edits (WRITE_HANDLERS) are refused while someone holds it. It
+ * covers this app only, not another computer with the same library.
+ */
+
+const BUSY = {
+  indexer: 'Editing is disabled while the indexer is running',
+  files: 'Preach It is moving files in the library. Try again in a moment',
+  restore: 'A backup is being restored. Try again in a moment',
+};
+
+function createLibraryLock() {
+  let holder = null;
+  let waiting = [];
+  return {
+    /** 'indexer' | 'files' | 'restore' | null */
+    holder: () => holder,
+    /** Why nothing may be written now, or null */
+    busy: () => (holder ? BUSY[holder] : null),
+    /** Take it, or throw why not. Returns the function that gives it back. */
+    acquire(name) {
+      if (holder) throw new Error(BUSY[holder]);
+      holder = name;
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        holder = null;
+        waiting.forEach((resolve) => resolve());
+        waiting = [];
+      };
+    },
+    /** Resolves when nobody holds it */
+    idle: () => (holder ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve()),
+  };
+}
+
+module.exports = { createLibraryLock };

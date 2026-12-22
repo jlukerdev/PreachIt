@@ -2,7 +2,7 @@
 
 Preach It currently reads a sermon folder and never changes it. This plan makes the app the manager of that folder: sermons arrive in an inbox, the app files them into one common structure, and setup copies an existing library into that structure.
 
-Status: proposed, nothing built. Written 2026-12-22 against 2.5.2.
+Status: phases 1 and 2 built, not released. Written 2026-12-22 against 2.5.2.
 
 ## 1. What we are building
 

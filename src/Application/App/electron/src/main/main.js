@@ -10,6 +10,8 @@ const { validate: validateLayout } = require('./library-layout');
 const { isOpenableDocument } = require('./sermon-files');
 const { createChatStore } = require('./chat/store');
 const { createChatService } = require('./chat/service');
+const { createLibrary } = require('./library');
+const { createLibraryLock } = require('./library/lock');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer =====
@@ -44,7 +46,20 @@ let pythonProcesses = {
 };
 let databaseService = new DatabaseService();
 
-const isIndexerRunning = () => pythonProcesses.indexer !== null;
+// Held by an indexer run, a file operation or a restore: one at a time, and
+// the app's own edits are refused meanwhile
+const libraryLock = createLibraryLock();
+const library = createLibrary({
+  database: databaseService,
+  lock: libraryLock,
+  configDir: configManager.configDir,
+  report: (problems) => showFileProblems(problems),
+});
+// From the moment a run is asked for (a backup may come first) until the
+// database is open again after it
+const isIndexerRunning = () => libraryLock.holder() === 'indexer';
+// Stop was pressed (or the window closed) before the indexer had started
+let stopBeforeStart = false;
 // Whether the current run is a database upgrade (migrateOnly), not indexing
 let indexerRunIsUpgrade = false;
 let indexerTopicStep = null; // 'propose' | 'apply' while a topic step runs
@@ -57,7 +72,6 @@ const sendToWindow = (channel, data) => {
     mainWindow.webContents.send(channel, data);
   }
 };
-const INDEXER_BUSY_ERROR = 'Editing is disabled while the indexer is running';
 
 // Create main window
 function createWindow() {
@@ -147,6 +161,7 @@ function createWindow() {
     mainWindow = null;
     // Clean up processes
     if (pythonProcesses.indexer) pythonProcesses.indexer.kill();
+    else if (isIndexerRunning()) stopBeforeStart = true;
   });
 }
 
@@ -223,6 +238,41 @@ async function openConfiguredDatabase() {
   }
 }
 
+// Files an interrupted operation left where the user has to look, or that
+// can't be put back yet. Each is shown once.
+const shownProblems = new Set();
+function showFileProblems(problems) {
+  const news = problems.filter((p) => !shownProblems.has(p));
+  if (!news.length) return;
+  news.forEach((p) => shownProblems.add(p));
+  dialog.showMessageBox({
+    type: 'warning', message: 'Files in your library need attention', detail: news.join('\n\n'),
+  }).catch((error) => console.error('[library]', news, error));
+}
+
+// Settle file changes the app was stopped in the middle of, then make today's
+// backup. After every open; only a managed library has either.
+async function settleLibrary() {
+  try {
+    showFileProblems(await library.settle());
+  } catch (error) {
+    console.error('[library] Could not check for unfinished file changes:', error);
+  }
+  void backupIfDue();
+}
+
+async function backupIfDue() {
+  try {
+    await library.backupIfDue();
+  } catch (error) {
+    console.error('[library] Could not back up the database:', error);
+  }
+}
+
+// ...and for an app left open for days
+const BACKUP_CHECK_MS = 60 * 60 * 1000;
+setInterval(backupIfDue, BACKUP_CHECK_MS).unref();
+
 // App ready
 app.on('ready', async () => {
   // The API key is kept encrypted with the OS keychain from here on; a key
@@ -235,6 +285,7 @@ app.on('ready', async () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(windowBackground());
   });
   await openConfiguredDatabase();
+  await settleLibrary();
   createWindow();
   if (isDev) {
     createMenu();
@@ -252,15 +303,21 @@ app.on('ready', async () => {
   }
 });
 
-// Quitting while Claude answers: stop it and save what there is first
-let chatSavedForQuit = false;
+// Quitting while Claude answers: stop it and save what there is first. While
+// files are being moved or a backup restored: let that finish (cut short, the
+// next start settles it).
+let readyToQuit = false;
 app.on('before-quit', (event) => {
-  if (chatSavedForQuit || !chatService.isRunning()) return;
+  const movingFiles = libraryLock.holder() !== null && !isIndexerRunning();
+  if (readyToQuit || !(chatService.isRunning() || movingFiles)) return;
   event.preventDefault();
-  chatSavedForQuit = true;
-  chatService.stop();
-  const timeout = new Promise((resolve) => setTimeout(resolve, 3000));
-  Promise.race([chatService.idle(), timeout]).finally(() => app.quit());
+  readyToQuit = true;
+  if (chatService.isRunning()) chatService.stop();
+  const within = (ms, done) => Promise.race([done, new Promise((resolve) => setTimeout(resolve, ms))]);
+  Promise.all([
+    within(3000, chatService.idle()),
+    movingFiles ? within(15000, libraryLock.idle()) : null,
+  ]).finally(() => app.quit());
 });
 
 app.on('window-all-closed', () => {
@@ -393,6 +450,7 @@ async function reloadDatabaseForConfig(config) {
       || config.sermonFolder !== databaseService.rootFolder
       || !databaseService.isConnected()) {
     await openConfiguredDatabase();
+    await settleLibrary();
     notifyDatabaseChanged('config');
   }
 }
@@ -402,6 +460,10 @@ async function reloadDatabaseForConfig(config) {
 // {success, data: config} with the config as saved.
 ipcMain.handle('update-config', async (event, changes) => {
   try {
+    // Never another library in the middle of changing this one's files
+    if (('databaseLocation' in changes || 'sermonFolder' in changes) && !isIndexerRunning() && libraryLock.busy()) {
+      throw new Error(libraryLock.busy());
+    }
     const before = configManager.load();
     const config = await configManager.update(changes);
     // Claude turned off or the key cleared: stop a chat that is answering
@@ -470,14 +532,42 @@ ipcMain.handle('list-claude-models', async (event, apiKey) => {
 
 // Run the Python indexer. Indexing and "Upgrade database" (migrateOnly) share
 // this path, so both block edits while running and reopen the database after.
-function launchIndexer(options) {
+async function launchIndexer(options) {
   const { spawn } = require('child_process');
 
   if (isIndexerRunning()) {
     return { success: false, error: 'The indexer is already running' };
   }
+  if (libraryLock.busy()) {
+    return { success: false, error: libraryLock.busy() };
+  }
+
+  const release = libraryLock.acquire('indexer');
+  stopBeforeStart = false;
+  // Nothing was started. A folder or database chosen meanwhile is opened now
+  const abandon = async () => {
+    pythonProcesses.indexer = null;
+    release();
+    if (configSavedDuringIndexing) {
+      configSavedDuringIndexing = false;
+      await openConfiguredDatabase();
+      notifyDatabaseChanged('config');
+    }
+  };
+  configSavedDuringIndexing = false;
+  indexerRunIsUpgrade = !!options.migrateOnly;
+  indexerTopicStep = options.proposeTopics ? 'propose' : options.applyTopics ? 'apply' : null;
+  indexerRunKind = options.reapplyLayout ? 'reapply-layout'
+    : options.migrateOnly && options.libraryLayout !== undefined ? 'layout-setup' : null;
 
   try {
+    await library.beforeIndexing(options);
+    if (stopBeforeStart) {
+      await abandon();
+      sendToWindow('indexer-complete', { code: null, signal: null, migrateOnly: !!options.migrateOnly });
+      return { success: true };
+    }
+
     // The API key comes from the saved settings, never from the renderer,
     // and reaches the indexer in its environment rather than on its command
     // line (where other processes could read it): one sent anyway is dropped
@@ -522,12 +612,6 @@ function launchIndexer(options) {
     // PYTHONDONTWRITEBYTECODE: no .pyc files in the (code-signed) app bundle
     pythonProcesses.indexer = spawn(pythonExe, [pythonScript, JSON.stringify(options)], { env });
 
-    configSavedDuringIndexing = false;
-    indexerRunIsUpgrade = !!options.migrateOnly;
-    indexerTopicStep = options.proposeTopics ? 'propose' : options.applyTopics ? 'apply' : null;
-    indexerRunKind = options.reapplyLayout ? 'reapply-layout'
-      : options.migrateOnly && options.libraryLayout !== undefined ? 'layout-setup' : null;
-
     // Decode as UTF-8 streams so a character split across chunks survives
     pythonProcesses.indexer.stdout.setEncoding('utf8');
     pythonProcesses.indexer.stderr.setEncoding('utf8');
@@ -568,7 +652,9 @@ function launchIndexer(options) {
         console.error('Error reloading database after indexing:', error);
       } finally {
         pythonProcesses.indexer = null;
+        release();
       }
+      await settleLibrary();
       notifyDatabaseChanged(options.migrateOnly ? 'upgrade' : 'indexed');
       sendToWindow('indexer-complete', { code, signal, migrateOnly: !!options.migrateOnly });
     };
@@ -584,6 +670,7 @@ function launchIndexer(options) {
 
     return { success: true };
   } catch (error) {
+    await abandon();
     return { success: false, error: error.message };
   }
 }
@@ -610,7 +697,7 @@ ipcMain.handle('upgrade-database', async () => {
 // migrateOnly run whose end the renderer waits for (indexer-complete).
 // data: {saved: true, layout} or {started: true}
 ipcMain.handle('store-library-layout', async (event, layout) => {
-  if (isIndexerRunning()) return { success: false, error: INDEXER_BUSY_ERROR };
+  if (libraryLock.busy()) return { success: false, error: libraryLock.busy() };
   try {
     const valid = validateLayout(layout);
     const location = configManager.get('databaseLocation');
@@ -625,7 +712,7 @@ ipcMain.handle('store-library-layout', async (event, layout) => {
       }
     }
     if (!fs.existsSync(path.dirname(location))) throw new Error(`Folder not found: ${path.dirname(location)}`);
-    const started = launchIndexer({
+    const started = await launchIndexer({
       databaseLocation: location, migrateOnly: true, createDatabase: true, libraryLayout: valid,
     });
     return started.success ? { success: true, data: { started: true } } : started;
@@ -649,6 +736,11 @@ ipcMain.handle('stop-indexer', async (event) => {
     // The 'close' handler clears pythonProcesses.indexer once the database
     // has been reloaded; clearing it here would re-enable edits too early
     pythonProcesses.indexer.kill();
+    return { success: true };
+  }
+  // Still backing up before it starts: it won't
+  if (isIndexerRunning()) {
+    stopBeforeStart = true;
     return { success: true };
   }
   return { success: false, error: 'No indexer running' };
@@ -692,11 +784,11 @@ for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
 }
 
 // Writes (sermons:*, topics:*, groups:*, suggestions:*, locations:merge|separate|dismiss, layout:save):
-// blocked while the indexer runs
+// blocked while the indexer runs, or files are being moved
 for (const [channel, handler] of Object.entries(WRITE_HANDLERS)) {
   handleDatabase(channel, async (event, ...args) => {
-    if (isIndexerRunning()) {
-      return { success: false, error: INDEXER_BUSY_ERROR };
+    if (libraryLock.busy()) {
+      return { success: false, error: libraryLock.busy() };
     }
     try {
       return { success: true, data: await handler(databaseService, ...args) };
@@ -753,8 +845,8 @@ ipcMain.handle('topics-proposal-reveal', async () => {
 });
 
 ipcMain.handle('topics-proposal-discard', async () => {
-  if (isIndexerRunning()) {
-    return { success: false, error: INDEXER_BUSY_ERROR };
+  if (libraryLock.busy()) {
+    return { success: false, error: libraryLock.busy() };
   }
   try {
     const file = proposalFile();
@@ -822,6 +914,28 @@ ipcMain.handle('choose-new-database', async (event, defaultFolder) => {
     properties: ['createDirectory'],
   });
   return result.canceled ? null : result.filePath || null;
+});
+
+// ===== Database backups (a managed library's: src/main/library) =====
+
+handleDatabase('library-backups', async () => {
+  try {
+    return { success: true, data: await library.listBackups() };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+// id: one of library-backups'. data: {problems}, what couldn't be settled after it
+handleDatabase('restore-backup', async (event, id) => {
+  try {
+    return { success: true, data: { problems: await library.restoreBackup(id) } };
+  } catch (error) {
+    return { success: false, error: error.message };
+  } finally {
+    // Also when it failed: the database was perhaps closed and opened again
+    notifyDatabaseChanged('restored');
+  }
 });
 
 // ===== Sermon documents =====

@@ -368,8 +368,10 @@ class EnhancedSermonIndexer:
             search_index.fts_add(self.conn, sermon_id)
         # (keeps the record that a curated topic vocabulary is in use, the
         # location merges the user dismissed and the library's folder layout;
-        # locations themselves aren't tied to sermons and stay)
-        cursor.execute("DELETE FROM index_metadata WHERE key NOT IN (?, ?, ?)",
+        # locations themselves aren't tied to sermons and stay; the app's
+        # file_operation:<computer> keys say which of its file moves were
+        # finished, which another computer may still need to know)
+        cursor.execute("DELETE FROM index_metadata WHERE key NOT IN (?, ?, ?) AND key NOT LIKE 'file!_operation:%' ESCAPE '!'",
                        (topics.APPLIED_KEY, LOCATION_MERGES_DISMISSED_KEY, library_layout.METADATA_KEY))
         
         # Reset autoincrement counters

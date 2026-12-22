@@ -28,6 +28,7 @@
   import LoadError from '../lib/components/LoadError.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import LayoutSettings from './LayoutSettings.svelte';
+  import LibraryBackups from '../lib/domain/LibraryBackups.svelte';
   import SeriesFolders from '../lib/domain/SeriesFolders.svelte';
   import ApiKeyField from '../lib/domain/ApiKeyField.svelte';
   import ShortcutsDialog from '../lib/shell/ShortcutsDialog.svelte';
@@ -448,6 +449,8 @@
       <Button href={href('/settings/locations')}>Manage locations</Button>
     </div>
   </Card>
+
+  <LibraryBackups active={libraryShown} />
 {/snippet}
 
 {#snippet ai()}

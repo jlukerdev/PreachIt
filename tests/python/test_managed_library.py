@@ -351,3 +351,18 @@ def test_a_series_folder_renamed_in_case_is_the_same_series(library):
     assert [r[0] for r in conn.execute("SELECT folder_path FROM series WHERE id = ?", (before,))] == ["2025/Series/EASTER"]
     conn.execute("INSERT INTO sermons_fts (sermons_fts, rank) VALUES ('integrity-check', 1)")
     conn.close()
+
+
+def test_a_reindex_keeps_which_file_moves_were_finished(library):
+    docs, db_path = library
+    run(docs, db_path, layout=MANAGED)
+    conn = connect(db_path)
+    conn.execute("INSERT INTO index_metadata (key, value) VALUES ('file_operation:abc', 'an id'), ('fileXoperation:abc', 'x')")
+    conn.commit()
+    conn.close()
+    run(docs, db_path, reindex=True)
+    conn = connect(db_path)
+    try:
+        assert conn.execute("SELECT key FROM index_metadata WHERE key LIKE 'file%'").fetchall() == [("file_operation:abc",)]
+    finally:
+        conn.close()

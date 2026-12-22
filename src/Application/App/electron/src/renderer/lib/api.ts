@@ -21,6 +21,7 @@ import type {
   IndexerOptions,
   IpcResult,
   LibraryChanges,
+  LibraryBackups,
   LayoutDiff,
   LayoutInfo,
   LayoutPreview,
@@ -68,6 +69,8 @@ interface ElectronAPI {
   inspectSermonFolder(folder: string, layout?: LibraryLayout): Promise<IpcResult<SermonFolderInfo>>;
   inspectDatabase(file: string): Promise<IpcResult<DatabaseInfo>>;
   chooseNewDatabase(defaultFolder?: string): Promise<string | null>;
+  libraryBackups(): Promise<IpcResult<LibraryBackups>>;
+  restoreBackup(id: string): Promise<IpcResult<{ problems: string[] }>>;
   updateLibraryMarkers(options: { toAdd: string[]; toRemove: string[] }): Promise<Ok>;
   openDocument(sermonId: number): Promise<Ok>;
   revealDocument(sermonId: number): Promise<Ok>;
@@ -248,6 +251,8 @@ export const db = {
   layoutDiff: (layout?: LibraryLayout) => unwrap(bridge().v2.layoutDiff(layout ? plain(layout) : undefined)),
   saveLayout: (layout: LibraryLayout) => unwrap(bridge().v2.saveLayout(plain(layout))),
   libraryChanges: () => unwrap(bridge().libraryChanges()),
+  libraryBackups: () => unwrap(bridge().libraryBackups()),
+  restoreBackup: (id: string) => unwrap(bridge().restoreBackup(id)),
   // a copy: IPC can't clone a $state proxy
   inspectSermonFolder: (folder: string, layout?: LibraryLayout) =>
     unwrap(bridge().inspectSermonFolder(folder, layout ? plain(layout) : undefined)),

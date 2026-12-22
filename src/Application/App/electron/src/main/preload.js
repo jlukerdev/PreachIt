@@ -34,6 +34,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Save dialog for a new database file: the chosen path, or null
   chooseNewDatabase: (defaultFolder) => ipcRenderer.invoke('choose-new-database', defaultFolder),
 
+  // Database backups of a library whose files the app manages
+  libraryBackups: () => ipcRenderer.invoke('library-backups'),
+  restoreBackup: (id) => ipcRenderer.invoke('restore-backup', id),
+
   // Folder management
   getSubfolders: (basePath) => ipcRenderer.invoke('get-subfolders', basePath),
   updateLibraryMarkers: (options) => ipcRenderer.invoke('update-library-markers', options),
@@ -57,7 +61,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onIndexerOutput: (callback) => subscribe('indexer-output', callback),
   onIndexerError: (callback) => subscribe('indexer-error', callback),
   onIndexerComplete: (callback) => subscribe('indexer-complete', callback),
-  // The open database changed: {reason: 'config'|'indexed'|'upgrade'|'replaced', connected}
+  // The open database changed: {reason: 'config'|'indexed'|'upgrade'|'replaced'|'restored', connected}
   onDatabaseChanged: (callback) => subscribe('db-changed', callback),
   // Mouse back/forward buttons and swipes: 'back' | 'forward'
   onNavigateHistory: (callback) => subscribe('navigate-history', callback),

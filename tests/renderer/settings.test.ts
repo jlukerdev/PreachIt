@@ -9,6 +9,7 @@ import Settings from '../../src/Application/App/electron/src/renderer/views/Sett
 import LibraryState from '../../src/Application/App/electron/src/renderer/views/LibraryState.svelte';
 import { app } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
 import { route, startRouter } from '../../src/Application/App/electron/src/renderer/lib/router.svelte';
+import { dialogs, settleConfirm } from '../../src/Application/App/electron/src/renderer/lib/stores/dialogs.svelte';
 import { settingsPage } from '../../src/Application/App/electron/src/renderer/lib/settings-tabs';
 import type { AppConfig } from '../../src/Application/App/electron/src/renderer/lib/types';
 
@@ -32,6 +33,8 @@ const api = {
   getDefaultPromptTemplate: vi.fn(async () => 'Analyze {text}'),
   savePromptTemplate: vi.fn(async (_text: string) => true),
   getSubfolders: vi.fn(async () => []),
+  libraryBackups: vi.fn(async (): Promise<unknown> => ({ success: true, data: { available: false, backups: [] } })),
+  restoreBackup: vi.fn(async (_id: string): Promise<unknown> => ({ success: true, data: { problems: [] } })),
   getIndexerStatus: vi.fn(async () => ({ running: false, migrateOnly: false })),
   chat: { count: vi.fn(async () => ({ success: true, data: 0 })) },
   v2: {
@@ -161,5 +164,41 @@ describe('ways into Settings', () => {
     await goTo('#/sermons');
     render(LibraryState, { children: (() => {}) as never });
     expect(screen.getByRole('link', { name: 'Open Settings' }).getAttribute('href')).toBe('#/settings/library');
+  });
+});
+
+describe('Library backups', () => {
+  const backups = [
+    { id: 'b2', createdAt: '2026-01-06T15:00:00.000Z', reason: 'reindex', size: 10 },
+    { id: 'b1', createdAt: '2026-01-05T15:00:00.000Z', reason: 'daily', size: 10 },
+  ];
+
+  it('are not shown for a library whose files the app does not manage', async () => {
+    await goTo('#/settings/library');
+    render(Settings, { active: true });
+    await waitFor(() => expect(api.libraryBackups).toHaveBeenCalled());
+    await tick();
+    expect(screen.queryByRole('heading', { name: 'Backups' })).toBeNull();
+  });
+
+  it('restores the chosen one, once confirmed', async () => {
+    api.libraryBackups.mockResolvedValue({ success: true, data: { available: true, backups } });
+    await goTo('#/settings/library');
+    render(Settings, { active: true });
+    const select = (await screen.findByRole('combobox', { name: 'Backup' })) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.text)).toEqual([
+      expect.stringMatching(/before a full re-index$/), expect.stringMatching(/daily$/)]);
+    await fireEvent.change(select, { target: { value: 'b1' } });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Restore…' }));
+    expect(dialogs.current?.danger).toBe(true);
+    settleConfirm(false);
+    await tick();
+    expect(api.restoreBackup).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Restore…' }));
+    settleConfirm(true);
+    await waitFor(() => expect(api.restoreBackup).toHaveBeenCalledWith('b1'));
+    api.libraryBackups.mockResolvedValue({ success: true, data: { available: false, backups: [] } });
   });
 });

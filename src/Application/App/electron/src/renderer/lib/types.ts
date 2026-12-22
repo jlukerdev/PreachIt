@@ -70,6 +70,19 @@ export interface ProposalFile {
   error?: string | null;
 }
 
+/** library-backups: the database backups of a library whose files the app manages, newest first */
+export interface LibraryBackups {
+  /** false: not such a library, so it has none */
+  available: boolean;
+  backups: Array<{
+    id: string;
+    createdAt: string;
+    /** what it was made for: 'update' is a run that changes every sermon, 'files' moves many */
+    reason: 'daily' | 'reindex' | 'update' | 'files' | 'restore';
+    size: number;
+  }>;
+}
+
 export type Theme = 'dark' | 'light' | 'system';
 
 /**
