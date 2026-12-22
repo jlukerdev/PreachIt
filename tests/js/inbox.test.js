@@ -460,7 +460,7 @@ test('what can’t be set aside: a sermon of the library, one still syncing, and
   const lib = await library(t, { '2025/A.docx': 'plain', '2025/B.docx': 'heading', 'Inbox/Cloud/x.docx': 'footer', 'Inbox/Cloud/.Slides.pptx.icloud': null }, { index: true });
   fs.renameSync(lib.at('2025/A.docx'), lib.at('Inbox/A.docx')); // by hand: no run has seen it
   const before = { tree: lib.tree(), rows: lib.dump() };
-  await assert.rejects(lib.inbox.setAside('Inbox/A.docx'), /is a sermon in your library/);
+  await assert.rejects(lib.inbox.setAside('Inbox/A.docx'), /is the sermon “A” in your library/);
   await assert.rejects(lib.inbox.setAside('Inbox/Cloud'), /syncing/);
   for (const id of ['2025/B.docx', 'Inbox/../2025/B.docx', 'Inbox', undefined]) await assert.rejects(lib.inbox.setAside(id), /isn’t in the Inbox/);
   const release = lib.lock.acquire('indexer');
@@ -469,4 +469,20 @@ test('what can’t be set aside: a sermon of the library, one still syncing, and
   release();
   fs.rmSync(lib.at('Inbox/Scan.pdf'));
   assert.deepEqual({ tree: lib.tree(), rows: lib.dump() }, before);
+});
+
+test('one that can be a sermon whose document is missing isn’t set aside, and says why', { skip }, async (t) => {
+  const lib = await library(t, { '2025/Hope.docx': 'long', '2024/A.docx': 'plain', '2025/A.docx': 'plain' }, { index: true });
+  lib.put('Inbox/Draft.docx', 'longEdited');
+  lib.put('Inbox/Copy/A.docx', 'plain');
+  // Their documents are there: these are other files, which can go
+  for (const id of ['Inbox/Draft.docx', 'Inbox/Copy']) await lib.inbox.undo((await lib.inbox.setAside(id)).undoId);
+
+  for (const file of ['2025/Hope.docx', '2024/A.docx', '2025/A.docx']) fs.unlinkSync(lib.at(file));
+  await assert.rejects(lib.inbox.setAside('Inbox/Draft.docx'), /mostly the text of “Hope”.*2025\/Hope\.docx/);
+  await assert.rejects(lib.inbox.setAside('Inbox/Copy'), /one of several sermons/);
+  lib.put('Inbox/Cloud.docx', 'heading');
+  const lstat = fs.promises.lstat;
+  t.mock.method(fs.promises, 'lstat', async (file, ...rest) => (String(file).endsWith('Cloud.docx') ? { size: 100000, blocks: 0 } : lstat(file, ...rest)));
+  await assert.rejects(lib.inbox.setAside('Inbox/Cloud.docx'), /only in the cloud/);
 });

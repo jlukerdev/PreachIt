@@ -80,15 +80,17 @@ function createPlacing(database) {
    * null for a new one. It is one waiting there since before, or one whose
    * document is gone from its place while this has the same contents (it was
    * moved here by hand to be filed again), or most of the same text (edited:
-   * and changed here). It has to be the only one that fits.
+   * and changed here). It has to be the only one that fits. unsure: row is
+   * null, but it can be one all the same: 'several' fit, or its contents are
+   * only in the 'cloud' while a sermon's document is gone.
    */
   async function sermonOf(root, stored, online) {
     const waiting = database.queryOne(`${ROW} WHERE s.filepath = ?`, [stored]);
-    if (waiting || online) return { row: waiting ?? null, edited: false };
+    if (waiting) return { row: waiting, edited: false, unsure: null };
     const absolute = path.join(root, stored);
     const gone = database.queryAll('SELECT id, filepath, file_hash, additional_metadata FROM sermons')
       .filter((s) => !fs.existsSync(database.resolveDocumentPath(s.filepath) ?? ''));
-    if (!gone.length) return { row: null, edited: false };
+    if (!gone.length || online) return { row: null, edited: false, unsure: gone.length ? 'cloud' : null };
     const { mtimeMs, size } = fs.statSync(absolute);
     const key = JSON.stringify([absolute, mtimeMs, size, gone.map((s) => [s.id, s.filepath, storedHashes(s)])]);
     let match = matches.get(key);
@@ -97,11 +99,11 @@ function createPlacing(database) {
       matches.set(key, match);
       if (matches.size > 20) matches.delete(matches.keys().next().value);
     }
-    const { id, edited } = match;
-    return { row: id === null ? null : rowOf(id) ?? null, edited };
+    const { id, edited, several } = match;
+    return { row: id === null ? null : rowOf(id) ?? null, edited, unsure: several ? 'several' : null };
   }
 
-  /** sermonOf() for sermons whose document is gone: {id, edited} */
+  /** sermonOf() for sermons whose document is gone: {id, edited, several} */
   async function matchByReading(stored, absolute, gone) {
     const onlyOne = (found) => {
       const named = found.length > 1 ? found.filter((s) => sameName(baseName(s.filepath)) === sameName(baseName(stored))) : found;
@@ -109,7 +111,7 @@ function createPlacing(database) {
     };
     const contents = await md5(absolute);
     const same = gone.filter((s) => storedHashes(s).includes(contents));
-    if (same.length) return { id: onlyOne(same), edited: false };
+    if (same.length) return { id: onlyOne(same), edited: false, several: onlyOne(same) === null };
     const text = runs((await readDocumentText(absolute))?.body.join('\n') ?? '');
     const alike = [];
     for (const [index, s] of gone.entries()) {
@@ -118,7 +120,7 @@ function createPlacing(database) {
       const body = database.queryOne('SELECT body FROM sermon_text WHERE sermon_id = ?', [s.id])?.body ?? '';
       if (likeness(text, runs(body)) >= SAME_TEXT) alike.push(s.id);
     }
-    return alike.length === 1 ? { id: alike[0], edited: true } : { id: null, edited: false };
+    return alike.length === 1 ? { id: alike[0], edited: true, several: false } : { id: null, edited: false, several: alike.length > 1 };
   }
 
   /** Names in a library folder, with those of sermons whose document isn't there: their paths are still taken */

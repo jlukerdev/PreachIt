@@ -288,6 +288,19 @@ describe('filing', () => {
     expect(api.startIndexer).toHaveBeenCalledTimes(1);
   });
 
+  it('nothing is read while a setting aside can be undone', async () => {
+    entries = [entry('Grace.docx'), entry('Notes.pdf', { documents: [], sermon: null, problem: 'not-a-sermon' })];
+    await file();
+    await fireEvent.click(screen.getByRole('button', { name: 'Set aside Notes.pdf' }));
+    await vi.advanceTimersByTimeAsync(0);
+    holdToast(toasts.at(-1)!.id, true);
+    await vi.advanceTimersByTimeAsync(READ_AFTER_MS * 2);
+    expect(api.startIndexer).not.toHaveBeenCalled();
+    holdToast(toasts.at(-1)!.id, false);
+    await vi.advanceTimersByTimeAsync(READ_AFTER_MS);
+    expect(api.startIndexer).toHaveBeenCalledTimes(1);
+  });
+
   it('the focus goes on to the next entry once the filed one has left', async () => {
     entries = [entry('Grace.docx'), entry('Hope.docx'), entry('Mercy.docx')];
     await open();

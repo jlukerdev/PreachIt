@@ -480,6 +480,21 @@ def test_a_sermon_moved_by_hand_keeps_its_edits(library, claude, reindex, to):
     assert (titles(db_path), summary["missing"]) == ({to: "Mine"}, 0)
 
 
+def test_a_sermon_isnt_followed_to_what_was_set_aside(library):
+    docs, db_path = library
+    run(docs, db_path, analysis=analysis, layout=MANAGED)
+    edit(db_path, "2025/A Holy Temple.docx")
+    (docs / "Set Aside").mkdir()
+    (docs / "2025/A Holy Temple.docx").rename(docs / "Set Aside/A Holy Temple.docx")
+    summary = run(docs, db_path, analysis=analysis)
+    assert (summary["missing"], summary["outside"], summary["new"]) == (1, 0, 0)
+    assert titles(db_path) == {"2025/A Holy Temple.docx": "Mine"}
+    # Back in its place, nothing was lost
+    (docs / "Set Aside/A Holy Temple.docx").rename(docs / "2025/A Holy Temple.docx")
+    assert run(docs, db_path, analysis=analysis)["missing"] == 0
+    assert titles(db_path) == {"2025/A Holy Temple.docx": "Mine"}
+
+
 @pytest.mark.parametrize("reindex", [False, True])
 def test_one_edited_in_the_inbox_is_known_by_its_text(library, reindex):
     docs, db_path = library

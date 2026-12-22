@@ -309,7 +309,8 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
    * Move an entry as it is to the Set Aside folder, made if there is none. For
    * anything that isn't to be a sermon, whatever its type. Returns {undoId,
    * name}, name being what it is called there. Not a sermon that is in the
-   * library: its summary, topics and edits would be left with no document.
+   * library, or that can be one whose document is gone from its place: its
+   * summary, topics and edits would be left with no document.
    */
   async function setAside(id) {
     const root = requireRoot();
@@ -317,10 +318,15 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     const { entry, online } = found;
     const stored = storedIn(entry);
     for (const document of entry.documents) {
-      const { row } = await sermonOf(root, stored(document), online.has(document));
-      if (row) {
-        throw new Error(`“${baseName(document)}” is a sermon in your library${row.shown_title ? ` (“${row.shown_title}”)` : ''}. To set it aside, delete that sermon from the library first: its document stays here.`);
+      const { row, edited, unsure } = await sermonOf(root, stored(document), online.has(document));
+      const name = `“${baseName(document)}”`;
+      const sermon = row && `“${row.shown_title || row.filepath}”`;
+      if (row && edited) {
+        throw new Error(`${name} has mostly the text of ${sermon}, whose document (${row.filepath}) is missing. If that is still syncing, wait for it. If this is that sermon, file it.`);
       }
+      if (row) throw new Error(`${name} is the sermon ${sermon} in your library. To set it aside, delete that sermon from the library first: its document stays here.`);
+      if (unsure === 'cloud') throw new Error(`${name} is only in the cloud, and a sermon’s document is missing, so Preach It can’t tell whether this is it. Open it once to download it, then try again.`);
+      if (unsure) throw new Error(`${name} can be one of several sermons in your library whose documents are missing. If those are still syncing, wait for them. If this is one of them, file it.`);
     }
     const aside = (await nameInRoot(root, ASIDE_FOLDER)) ?? ASIDE_FOLDER;
     const taken = namesIn(root)(aside);

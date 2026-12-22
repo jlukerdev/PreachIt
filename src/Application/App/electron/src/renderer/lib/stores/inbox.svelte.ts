@@ -106,7 +106,7 @@ export async function fileSermon(form: InboxRequest): Promise<InboxFiled> {
 /** Move an entry to the Set Aside folder, and offer Undo. Throws why not. */
 export async function setAside(entry: InboxEntry): Promise<void> {
   const { undoId } = await change(() => inboxApi.aside(entry.id));
-  toast.success(`Set aside “${entry.name}”`, { label: 'Undo', run: async () => void (await takeBack(undoId, entry.name)) });
+  offers.add(toast.success(`Set aside “${entry.name}”`, { label: 'Undo', run: async () => void (await takeBack(undoId, entry.name)) }));
 }
 
 async function undoFiling(filed: InboxFiled): Promise<void> {

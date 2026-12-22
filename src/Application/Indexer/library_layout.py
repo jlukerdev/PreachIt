@@ -404,11 +404,16 @@ def inbox_documents(root) -> List[Path]:
 
 
 def every_document(root) -> List[Path]:
-    """Every sermon document under a library's folders that aren't hidden, whether or not a run reads it."""
+    """
+    Every sermon document under a managed library's folders that aren't
+    hidden, whether or not a run reads it. Not what the user set aside: that
+    isn't a sermon any more, even one a sermon's document is a copy of.
+    """
     root = Path(root)
     found = []
     for folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".")
+                         and not (Path(folder) == root and d.lower() == ASIDE_FOLDER.lower()))
         found += [Path(folder) / name for name in sorted(_regular_files(Path(folder), files)) if is_document_name(name)]
     return found
 
