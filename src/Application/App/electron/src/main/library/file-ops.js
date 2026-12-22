@@ -53,19 +53,18 @@ function indexedTime(mtimeNs) {
 }
 
 /**
- * Give an open file the modification time of its original, so that the
- * indexer reads the same one and doesn't take it for changed. A time is set
- * as a float, and systems cut it to their own steps, so what comes out is
- * looked at: a quarter past the microsecond nearly always does.
+ * Give an open copy the modification time of its original, so that the
+ * indexer reads the same one and doesn't take it for changed. Windows has
+ * kept it in copying, and must be left at that: times are set there in steps
+ * of more than a microsecond. Elsewhere a time is set as a float, which the
+ * quarter keeps from falling below its microsecond.
  */
 async function copyTime(handle, source) {
   const { atime } = await fsp.stat(source);
   const wanted = indexedTime((await fsp.stat(source, { bigint: true })).mtimeNs);
-  for (const past of [0.25, 0, 0.5, -0.25, 0.75]) {
-    await handle.utimes(atime, wanted.seconds + (wanted.micros + past) / 1e6);
-    const now = indexedTime((await handle.stat({ bigint: true })).mtimeNs);
-    if (now.seconds === wanted.seconds && now.micros === wanted.micros) return;
-  }
+  const now = indexedTime((await handle.stat({ bigint: true })).mtimeNs);
+  if (now.seconds === wanted.seconds && now.micros === wanted.micros) return;
+  await handle.utimes(atime, wanted.seconds + (wanted.micros + 0.25) / 1e6);
 }
 
 /** stat(), or null when there is nothing there */
