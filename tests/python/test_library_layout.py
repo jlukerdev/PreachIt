@@ -153,7 +153,6 @@ def test_stored_layout():
         L.get_layout(conn)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="a backslash can't be in a Windows file name")
 @pytest.mark.skipif(os.name == "nt", reason="symbolic links and pipes")
 def test_collect_skips_broken_links_and_pipes(tmp_path):
     # As the app's scan: and reading a pipe would never end
@@ -166,6 +165,7 @@ def test_collect_skips_broken_links_and_pipes(tmp_path):
     assert L.marked_folders(tmp_path) == set()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a backslash can't be in a Windows file name")
 def test_collect_backslash_names_and_symbolic_links(tmp_path):
     tree(tmp_path, ["Root 8\\28.docx", "Back\\slash/.library", "Back\\slash/b.docx", "Real/c.docx", "target.docx"])
     (tmp_path / "link.docx").symlink_to(tmp_path / "target.docx")

@@ -45,15 +45,27 @@ function hashFile(file) {
   });
 }
 
-/**
- * A modification time in seconds, for utimes(), that the indexer reads as the
- * one it has for the original. It compares microseconds, rounded as Python
- * does from a float; the quarter keeps the float from falling below them.
- */
-function sameMicrosecond(mtimeNs) {
+/** A modification time as the indexer has it: whole seconds and microseconds, rounded as Python does from a float */
+function indexedTime(mtimeNs) {
   const time = Number(mtimeNs / 1000000000n) + 1e-9 * Number(mtimeNs % 1000000000n);
   const seconds = Math.floor(time);
-  return seconds + (Math.round((time - seconds) * 1e6) + 0.25) / 1e6;
+  return { seconds, micros: Math.round((time - seconds) * 1e6) };
+}
+
+/**
+ * Give an open file the modification time of its original, so that the
+ * indexer reads the same one and doesn't take it for changed. A time is set
+ * as a float, and systems cut it to their own steps, so what comes out is
+ * looked at: a quarter past the microsecond nearly always does.
+ */
+async function copyTime(handle, source) {
+  const { atime } = await fsp.stat(source);
+  const wanted = indexedTime((await fsp.stat(source, { bigint: true })).mtimeNs);
+  for (const past of [0.25, 0, 0.5, -0.25, 0.75]) {
+    await handle.utimes(atime, wanted.seconds + (wanted.micros + past) / 1e6);
+    const now = indexedTime((await handle.stat({ bigint: true })).mtimeNs);
+    if (now.seconds === wanted.seconds && now.micros === wanted.micros) return;
+  }
 }
 
 /** stat(), or null when there is nothing there */
@@ -275,7 +287,7 @@ function createFileOps(root) {
       await fsp.chmod(temporary, source.mode | 0o600); // a read-only original is still the user's to edit here
       const handle = await fsp.open(temporary, 'r+');
       try {
-        await handle.utimes(source.atime, sameMicrosecond((await fsp.stat(step.source, { bigint: true })).mtimeNs));
+        await copyTime(handle, step.source);
         await handle.sync();
       } finally {
         await handle.close();

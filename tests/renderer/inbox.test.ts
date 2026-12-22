@@ -22,6 +22,7 @@ const suggestion = (more: Partial<InboxSuggestion> = {}): InboxSuggestion => ({
 });
 
 let entries: InboxEntry[] = [];
+let aside = false;
 let suggested = suggestion();
 let complete: (data: unknown) => void = () => {};
 let output: (chunk: string) => void = () => {};
@@ -39,12 +40,17 @@ const api = {
     lastIndexed: vi.fn(async () => ok(null)),
   },
   inbox: {
-    list: vi.fn(async () => ok({ available: true, entries })),
+    list: vi.fn(async () => ok({ available: true, entries, aside })),
     suggest: vi.fn(async (_id: string, document: string) => ok({ ...suggested, document })),
     destination: vi.fn(async (r: InboxRequest): Promise<unknown> => ok({ document: `2025/${r.title}.docx`, extras: 0, renamed: false, numbered: !!r.part })),
     file: vi.fn(async (r: InboxRequest): Promise<unknown> => {
       entries = entries.filter((e) => e.id !== r.id);
       return ok({ undoId: 'u1', sermonId: 4, title: r.title, document: `2025/${r.title}.docx` });
+    }),
+    aside: vi.fn(async (id: string): Promise<unknown> => {
+      entries = entries.filter((e) => e.id !== id);
+      aside = true;
+      return ok({ undoId: 'a1', name: id.slice(6) });
     }),
     undo: vi.fn(async () => ok(null)),
     show: vi.fn(async () => ok(null)),
@@ -60,6 +66,7 @@ beforeEach(async () => {
   cleanup();
   vi.clearAllMocks();
   entries = [entry('Grace.docx')];
+  aside = false;
   suggested = suggestion();
   toasts.length = 0;
   (window as unknown as { electronAPI: unknown }).electronAPI = ipcLike(api);
@@ -77,7 +84,7 @@ afterEach(() => vi.useRealTimers());
 
 async function open(name = 'Grace.docx') {
   render(Inbox, { active: true });
-  await fireEvent.click(await screen.findByRole('button', { name: new RegExp(name) }));
+  await fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }));
 }
 const fileButton = () => screen.getByRole('button', { name: 'File sermon' }) as HTMLButtonElement;
 const lastAsked = () => api.inbox.destination.mock.lastCall?.[0];
@@ -96,10 +103,38 @@ describe('the list', () => {
     screen.getByText(/no sermon document in this folder/);
     screen.getByText(/finished syncing/);
     screen.getByText('With 1 other file');
-    expect(screen.queryByRole('button', { name: /Notes|Pictures|Cloud/ })).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: /Open.docx/ }));
+    expect(screen.queryByRole('button', { name: /^(Notes|Pictures|Cloud)/ })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: /^Open.docx/ }));
     await waitFor(() => expect(fileButton().disabled).toBe(true));
     screen.getByText('Close the document in Word first.');
+  });
+
+  it('what isn’t a sermon is set aside, with Undo, and nothing is read', async () => {
+    entries = [
+      entry('Notes.pdf', { documents: [], sermon: null, problem: 'not-a-sermon' }),
+      entry('Cloud.docx', { problem: 'syncing' }), entry('Open.docx', { problem: 'open' }), entry('Grace.docx'),
+    ];
+    render(Inbox, { active: true });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Set aside Notes.pdf' }));
+    await waitFor(() => expect(screen.queryByText('Notes.pdf')).toBeNull());
+    expect(api.inbox.aside).toHaveBeenCalledWith('Inbox/Notes.pdf');
+    expect(screen.queryByRole('button', { name: 'Set aside Cloud.docx' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Set aside Open.docx' }) as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(toasts.map((t) => [t.message, t.action?.label])).toEqual([['Set aside “Notes.pdf”', 'Undo']]));
+    await fireEvent.click(screen.getByRole('button', { name: 'Open Set Aside folder' }));
+    expect(api.inbox.show).toHaveBeenCalledWith('aside');
+    await toasts[0].action!.run();
+    expect(api.inbox.undo).toHaveBeenCalledWith('a1');
+    expect(toasts.at(-1)?.message).toBe('“Notes.pdf” is back in the Inbox');
+    expect(api.startIndexer).not.toHaveBeenCalled();
+  });
+
+  it('one that can’t be set aside stays, and says why', async () => {
+    api.inbox.aside.mockResolvedValueOnce({ success: false, error: 'It is a sermon in your library' });
+    render(Inbox, { active: true });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Set aside Grace.docx' }));
+    await waitFor(() => expect(toasts.at(-1)?.message).toBe('It is a sermon in your library'));
+    screen.getByText('Grace.docx');
   });
 
   it('an empty inbox says what to put in it, and an older library that it has none', async () => {
@@ -191,8 +226,8 @@ describe('the form', () => {
     entries = [entry('Grace.docx'), entry('Hope.docx')];
     await open();
     await fireEvent.input(await screen.findByLabelText('Title'), { target: { value: 'Typed' } });
-    await fireEvent.click(screen.getByRole('button', { name: /Hope.docx/ }));
-    await fireEvent.click(screen.getByRole('button', { name: /Grace.docx/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Hope.docx/ }));
+    await fireEvent.click(screen.getByRole('button', { name: /^Grace.docx/ }));
     expect((screen.getAllByLabelText('Title')[0] as HTMLInputElement).value).toBe('Typed');
   });
 });
@@ -260,7 +295,7 @@ describe('filing', () => {
     fileButton().focus();
     await fireEvent.click(fileButton());
     await waitFor(() => expect(document.activeElement?.textContent).toContain('Hope.docx'));
-    expect(screen.queryByRole('button', { name: /Grace.docx/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Grace.docx/ })).toBeNull();
   });
 
   it('waits for a run that is already going', async () => {

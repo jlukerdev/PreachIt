@@ -43,7 +43,7 @@ function library() {
   write('Series/A/one.docx');
   write('Series/A/two.docx');
   write('Series/A/~$one.docx'); // Word's lock file
-  write('Series/A/Notes.DOCX'); // the indexer's glob is case-sensitive (except on Windows)
+  write(process.platform === 'win32' ? 'Series/A/Notes.doc' : 'Series/A/Notes.DOCX'); // the extension's case counts, except on Windows
   write('Loose/unmarked.docx'); // not a series folder: not indexed
   return { root, write, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }

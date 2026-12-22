@@ -2,23 +2,25 @@
 
 /**
  * The inbox: what waits in it, what to suggest for each, and filing one into
- * the library (or taking that back). An entry is a loose file or a folder
+ * the library, or setting it aside (or taking either back). An entry is a loose file or a folder
  * directly in the Inbox. A request names one by its path, which is always
  * looked up in the folder as it is now: nothing else can be filed.
  *
  * Filing moves the files and writes the sermon's row in one operation
  * (index.js runOperation). The row has no file hash, which is how the indexer
- * knows a sermon it still has to analyse.
+ * knows a sermon it still has to analyse. Setting aside moves the files as
+ * they are to the library's Set Aside folder, which nothing reads: no sermon
+ * is made.
  */
 
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { INBOX_FOLDER, YEAR_FOLDER, sameName, sermonInFolder } = require('../library-layout');
+const { ASIDE_FOLDER, INBOX_FOLDER, YEAR_FOLDER, sameName, sermonInFolder } = require('../library-layout');
 const { getStoredLayout } = require('../db/layout-store');
 const { isOpenInOffice } = require('./file-ops');
 const { baseName, documentName, inOrder, isArriving, isDocument, isIgnored, note, nothing, parentOf, readFolder } = require('./folder-files');
-const { planSermon } = require('./paths');
+const { freeName, planSermon } = require('./paths');
 const { createPlacing, foldersToMake, fullDate, innermostFirst, seriesOption, setOverride, update, PLACE, VALUES } = require('./placing');
 const { md5 } = require('./moved');
 const { readDocumentText } = require('./document-text');
@@ -90,19 +92,22 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     };
   }
 
+  /** One of the root's own folders as it is called on disk; undefined when it isn't there */
+  const nameInRoot = async (root, folder) => (await fsp.readdir(root)).find((name) => sameName(name) === sameName(folder));
+
   /** The inbox's name on disk and what is in it; null when there is no inbox */
   async function readInbox(root) {
-    const inbox = (await fsp.readdir(root)).find((name) => sameName(name) === sameName(INBOX_FOLDER));
+    const inbox = await nameInRoot(root, INBOX_FOLDER);
     if (inbox === undefined) return null;
     const dirents = await fsp.readdir(path.join(root, inbox), { withFileTypes: true });
     return { inbox, dirents, names: dirents.map((d) => d.name) };
   }
 
-  /** {available, entries}: available is false for a library with no inbox */
+  /** {available, entries, aside: there is a Set Aside folder}: available is false for a library with no inbox */
   async function list() {
     const root = library.managedRoot();
     const read = root ? await readInbox(root) : null;
-    if (!read) return { available: false, entries: [] };
+    if (!read) return { available: false, entries: [], aside: false };
     const entries = [];
     for (const dirent of read.dirents) {
       if (isIgnored(dirent.name) && !isArriving(dirent.name)) continue;
@@ -118,22 +123,31 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
       }
     }
     entries.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-    return { available: true, entries };
+    return { available: true, entries, aside: (await nameInRoot(root, ASIDE_FOLDER)) !== undefined };
   }
 
-  /** An entry as it is now, and the one of its documents that is the sermon */
-  async function find(root, id, document) {
+  /** An entry as it is now (readEntry()), with all of it there */
+  async function findEntry(root, id) {
     const read = await readInbox(root);
-    const dirent = read?.dirents.find((d) => `${read.inbox}/${d.name}` === id);
+    const dirent = read?.dirents.find((d) => `${read.inbox}/${d.name}` === id && (!isIgnored(d.name) || isArriving(d.name)));
     const one = dirent ? await readEntry(root, read.inbox, dirent, read.names) : null;
     if (!one) throw new Error('That isn’t in the Inbox any more');
-    const { entry, folders, online } = one;
-    if (entry.problem === 'syncing') throw new Error(`“${entry.name}” hasn’t finished syncing. Try again when it has.`);
+    if (one.entry.problem === 'syncing') throw new Error(`“${one.entry.name}” hasn’t finished syncing. Try again when it has.`);
+    return one;
+  }
+
+  const storedIn = (entry) => (file) => (entry.folder ? `${entry.id}/${file}` : entry.id);
+  /** The entry's own folders, as stored paths */
+  const foldersOf = ({ entry, folders }) => (entry.folder ? [entry.id, ...folders.map((folder) => `${entry.id}/${folder}`)] : []);
+
+  /** findEntry(), and the one of its documents that is the sermon */
+  async function find(root, id, document) {
+    const { entry, folders, online } = await findEntry(root, id);
     if (!entry.documents.length) throw new Error(`“${entry.name}” has no sermon document`);
     const sermon = document ?? entry.sermon;
     if (!sermon) throw new Error('Choose which document is the sermon');
     if (!entry.documents.includes(sermon)) throw new Error('That document isn’t in the Inbox any more');
-    const stored = (file) => (entry.folder ? `${entry.id}/${file}` : entry.id);
+    const stored = storedIn(entry);
     return { entry, folders, sermon, online: online.has(sermon), stored, documentPath: stored(sermon) };
   }
 
@@ -223,13 +237,19 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     return { document: planned.document, extras: planned.extras.length, renamed: planned.renamed, numbered };
   }
 
-  // What filing did, to be able to take it back while the app is open
+  // What filing and setting aside did, to be able to take it back while the app is open
   const undoable = new Map();
+  function remember(done) {
+    const undoId = crypto.randomUUID();
+    undoable.set(undoId, done);
+    if (undoable.size > MAX_UNDO) undoable.delete(undoable.keys().next().value);
+    return undoId;
+  }
 
   /** File an entry. Returns {undoId, sermonId, title, document} */
   async function file(request) {
     const { root, found, title, date, location, row, seriesId, planned } = await plan(request);
-    const { entry, folders, stored, documentPath } = found;
+    const { stored, documentPath } = found;
     const moves = [
       { from: documentPath, to: planned.document },
       ...planned.extras.map(({ source, path: to }) => ({ from: stored(source), to })),
@@ -238,7 +258,7 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     if (strayed) {
       throw new Error(`“${baseName(strayed.from)}” is a sermon in your library too. Move it out of this folder in the Inbox, so each is filed by itself.`);
     }
-    const entryFolders = entry.folder ? [entry.id, ...folders.map((folder) => `${entry.id}/${folder}`)] : [];
+    const entryFolders = foldersOf(found);
     const made = foldersToMake(root, moves.map((m) => m.to));
     const { layout } = getStoredLayout(database);
     // What a new sermon is found again by if it is moved before it is analysed
@@ -281,17 +301,64 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     });
     orderSeries(planned.seriesFolder);
 
-    const undoId = crypto.randomUUID();
-    undoable.set(undoId, { root, moves, entryFolders, made, seriesFolder: planned.seriesFolder, ...written });
-    if (undoable.size > MAX_UNDO) undoable.delete(undoable.keys().next().value);
+    const undoId = remember({ root, moves, entryFolders, made, seriesFolder: planned.seriesFolder, ...written });
     return { undoId, sermonId: written.id, title, document: planned.document };
   }
 
-  /** Take a filing back: the files to where they were in the inbox, and the sermon as it was (or gone, if it was new) */
+  /**
+   * Move an entry as it is to the Set Aside folder, made if there is none. For
+   * anything that isn't to be a sermon, whatever its type. Returns {undoId,
+   * name}, name being what it is called there. Not a sermon that is in the
+   * library: its summary, topics and edits would be left with no document.
+   */
+  async function setAside(id) {
+    const root = requireRoot();
+    const found = await findEntry(root, id);
+    const { entry, online } = found;
+    const stored = storedIn(entry);
+    for (const document of entry.documents) {
+      const { row } = await sermonOf(root, stored(document), online.has(document));
+      if (row) {
+        throw new Error(`“${baseName(document)}” is a sermon in your library${row.shown_title ? ` (“${row.shown_title}”)` : ''}. To set it aside, delete that sermon from the library first: its document stays here.`);
+      }
+    }
+    const aside = (await nameInRoot(root, ASIDE_FOLDER)) ?? ASIDE_FOLDER;
+    const taken = namesIn(root)(aside);
+    const extension = entry.folder ? '' : path.extname(entry.name);
+    const stem = entry.name.slice(0, entry.name.length - extension.length);
+    const name = freeName(stem, (s) => taken.some((n) => sameName(n) === sameName(s + extension))) + extension;
+    const to = `${aside}/${name}`;
+    const moves = entry.files.map((file) => ({ from: stored(file), to: entry.folder ? `${to}/${file}` : to }));
+    const made = foldersToMake(root, moves.map((m) => m.to));
+    const entryFolders = foldersOf(found);
+    await library.runOperation({
+      kind: 'aside',
+      steps: [
+        ...moves.map((m) => ({ op: 'move', ...m })),
+        ...innermostFirst(entryFolders).map((folder) => ({ op: 'removeFolder', path: folder })),
+      ],
+      write: () => null,
+    });
+    return { undoId: remember({ root, moves, entryFolders, made, aside: true }), name };
+  }
+
+  /** The files back to where they were in the inbox, and the folders made for them gone */
+  const stepsBack = ({ entryFolders, moves, made }) => [
+    ...entryFolders.map((folder) => ({ op: 'folder', path: folder })),
+    ...moves.map((m) => ({ op: 'move', from: m.to, to: m.from })),
+    ...made.map((folder) => ({ op: 'removeFolder', path: folder })),
+  ];
+
+  /** Take a filing back: the files to where they were in the inbox, and the sermon as it was (or gone, if it was new). Or what was set aside */
   async function undo(undoId) {
     const filed = undoable.get(undoId);
     if (!filed || filed.root !== requireRoot()) throw new Error('This can’t be undone any more');
-    const { id, before, newSeries, moves, made, entryFolders, seriesFolder } = filed;
+    if (filed.aside) {
+      await library.runOperation({ kind: 'unaside', steps: stepsBack(filed), write: () => null });
+      undoable.delete(undoId);
+      return null;
+    }
+    const { id, before, newSeries, moves, seriesFolder } = filed;
     const current = database.queryOne('SELECT filepath FROM sermons WHERE id = ?', [id]);
     if (current?.filepath !== moves[0].to) throw new Error('The sermon has been moved or deleted since, so this can’t be undone');
     if (moves.length > 1) {
@@ -302,11 +369,7 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     }
     await library.runOperation({
       kind: 'unfile',
-      steps: [
-        ...entryFolders.map((folder) => ({ op: 'folder', path: folder })),
-        ...moves.map((m) => ({ op: 'move', from: m.to, to: m.from })),
-        ...made.map((folder) => ({ op: 'removeFolder', path: folder })),
-      ],
+      steps: stepsBack(filed),
       write: (svc) => {
         if (before) {
           svc.searchIndexRemove(id);
@@ -327,15 +390,20 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     return null;
   }
 
-  /** The inbox folder (absolute), to show it */
-  async function folder() {
+  /** The inbox folder (absolute), or the one for what was set aside, to show it */
+  async function folder(which = 'inbox') {
     const root = requireRoot();
+    if (which === 'aside') {
+      const aside = await nameInRoot(root, ASIDE_FOLDER);
+      if (aside === undefined) throw new Error(`The ${ASIDE_FOLDER} folder isn’t there`);
+      return path.join(root, aside);
+    }
     const read = await readInbox(root);
     if (!read) throw new Error('The Inbox folder isn’t there');
     return path.join(root, read.inbox);
   }
 
-  return { list, suggest, destination, file, undo, folder };
+  return { list, suggest, destination, file, setAside, undo, folder };
 }
 
 module.exports = { createInbox };

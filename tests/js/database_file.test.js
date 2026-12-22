@@ -56,6 +56,9 @@ async function quietOpen(file) {
   return svc;
 }
 
+// Windows refuses to replace a file that is open, so it can't happen there
+const cannot = () => skip || (process.platform === 'win32' && 'Windows doesn’t let an open file be replaced');
+
 const quietly = (fn) => {
   const log = console.log;
   console.log = () => {};
@@ -66,7 +69,7 @@ const quietly = (fn) => {
   }
 };
 
-test('a write after the file was replaced reconnects and succeeds (transaction and run)', { skip }, async () => {
+test('a write after the file was replaced reconnects and succeeds (transaction and run)', { skip: cannot() }, async () => {
   const lib = library();
   const svc = await quietOpen(lib.file);
   try {
@@ -85,7 +88,7 @@ test('a write after the file was replaced reconnects and succeeds (transaction a
   }
 });
 
-test('refreshIfReplaced: reads see the new file; nothing happens while it is unchanged or missing', { skip }, async () => {
+test('refreshIfReplaced: reads see the new file; nothing happens while it is unchanged or missing', { skip: cannot() }, async () => {
   const lib = library();
   const svc = await quietOpen(lib.file);
   try {

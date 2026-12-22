@@ -112,7 +112,7 @@ test('the inbox: one entry for each loose file and folder, with what is wrong wi
 test('a library in another layout has no inbox', { skip }, async (t) => {
   const lib = await library(t, { 'Inbox/A.docx': 'plain' });
   lib.svc.run("UPDATE index_metadata SET value = '{\"version\":1,\"mode\":\"markers\"}' WHERE key = 'library_layout'");
-  assert.deepEqual(await lib.inbox.list(), { available: false, entries: [] });
+  assert.deepEqual(await lib.inbox.list(), { available: false, entries: [], aside: false });
   await assert.rejects(lib.inbox.file(request('Inbox/A.docx')), /new structure/);
   assert.ok(lib.tree().includes('Inbox/A.docx'));
 });
@@ -422,4 +422,51 @@ test('a filing isn’t undone once a file was added to the sermon', { skip }, as
   fs.rmSync(lib.at('2025/Grace/Notes.pdf'));
   await lib.inbox.undo(undoId);
   assert.ok(lib.tree().includes('Inbox/new/Slides.pptx'));
+});
+
+// ------------------------------------------------------------ setting aside
+
+test('set aside: moved as it is, never indexed or listed, and undo puts it back', { skip }, async (t) => {
+  const lib = await library(t, {
+    '2025/Filed.docx': 'plain', 'Inbox/Scan 1.pdf': null, 'Inbox/Letter.docx': 'footer', 'Inbox/Old notes/a.pdf': null, 'Inbox/Old notes/more/c.png': null,
+  }, { index: true });
+  const before = { tree: lib.tree(), rows: lib.dump() };
+  assert.equal((await lib.inbox.list()).aside, false);
+  const scan = await lib.inbox.setAside('Inbox/Scan 1.pdf');
+  assert.equal(scan.name, 'Scan 1.pdf');
+  const others = [await lib.inbox.setAside('Inbox/Letter.docx'), await lib.inbox.setAside('Inbox/Old notes')];
+  const { aside, entries } = await lib.inbox.list();
+  assert.deepEqual([aside, entries], [true, []]);
+  for (const file of ['Scan 1.pdf', 'Letter.docx', 'Old notes/a.pdf', 'Old notes/more/c.png']) assert.ok(lib.tree().includes(`Set Aside/${file}`), file);
+  assert.deepEqual(lib.dump(), before.rows);
+  assert.equal(await lib.inbox.folder('aside'), lib.at('Set Aside'));
+
+  const summary = lib.run().find((e) => e.type === 'summary').data;
+  assert.deepEqual([summary.new, summary.needsChoice, summary.outside, summary.total], [0, 0, 0, 1]);
+
+  for (const { undoId } of [...others, scan]) await lib.inbox.undo(undoId);
+  assert.deepEqual(lib.tree(), before.tree);
+  await assert.rejects(lib.inbox.undo(scan.undoId), /can’t be undone/);
+});
+
+test('a name that is taken there gets a number, and nothing is replaced', { skip }, async (t) => {
+  const lib = await library(t, { 'set aside/scan.PDF': null, 'set aside/Notes/x.txt': null, 'Inbox/Scan.pdf': null, 'Inbox/Notes/y.txt': null });
+  assert.equal((await lib.inbox.setAside('Inbox/Scan.pdf')).name, 'Scan (2).pdf');
+  assert.equal((await lib.inbox.setAside('Inbox/Notes')).name, 'Notes (2)');
+  assert.ok(['set aside/scan.PDF', 'set aside/Scan (2).pdf', 'set aside/Notes/x.txt', 'set aside/Notes (2)/y.txt'].every((f) => lib.tree().includes(f)));
+});
+
+test('what can’t be set aside: a sermon of the library, one still syncing, and anything not in the Inbox', { skip }, async (t) => {
+  const lib = await library(t, { '2025/A.docx': 'plain', '2025/B.docx': 'heading', 'Inbox/Cloud/x.docx': 'footer', 'Inbox/Cloud/.Slides.pptx.icloud': null }, { index: true });
+  fs.renameSync(lib.at('2025/A.docx'), lib.at('Inbox/A.docx')); // by hand: no run has seen it
+  const before = { tree: lib.tree(), rows: lib.dump() };
+  await assert.rejects(lib.inbox.setAside('Inbox/A.docx'), /is a sermon in your library/);
+  await assert.rejects(lib.inbox.setAside('Inbox/Cloud'), /syncing/);
+  for (const id of ['2025/B.docx', 'Inbox/../2025/B.docx', 'Inbox', undefined]) await assert.rejects(lib.inbox.setAside(id), /isn’t in the Inbox/);
+  const release = lib.lock.acquire('indexer');
+  fs.writeFileSync(lib.at('Inbox/Scan.pdf'), 'x');
+  await assert.rejects(lib.inbox.setAside('Inbox/Scan.pdf'), /indexer is running/);
+  release();
+  fs.rmSync(lib.at('Inbox/Scan.pdf'));
+  assert.deepEqual({ tree: lib.tree(), rows: lib.dump() }, before);
 });

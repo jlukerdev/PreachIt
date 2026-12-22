@@ -1001,9 +1001,11 @@ handleDatabase('inbox:suggest', enveloped((id, document) => inbox.suggest(id, do
 handleDatabase('inbox:destination', enveloped((request) => inbox.destination(request)));
 // Refused while the indexer runs or files are being moved (library.runOperation)
 handleDatabase('inbox:file', enveloped((request) => inbox.file(request)));
+handleDatabase('inbox:aside', enveloped((id) => inbox.setAside(id)));
 handleDatabase('inbox:undo', enveloped((undoId) => inbox.undo(undoId)));
-handleDatabase('inbox:show', enveloped(async () => {
-  const problem = await shell.openPath(await inbox.folder());
+// which: 'inbox' (when not given) or 'aside', the folder for what was set aside
+handleDatabase('inbox:show', enveloped(async (which) => {
+  const problem = await shell.openPath(await inbox.folder(which));
   if (problem) throw new Error(problem);
   return null;
 }));

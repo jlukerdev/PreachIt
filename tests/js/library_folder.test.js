@@ -56,7 +56,7 @@ async function quiet(fn) {
 }
 
 function folder(t) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-folder-')));
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-folder-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const write = (relative, text = '') => {
     fs.mkdirSync(path.dirname(path.join(dir, relative)), { recursive: true });
@@ -219,6 +219,7 @@ test('status and the Inbox: what is missing is said, and only the Inbox is made 
   const oldLibrary = createLibrary({ database: old, lock, configDir: at('config') });
   assert.deepEqual([oldLibrary.status({ ownDatabase: true }).kind, await oldLibrary.ensureInbox()], ['old', false]);
   assert.deepEqual(fs.readdirSync(path.join(dir, 'Sermons')), []);
+  old.close(); // Windows can't remove an open file
 
   const none = createLibrary({ database: new DatabaseService(), lock, configDir: at('config') });
   assert.deepEqual(none.status({ ownDatabase: false }), { kind: 'none', folder: null, problem: null });

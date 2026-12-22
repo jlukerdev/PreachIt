@@ -66,6 +66,7 @@ TWO_DIGIT_YEAR_PIVOT = 70
 
 # Managed mode's own folders (matched in any case)
 INBOX_FOLDER = "Inbox"      # in the library's root
+ASIDE_FOLDER = "Set Aside"  # beside it: files the user keeps there, never read
 SERIES_FOLDER = "Series"    # in a year folder
 
 # Why scan() left something out of a managed library
@@ -359,6 +360,7 @@ IN_LIBRARY = "loose"            # [year]/x or [year]/Series/[name]/x: a sermon
 IN_SERMON_FOLDER = "folder"     # one folder further down: the sermon or one of its extras
 EXTRA = "extra"                 # deeper in a sermon folder
 INBOX = "inbox"
+ASIDE = "aside"
 OUTSIDE = "outside"
 HIDDEN = "hidden"
 
@@ -372,6 +374,8 @@ def managed_place(folders: List[str]) -> Tuple[str, Optional[int], Optional[str]
         return HIDDEN, None, None
     if folders and folders[0].lower() == INBOX_FOLDER.lower():
         return INBOX, None, None
+    if folders and folders[0].lower() == ASIDE_FOLDER.lower():
+        return ASIDE, None, None
     if not folders or not _YEAR_FOLDER.fullmatch(folders[0]):
         return OUTSIDE, None, None
     year, rest, series = int(folders[0]), folders[1:], None
@@ -749,7 +753,8 @@ def scan(root, layout: Dict) -> Tuple[List[Document], List[Dict]]:
 
     And, in managed mode, what the user has to sort out for it to be read:
     [{"path", "reason"}], with a folder's path for CHOOSE_SERMON and a
-    document's for OUTSIDE_STRUCTURE. Extra files and the inbox aren't listed.
+    document's for OUTSIDE_STRUCTURE. Extra files, the inbox and
+    what was set aside aren't listed.
     """
     root = Path(root)
     documents = []

@@ -283,6 +283,8 @@
     {"layout": "managed", "path": "Inbox/New.docx", "expect": {"indexed": false}, "note": "the inbox isn't filed yet"},
     {"layout": "managed", "path": "inbox/Pack/New.docx", "expect": {"indexed": false}, "note": "the inbox in any case, and its folders"},
     {"layout": "managed", "path": "2025/.trash/Old.docx", "expect": {"indexed": false}, "note": "a hidden folder"},
+    {"layout": "managed", "path": "Set Aside/Handwritten.docx", "expect": {"indexed": false}, "note": "what was set aside is never read"},
+    {"layout": "managed", "path": "2025/Set Aside.docx", "expect": {"year": 2025, "title": "Set Aside"}, "note": "Set Aside is only special in the root"},
     {"layout": "managed", "path": "2025/Inbox/Inbox.docx", "expect": {"year": 2025, "title": "Inbox"}, "note": "Inbox is only special in the root"},
     {"layout": "managed", "path": "2025/Pardon Me/Series/x.docx", "expect": {"indexed": false}, "note": "Series is only special in a year folder"},
     {"layout": "managed", "path": "2025/Pardon Me/Handout.pdf", "expect": {"indexed": false}, "note": "not a sermon document"}
@@ -372,6 +374,7 @@
     {"note": "several documents and none with the folder's name", "files": ["2025/Pardon Me/One.docx", "2025/Pardon Me/Two.docx", "2025/Series/Acts/Part 1/a.docx", "2025/Series/Acts/Part 1/b.docx"], "indexed": [], "notIndexed": [{"path": "2025/Pardon Me", "reason": "chooseSermon"}, {"path": "2025/Series/Acts/Part 1", "reason": "chooseSermon"}]},
     {"note": "the folder's name in another case, and with its accent written the other way", "files": ["2025/Pardon Me/PARDON ME.docx", "2025/Pardon Me/x.docx", "2025/Caf\u00e9/Cafe\u0301.docx", "2025/Caf\u00e9/x.docx"], "indexed": ["2025/Pardon Me/PARDON ME.docx", "2025/Caf\u00e9/Cafe\u0301.docx"], "notIndexed": []},
     {"note": "documents where the structure has no place for one", "files": ["Root.docx", "Topics/Grace.docx", "2025/Series/Loose.docx", "2025/Ok.docx", "Topics/notes.txt"], "indexed": ["2025/Ok.docx"], "notIndexed": [{"path": "Root.docx", "reason": "outsideStructure"}, {"path": "2025/Series/Loose.docx", "reason": "outsideStructure"}, {"path": "Topics/Grace.docx", "reason": "outsideStructure"}]},
+    {"note": "what was set aside isn't read, and there is nothing to sort out", "files": ["Set Aside/A.docx", "Set Aside/Pack/B.docx", "set aside.docx", "2025/Ok.docx"], "indexed": ["2025/Ok.docx"], "notIndexed": [{"path": "set aside.docx", "reason": "outsideStructure"}]},
     {"note": "a sermon folder with no document: nothing to say", "files": ["2025/Empty/Slides.pptx"], "indexed": [], "notIndexed": []},
     {"note": "documents deeper in a folder with no sermon aren't its extras", "files": ["2025/Grace Church/Romans/01.docx", "2025/Grace Church/Romans/02.docx", "2025/Series/Acts/Part 1/Notes/x.docx", "2025/Series/Acts/Part 2/Part 2.docx", "2025/Series/Acts/Part 2/Notes/y.docx"], "indexed": ["2025/Series/Acts/Part 2/Part 2.docx"], "notIndexed": [{"path": "2025/Grace Church/Romans/01.docx", "reason": "outsideStructure"}, {"path": "2025/Grace Church/Romans/02.docx", "reason": "outsideStructure"}, {"path": "2025/Series/Acts/Part 1/Notes/x.docx", "reason": "outsideStructure"}]}
   ],

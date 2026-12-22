@@ -1,6 +1,7 @@
 <!--
   Inbox (#/inbox): the sermons waiting in the library's Inbox folder. Each
   opens a form that files it into the library; nothing is filed by itself.
+  What isn't to be a sermon can be set aside, in a folder that isn't indexed.
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -20,8 +21,9 @@
   import LibraryState from './LibraryState.svelte';
   import { inboxApi } from '../lib/api';
   import { app } from '../lib/stores/app.svelte';
-  import { inbox, refreshInbox } from '../lib/stores/inbox.svelte';
+  import { inbox, refreshInbox, setAside } from '../lib/stores/inbox.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
+  import { indexer, EDIT_BLOCKED_REASON } from '../lib/stores/indexer.svelte';
   import { hasInbox } from '../lib/nav';
   import { plural } from '../lib/format';
   import type { InboxEntry } from '../lib/types';
@@ -48,8 +50,8 @@
 
   const canFile = (entry: InboxEntry) => entry.problem === null || entry.problem === 'open';
   const PROBLEMS: Record<Exclude<InboxEntry['problem'], null>, string> = {
-    'not-a-sermon': 'Not a sermon document. To keep it with a sermon, put both in one folder here.',
-    'no-document': 'There is no sermon document in this folder. Add it, and the other files are kept with it.',
+    'not-a-sermon': 'Not a sermon document. To keep it with a sermon, put both in one folder here. Otherwise, set it aside.',
+    'no-document': 'There is no sermon document in this folder. Add it, and the other files are kept with it. Otherwise, set it aside.',
     syncing: 'Hasn’t finished syncing or downloading. It can be filed when it has.',
     unreadable: 'Can’t be read. Check that you have permission to open it.',
     open: 'Open in Word. Close it to file it.',
@@ -66,15 +68,28 @@
     delete opened[entry.id];
     if (openId === entry.id) openId = null;
     await tick();
-    const next = document.querySelectorAll<HTMLElement>('[data-inbox-entry]')[index];
+    const next = document.querySelectorAll('[data-inbox-entry]')[index]?.querySelector('button');
     const heading = document.querySelector<HTMLElement>('[data-view="inbox"] h1');
     if (heading) heading.tabIndex = -1;
     (next ?? heading)?.focus();
   }
 
-  async function show() {
+  // Part of one that is still arriving would be left behind
+  const canSetAside = (entry: InboxEntry) => entry.problem !== 'syncing' && entry.problem !== 'unreadable';
+  const asideBlocked = (entry: InboxEntry) => (indexer.running ? EDIT_BLOCKED_REASON : entry.problem === 'open' ? 'Close the document in Word first' : undefined);
+  async function aside(entry: InboxEntry, index: number) {
+    if (inbox.filing) return;
     try {
-      await inboxApi.show();
+      await setAside(entry);
+      await filed(entry, index);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }
+
+  async function show(which: 'inbox' | 'aside') {
+    try {
+      await inboxApi.show(which);
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -84,7 +99,10 @@
 <div class="view">
   <TopBar title="Inbox" subtitle={inbox.loaded ? `${inbox.entries.length} waiting` : undefined}>
     {#snippet actions()}
-      {#if hasInbox(app.library)}<Button icon={FolderOpen} onclick={show}>Open Inbox folder</Button>{/if}
+      {#if hasInbox(app.library)}
+        {#if inbox.aside}<Button variant="ghost" icon={FolderOpen} onclick={() => show('aside')}>Open Set Aside folder</Button>{/if}
+        <Button icon={FolderOpen} onclick={() => show('inbox')}>Open Inbox folder</Button>
+      {/if}
     {/snippet}
   </TopBar>
   <LibraryState>
@@ -106,19 +124,25 @@
             {#each inbox.entries as entry, index (entry.id)}
               {@const open = openId === entry.id && canFile(entry)}
               {@const Icon = entry.folder ? Folder : entry.documents.length ? FileText : FileIcon}
-              <li class="entry">
-                {#if canFile(entry)}
-                  <button type="button" class="head" data-inbox-entry aria-expanded={open} onclick={() => toggle(entry)}>
-                    <Icon size={18} aria-hidden="true" />
-                    <span class="text"><span class="name">{entry.name}</span>{#if about(entry)}<span class="about">{about(entry)}</span>{/if}</span>
-                    {#if open}<ChevronDown size={16} aria-hidden="true" />{:else}<ChevronRight size={16} aria-hidden="true" />{/if}
-                  </button>
-                {:else}
-                  <div class="head">
-                    <Icon size={18} aria-hidden="true" />
-                    <span class="text"><span class="name">{entry.name}</span><span class="about">{about(entry)}</span></span>
-                  </div>
-                {/if}
+              <li class="entry" data-inbox-entry>
+                <div class="row">
+                  {#if canFile(entry)}
+                    <button type="button" class="head" aria-expanded={open} onclick={() => toggle(entry)}>
+                      <Icon size={18} aria-hidden="true" />
+                      <span class="text"><span class="name">{entry.name}</span>{#if about(entry)}<span class="about">{about(entry)}</span>{/if}</span>
+                      {#if open}<ChevronDown size={16} aria-hidden="true" />{:else}<ChevronRight size={16} aria-hidden="true" />{/if}
+                    </button>
+                  {:else}
+                    <div class="head">
+                      <Icon size={18} aria-hidden="true" />
+                      <span class="text"><span class="name">{entry.name}</span><span class="about">{about(entry)}</span></span>
+                    </div>
+                  {/if}
+                  {#if canSetAside(entry)}
+                    <Button size="sm" variant="ghost" aria-label={`Set aside ${entry.name}`} disabled={!!asideBlocked(entry) || inbox.filing}
+                      title={asideBlocked(entry) ?? 'Move it to the Set Aside folder, which isn’t indexed'} onclick={() => aside(entry, index)}>Set aside</Button>
+                  {/if}
+                </div>
                 {#if opened[entry.id] && canFile(entry)}
                   <div class="body" hidden={!open}><InboxForm {entry} onfiled={() => filed(entry, index)} /></div>
                 {/if}
@@ -159,11 +183,17 @@
     border: 1px solid var(--border-default);
     border-radius: var(--radius-lg);
   }
+  .row {
+    display: flex;
+    align-items: center;
+    padding-right: var(--space-3);
+  }
   .head {
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     padding: var(--space-3) var(--space-4);
     border: none;
     border-radius: var(--radius-lg);

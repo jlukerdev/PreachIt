@@ -91,14 +91,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // The inbox of a managed library ({success, data|error}): what waits in it,
-  // what to suggest for one, where it would go, filing it and taking that back
+  // what to suggest for one, where it would go, filing it or setting it aside,
+  // and taking that back
   inbox: {
     list: () => ipcRenderer.invoke('inbox:list'),
     suggest: (id, document) => ipcRenderer.invoke('inbox:suggest', id, document),
     destination: (request) => ipcRenderer.invoke('inbox:destination', request),
     file: (request) => ipcRenderer.invoke('inbox:file', request),
+    aside: (id) => ipcRenderer.invoke('inbox:aside', id),
     undo: (undoId) => ipcRenderer.invoke('inbox:undo', undoId),
-    show: () => ipcRenderer.invoke('inbox:show')
+    show: (which) => ipcRenderer.invoke('inbox:show', which)
   },
 
   // Filed sermons of a managed library ({success, data|error}): the extra

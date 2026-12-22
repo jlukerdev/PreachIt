@@ -14,7 +14,9 @@ export const inbox = $state({
   /** it has been read at least once */
   loaded: false,
   error: null as string | null,
-  /** a filing or an undo is under way */
+  /** there is a Set Aside folder */
+  aside: false,
+  /** a filing, a setting aside or an undo is under way */
   filing: false,
 });
 
@@ -29,15 +31,15 @@ export function refreshInbox(): Promise<void> {
 
 async function read(mine: number): Promise<void> {
   if (!hasInbox(app.library) || app.library?.problem || !app.connected) {
-    Object.assign(inbox, { entries: [], loaded: false, error: null });
+    Object.assign(inbox, { entries: [], loaded: false, error: null, aside: false });
     return;
   }
   // A half-done move would show as something else
   if (inbox.filing) return;
   try {
-    const { entries } = await inboxApi.list();
+    const { entries, aside } = await inboxApi.list();
     if (mine !== request) return latest;
-    Object.assign(inbox, { entries, loaded: true, error: null });
+    Object.assign(inbox, { entries, loaded: true, error: null, aside });
   } catch (error) {
     if (mine !== request) return latest;
     inbox.error = (error as Error).message;
@@ -101,12 +103,24 @@ export async function fileSermon(form: InboxRequest): Promise<InboxFiled> {
   return filed;
 }
 
+/** Move an entry to the Set Aside folder, and offer Undo. Throws why not. */
+export async function setAside(entry: InboxEntry): Promise<void> {
+  const { undoId } = await change(() => inboxApi.aside(entry.id));
+  toast.success(`Set aside “${entry.name}”`, { label: 'Undo', run: async () => void (await takeBack(undoId, entry.name)) });
+}
+
 async function undoFiling(filed: InboxFiled): Promise<void> {
+  if (await takeBack(filed.undoId, filed.title)) waiting = waiting.filter((id) => id !== filed.sermonId);
+}
+
+/** Whether it is back in the Inbox */
+async function takeBack(undoId: string, name: string): Promise<boolean> {
   try {
-    await change(() => inboxApi.undo(filed.undoId));
-    waiting = waiting.filter((id) => id !== filed.sermonId);
-    toast.info(`“${filed.title}” is back in the Inbox`);
+    await change(() => inboxApi.undo(undoId));
+    toast.info(`“${name}” is back in the Inbox`);
+    return true;
   } catch (error) {
     toast.error(`Could not undo: ${(error as Error).message}`);
+    return false;
   }
 }

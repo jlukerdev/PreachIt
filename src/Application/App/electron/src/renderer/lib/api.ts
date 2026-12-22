@@ -24,6 +24,7 @@ import type {
   InboxFiled,
   InboxList,
   InboxRequest,
+  InboxSetAside,
   InboxSuggestion,
   LibraryChanges,
   MoveDestination,
@@ -124,9 +125,11 @@ interface ElectronAPI {
     suggest(id: string, document?: string): Promise<IpcResult<InboxSuggestion>>;
     destination(request: InboxRequest): Promise<IpcResult<InboxDestination>>;
     file(request: InboxRequest): Promise<IpcResult<InboxFiled>>;
+    /** move an entry to the Set Aside folder, as it is */
+    aside(id: string): Promise<IpcResult<InboxSetAside>>;
     undo(undoId: string): Promise<IpcResult<null>>;
-    /** open the Inbox folder in Finder or Explorer */
-    show(): Promise<IpcResult<null>>;
+    /** open the Inbox folder, or the one for what was set aside, in Finder or Explorer */
+    show(which?: 'inbox' | 'aside'): Promise<IpcResult<null>>;
   };
   files: {
     ofSermon(sermonId: number): Promise<IpcResult<ExtraFiles>>;
@@ -268,8 +271,9 @@ export const inboxApi = {
   suggest: (id: string, document?: string) => unwrap(bridge().inbox.suggest(id, document)),
   destination: (request: InboxRequest) => unwrap(bridge().inbox.destination(plain(request))),
   file: (request: InboxRequest) => unwrap(bridge().inbox.file(plain(request))),
+  aside: (id: string) => unwrap(bridge().inbox.aside(id)),
   undo: (undoId: string) => unwrap(bridge().inbox.undo(undoId)),
-  show: () => unwrap(bridge().inbox.show()),
+  show: (which?: 'inbox' | 'aside') => unwrap(bridge().inbox.show(which)),
 };
 
 /** Reorganizing an older library by copying it (src/main/migration) */

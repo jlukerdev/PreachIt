@@ -99,6 +99,16 @@ async function work(database, folder, root, dir) {
     item('A sermon that came without a year is filed, and keeps what is known about it', now.id === before.id && now.summary === before.summary && there(now.filepath), `${undated.id} → ${now.filepath}`);
   }
 
+  // ----- setting aside
+  fs.writeFileSync(at('Inbox/Handwritten.pdf'), 'a scan');
+  makeDocument(at('Inbox/Letter.docx'), 'Not a sermon');
+  const letter = await app.inbox.setAside('Inbox/Letter.docx');
+  await app.inbox.setAside('Inbox/Handwritten.pdf');
+  await app.inbox.undo(letter.undoId);
+  const back = there('Inbox/Letter.docx');
+  await app.inbox.setAside('Inbox/Letter.docx');
+  item('What isn’t a sermon is set aside, and can be taken back', back && there('Set Aside/Letter.docx') && there('Set Aside/Handwritten.pdf') && !there('Inbox/Letter.docx') && count() === total + 1);
+
   // ----- extras, moving, renaming
   const added = await app.refile.add(filed.sermonId, [path.join(dir, 'Handout.pdf')]);
   item('An extra file gives the sermon its own folder', there('2031/A Test of Filing/Handout.pdf') && there(added.document) && fs.existsSync(path.join(dir, 'Handout.pdf')), added.document);
@@ -115,7 +125,7 @@ async function work(database, folder, root, dir) {
   const first = await index(root);
   const second = await index(root);
   app = await computer(root, mine);
-  item('Indexing reads only what was filed, and changes nothing the user sees', first.new === 0 && first.missing === 0 && first.errors === 0
+  item('Indexing reads only what was filed, and changes nothing the user sees', first.new === 0 && !first.outside && first.missing === 0 && first.errors === 0
     && known === JSON.stringify(app.svc.queryAll('SELECT id, title, preached_date, preached_location, filepath, archived FROM v_sermons ORDER BY id')), JSON.stringify(first));
   item('The next run finds nothing to do', NOTHING.every((k) => !second[k]), JSON.stringify(second));
   app.close();

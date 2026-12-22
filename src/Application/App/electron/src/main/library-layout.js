@@ -48,6 +48,7 @@ const TWO_DIGIT_YEAR_PIVOT = 70;
 
 // Managed mode's own folders (matched in any case)
 const INBOX_FOLDER = 'Inbox'; // in the library's root
+const ASIDE_FOLDER = 'Set Aside'; // beside it: files the user keeps there, never read
 const SERIES_FOLDER = 'Series'; // in a year folder
 
 // Why scan() left something out of a managed library
@@ -307,6 +308,7 @@ const IN_LIBRARY = 'loose'; // [year]/x or [year]/Series/[name]/x: a sermon
 const IN_SERMON_FOLDER = 'folder'; // one folder further down: the sermon or one of its extras
 const EXTRA = 'extra'; // deeper in a sermon folder
 const INBOX = 'inbox';
+const ASIDE = 'aside';
 const OUTSIDE = 'outside';
 const HIDDEN = 'hidden';
 
@@ -320,6 +322,7 @@ function managedPlace(folders) {
   const nowhere = (place) => ({ place, year: null, series: null });
   if (folders.some((f) => f.startsWith('.'))) return nowhere(HIDDEN);
   if (folders.length && folders[0].toLowerCase() === INBOX_FOLDER.toLowerCase()) return nowhere(INBOX);
+  if (folders.length && folders[0].toLowerCase() === ASIDE_FOLDER.toLowerCase()) return nowhere(ASIDE);
   if (!folders.length || !YEAR_FOLDER.test(folders[0])) return nowhere(OUTSIDE);
   let rest = folders.slice(1);
   let series = null;
@@ -726,8 +729,8 @@ async function collect(root, layout, folders) {
 /**
  * collect(), and in managed mode what the user has to sort out for it to be
  * read: notIndexed [{path, reason}], with a folder's path for CHOOSE_SERMON
- * and a document's for OUTSIDE_STRUCTURE. Extra files and the inbox aren't
- * listed. As the indexer's library_layout.scan.
+ * and a document's for OUTSIDE_STRUCTURE. Extra files, the inbox and what
+ * was set aside aren't listed. As the indexer's library_layout.scan.
  */
 async function scan(root, layout, folders) {
   const markers = layout.mode === 'markers';
@@ -972,6 +975,7 @@ module.exports = {
   YEAR_MISMATCH,
   YEAR_FOLDER_UNMATCHED,
   INBOX_FOLDER,
+  ASIDE_FOLDER,
   IN_SERMON_FOLDER,
   managedPlace,
   YEAR_FOLDER,

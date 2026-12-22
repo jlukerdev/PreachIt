@@ -387,6 +387,8 @@ export interface InboxEntry {
 export interface InboxList {
   available: boolean;
   entries: InboxEntry[];
+  /** there is a Set Aside folder */
+  aside: boolean;
 }
 
 export interface InboxSeries {
@@ -439,6 +441,13 @@ export interface InboxDestination {
   renamed: boolean;
   /** the part number is in the file name (not when the title starts with a number itself) */
   numbered: boolean;
+}
+
+/** inbox:aside */
+export interface InboxSetAside {
+  undoId: string;
+  /** what it is called in the Set Aside folder */
+  name: string;
 }
 
 export interface InboxFiled {

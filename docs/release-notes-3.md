@@ -33,6 +33,7 @@ Sermon Library/
   sermon_index.db             the library database, always here
   .preachit/                  the app's own files, such as backups
   Inbox/                      new sermons wait here
+  Set Aside/                  files you keep but don't want indexed
   2025/
     A Holy Temple.docx        a sermon
     Pardon Me/                a sermon with extra files
@@ -50,6 +51,7 @@ Sermon Library/
 ## What's new
 
 - **Inbox.** Put a document, or a folder with a document and its extra files, in `Inbox`. The app suggests a title, date, place and series, shows where it will go, and files it when you click. **Undo** puts it back. If Claude is on, it analyzes the sermon after filing.
+- **Set aside.** For anything in the Inbox that shouldn't become a sermon, such as scans of handwritten notes, **Set aside** moves it to the `Set Aside` folder in your library. Nothing in that folder is read, indexed or sent to Claude, and you can also put files there yourself. **Undo** puts it back.
 - **Extra files.** Slides, handouts and other files are listed with their sermon or series, and can be opened and added there.
 - **Moving and renaming.** Move a sermon to another year or series, or rename a series, and its files follow.
 - **Planned sermons.** A sermon dated after today is marked **Planned** and listed under Upcoming on Overview. It isn't counted as preached until its day. This works in older libraries too.
