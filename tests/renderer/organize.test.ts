@@ -182,6 +182,18 @@ describe('The review', () => {
     expect(steps.decide).toHaveBeenLastCalledWith({ files: { 'Story.docx': { to: 'inbox' } } });
   });
 
+  it('puts any other file in the Inbox, or all that would stay behind', async () => {
+    await fireEvent.click(button(/^Staying in the old library/));
+    await fireEvent.click(button('Put notes.txt in the Inbox'));
+    expect(steps.decide).toHaveBeenLastCalledWith({ files: { 'notes.txt': { to: 'inbox' } } });
+    cleanup();
+    steps.plan.mockResolvedValueOnce(ok(plan({ files: [other('notes.txt'), other('scan.pdf')] })));
+    render(Organize);
+    await fireEvent.click(await screen.findByRole('button', { name: /^Staying in the old library/ }));
+    await fireEvent.click(button('Put all 2 in the Inbox'));
+    expect(steps.decide).toHaveBeenLastCalledWith({ files: { 'notes.txt': { to: 'inbox' }, 'scan.pdf': { to: 'inbox' } } });
+  });
+
   it('copies the plan shown, once there is a folder for it', async () => {
     expect(button('Copy 6 files').disabled).toBe(true);
     await fireEvent.click(button('Choose folder…'));

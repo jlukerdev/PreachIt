@@ -153,7 +153,8 @@ describe('the list', () => {
     await refreshInbox();
     render(Sidebar);
     expect(screen.getByRole('link', { name: /Inbox\s*2 waiting/ }).getAttribute('href')).toBe('#/inbox');
-    expect(mainNav(app.config, app.library).find((n) => n.name === 'inbox')?.shortcut).toBe('8');
+    expect(mainNav(app.config, app.library).slice(0, 2).map((n) => n.name)).toEqual(['inbox', 'overview']);
+    expect(mainNav(app.config, app.library).map((n) => n.shortcut).slice(0, 2)).toEqual(['1', '2']);
     expect(mainNav(app.config, { ...app.library!, kind: 'old' }).map((n) => n.name)).not.toContain('inbox');
   });
 });

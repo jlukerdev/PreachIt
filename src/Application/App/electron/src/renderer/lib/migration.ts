@@ -45,6 +45,10 @@ export const acceptAll = (files: MigrationFile[]): MigrationChanges => ({
   files: Object.fromEntries(files.flatMap((f) => (f.suggestion ? [[f.path, f.suggestion]] : []))),
 });
 
+export const allToInbox = (files: MigrationFile[]): MigrationChanges => ({
+  files: Object.fromEntries(files.map((f) => [f.path, { to: 'inbox' }])),
+});
+
 /** What a file goes with, in words */
 export function choiceLabel(choice: MigrationFileChoice): string {
   if (choice.to === 'sermon') return `the sermon ${nameOf(choice.sermon).replace(/\.[^.]*$/, '')}`;

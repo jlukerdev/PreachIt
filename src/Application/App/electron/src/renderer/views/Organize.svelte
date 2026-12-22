@@ -300,7 +300,7 @@
       <Card>
         <p class="lead">
           {plural(report.totals.sermons, 'sermon')} and {plural(report.totals.extras, 'other file')} were copied and checked.
-          {#if report.totals.inbox}{plural(report.totals.inbox, 'sermon')} without a year {report.totals.inbox === 1 ? 'waits' : 'wait'} in the Inbox.{/if}
+          {#if report.totals.inbox}{plural(report.totals.inbox, 'item')} {report.totals.inbox === 1 ? 'waits' : 'wait'} in the Inbox for you to sort out.{/if}
         </p>
         <dl>
           <dt>New library</dt>

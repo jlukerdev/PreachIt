@@ -17,7 +17,7 @@ What comes along: every sermon that has a document, with your edits, topics, arc
 
 What to expect:
 - **Sermons with no year go to the Inbox**, where you give them a date.
-- **Files the app can't match to a sermon stay in the old folder** unless you assign them. You can also add them to a sermon later.
+- **Files the app can't match to a sermon stay in the old folder** unless you assign them, or put them in the Inbox to sort out later. You can also add them to a sermon later.
 - If you stop halfway, you can go on later, or stop reorganizing: the copies are removed and your old library is as it was.
 
 ### If you stay with the older structure for now
@@ -51,6 +51,7 @@ Sermon Library/
 ## What's new
 
 - **Inbox.** Put a document, or a folder with a document and its extra files, in `Inbox`. The app suggests a title, date, place and series, shows where it will go, and files it when you click. **Undo** puts it back. If Claude is on, it analyzes the sermon after filing.
+- **Shortcuts follow the sidebar.** ⌘1 (Ctrl+1 on Windows) opens the first page in the sidebar, ⌘2 the second, and so on. With the Inbox at the top, Overview is now ⌘2. The full list is under Settings → General → **Show shortcuts**.
 - **Set aside.** For anything in the Inbox that shouldn't become a sermon, such as scans of handwritten notes, **Set aside** moves it to the `Set Aside` folder in your library. Nothing in that folder is read, indexed or sent to Claude, and you can also put files there yourself. **Undo** puts it back. A sermon that is already in your library has to be deleted from it first.
 - **Extra files.** Slides, handouts and other files are listed with their sermon or series, and can be opened and added there.
 - **Moving and renaming.** Move a sermon to another year or series, or rename a series, and its files follow.

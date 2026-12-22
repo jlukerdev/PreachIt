@@ -9,7 +9,7 @@
   import Dialog from '../components/Dialog.svelte';
   import Disclosure from '../components/Disclosure.svelte';
   import { plural } from '../format';
-  import { acceptAll, choiceLabel, fileGroups, nameOf } from '../migration';
+  import { acceptAll, allToInbox, choiceLabel, fileGroups, nameOf } from '../migration';
   import type { MigrationChanges, MigrationFile, MigrationFileChoice, MigrationPlan } from '../types';
 
   let { plan, disabled, ondecide }: { plan: MigrationPlan; disabled: boolean; ondecide: (changes: MigrationChanges) => void } = $props();
@@ -55,7 +55,7 @@
           <Button size="sm" {disabled} onclick={() => decide(file, suggestion)} aria-label={`Accept for ${file.path}`}>Accept</Button>
           <Button size="sm" variant="ghost" {disabled} onclick={() => decide(file, { to: 'none' })} aria-label={`Leave ${file.path}`}>Leave</Button>
         {/if}
-        {#if file.document}<Button size="sm" {disabled} onclick={() => decide(file, { to: 'inbox' })} aria-label={`Put ${file.path} in the Inbox`}>To the Inbox</Button>{/if}
+        <Button size="sm" variant={file.suggestion ? 'ghost' : 'secondary'} {disabled} onclick={() => decide(file, { to: 'inbox' })} aria-label={`Put ${file.path} in the Inbox`}>To the Inbox</Button>
         <Button size="sm" variant="ghost" {disabled} onclick={() => assign(file)} aria-label={`Choose what ${file.path} goes with`}>Choose…</Button>
       {/if}
     </span>
@@ -80,7 +80,7 @@
 {/if}
 
 {#if groups.taken.length || groups.left.length}
-  <Card title="Other files">
+  <Card title="Other files" description="Put files in the Inbox to sort them out later. The rest stay in the old library only.">
     {#if groups.taken.length}
       <Disclosure label="Going along" meta={String(groups.taken.length)}>
         <ul class="files">{#each groups.taken as file (file.path)}{@render row(file, `To ${file.to}`)}{/each}</ul>
@@ -89,6 +89,9 @@
     {#if groups.left.length}
       <Disclosure label="Staying in the old library" meta={plural(groups.left.length, 'file')}>
         <ul class="files">{#each groups.left as file (file.path)}{@render row(file, '')}{/each}</ul>
+        {#if groups.left.length > 1}
+          <div class="all"><Button {disabled} onclick={() => ondecide(allToInbox(groups.left))}>Put all {groups.left.length} in the Inbox</Button></div>
+        {/if}
       </Disclosure>
     {/if}
   </Card>
@@ -132,6 +135,9 @@
     font-size: var(--text-12);
     color: var(--text-secondary);
     overflow-wrap: anywhere;
+  }
+  .all {
+    margin-top: var(--space-3);
   }
   .buttons {
     display: flex;

@@ -13,7 +13,7 @@
  *   several identical ones,
  * - series[folder]: {year, name, standalone},
  * - files[path]: {to: 'sermon', sermon: path} | {to: 'series', series: folder}
- *   | {to: 'inbox'} (a document) | {to: 'none'}.
+ *   | {to: 'inbox'} | {to: 'none'}.
  */
 
 const crypto = require('node:crypto');
@@ -189,7 +189,7 @@ function buildPlan({ sermons: rows, files }, decisions = {}, { rootLength = 0, d
       Object.assign(entry, { state: 'sermon', with: choice.sermon, reason: 'chosen' });
     } else if (choice.to === 'series' && !file.document && seriesOf.get(choice.series)?.to) {
       Object.assign(entry, { state: 'series', with: choice.series, reason: 'chosen' });
-    } else if (choice.to === 'inbox' && file.document) {
+    } else if (choice.to === 'inbox') {
       Object.assign(entry, { state: 'inbox', reason: 'chosen' });
     } else if (choice.to === 'none') {
       entry.reason = 'chosen';
@@ -233,7 +233,7 @@ function buildPlan({ sermons: rows, files }, decisions = {}, { rootLength = 0, d
     };
   });
 
-  // A series' own files, and documents for the Inbox, take what names are left
+  // A series' own files, and what goes to the Inbox, take what names are left
   for (const one of series) {
     const own = one.to ? extras.get(one.folder) ?? [] : [];
     placeExtras(own.map((e) => baseName(e.path)), one.to, list(one.to), rootLength).forEach(({ path: to }, i) => {
@@ -242,10 +242,14 @@ function buildPlan({ sermons: rows, files }, decisions = {}, { rootLength = 0, d
     });
   }
   for (const entry of others.filter((e) => e.state === 'inbox')) {
-    const document = withPlainExtension(baseName(entry.path));
-    const planned = planInbox(cleanName(documentStem(document)) || 'Sermon', document, [], list, rootLength);
-    entry.to = planned.document;
-    add(INBOX_FOLDER, baseName(planned.document));
+    if (entry.document) {
+      const document = withPlainExtension(baseName(entry.path));
+      entry.to = planInbox(cleanName(documentStem(document)) || 'Sermon', document, [], list, rootLength).document;
+    } else {
+      // Not a sermon's document: it keeps its name, loose in the Inbox
+      entry.to = placeExtras([baseName(entry.path)], INBOX_FOLDER, list(INBOX_FOLDER), rootLength)[0].path;
+    }
+    add(INBOX_FOLDER, baseName(entry.to));
   }
 
   const copies = [

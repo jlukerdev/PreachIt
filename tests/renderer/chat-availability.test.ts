@@ -1,6 +1,6 @@
 // Ask your library, Phase 1: the chat shows only
 // while it is available (turned on, Claude on, a readable API key): the
-// sidebar item, ⌘7, the palette entries and #/ask; and Settings › AI, where
+// sidebar item, its shortcut, the palette entries and #/ask; and Settings › AI, where
 // Claude's switch is now "Enable Claude integration". Against a fake main
 // process wrapped in ipcLike().
 import { ipcLike } from './helpers';
@@ -124,11 +124,9 @@ describe('where the chat shows', () => {
     ['the key can’t be read', { hasApiKey: false, apiKeyUnreadable: true }],
   ];
 
-  it('mainNav adds Ask (⌘7) only when available', () => {
+  it('mainNav adds Ask only when available, and numbers the pages in order', () => {
     expect(mainNav(config()).map((n) => n.name)).toContain('ask');
-    expect(mainNav(config()).find((n) => n.name === 'ask')?.shortcut).toBe('7');
-    // Under Overview in the sidebar; the other pages keep their digits
-    expect(mainNav(config()).map((n) => `${n.name}:${n.shortcut}`)).toEqual(['overview:1', 'ask:7', 'search:2', 'scriptures:3', 'topics:4', 'sermons:5', 'series:6']);
+    expect(mainNav(config()).map((n) => `${n.name}:${n.shortcut}`)).toEqual(['overview:1', 'ask:2', 'search:3', 'scriptures:4', 'topics:5', 'sermons:6', 'series:7']);
     for (const [, overrides] of FAILING) expect(mainNav(config(overrides)).map((n) => n.name)).not.toContain('ask');
   });
 
@@ -149,16 +147,15 @@ describe('where the chat shows', () => {
     expect(screen.queryByRole('link', { name: /Ask/ })).toBeNull();
   });
 
-  it('⌘7 goes to Ask only while it is available', async () => {
+  it('⌘2 goes to Ask only while it is available', async () => {
     await goTo('#/overview');
     app.config = config({ enableClaudeIntegration: false });
     await renderApp();
-    await fireEvent.keyDown(window, { key: '7', ctrlKey: true });
-    await tick();
-    expect(route.name).toBe('overview');
+    await fireEvent.keyDown(window, { key: '2', ctrlKey: true });
+    await waitFor(() => expect(route.name).toBe('search')); // which is second without Ask
     app.config = config();
     await tick();
-    await fireEvent.keyDown(window, { key: '7', ctrlKey: true });
+    await fireEvent.keyDown(window, { key: '2', ctrlKey: true });
     await waitFor(() => expect(route.name).toBe('ask'));
   });
 

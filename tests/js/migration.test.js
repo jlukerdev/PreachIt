@@ -107,6 +107,18 @@ test('files the user assigns, and a series’ own', () => {
   ]);
 });
 
+test('any file can wait in the Inbox, under its own name', () => {
+  const rows = [sermon('Hope.docx'), sermon('Notes.docx', { date: null })];
+  const names = ['Notes.pdf', 'x/Scan.PDF', 'y/scan.pdf', 'y/Scan.docx'];
+  const plan = planOf(rows, names, { files: Object.fromEntries(names.map((n) => [n, { to: 'inbox' }])) });
+  const placed = plan.files.map((f) => f.to);
+  assert.equal(extra(plan, 'Notes.pdf').to, 'Inbox/Notes.pdf');
+  assert.ok(placed.every((to) => /^Inbox\/[^/]+$/.test(to)), placed.join());
+  const all = plan.copies.map((c) => c.to.toLowerCase());
+  assert.equal(new Set(all).size, all.length, all.join());
+  assert.deepEqual([plan.totals.inbox, plan.totals.left, plan.totals.extras], [5, 0, 0]);
+});
+
 test('identical documents: both come unless one is left, never neither', () => {
   const rows = [sermon('A/Day.docx', { hash: 'x' }), sermon('B/Day.docx', { hash: 'x' })];
   assert.equal(planOf(rows).totals.sermons, 2);

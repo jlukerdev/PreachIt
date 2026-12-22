@@ -187,6 +187,12 @@
 
   const optionId = (index: number) => `${id}-opt-${index}`;
 
+  // The list goes in the top layer (a popover), so a dialog or scrolling pane
+  // around the field can't cut it off; the CSS anchors it to the field
+  function showOnTop(list: HTMLElement) {
+    list.showPopover();
+  }
+
   // aria-activedescendant doesn't scroll: keep the active option in view
   $effect(() => {
     if (!open) return;
@@ -234,7 +240,7 @@
       <span class="icon" aria-hidden="true"><ChevronDown size={14} /></span>
     {/if}
     {#if open}
-      <ul class="list" id={listId} role="listbox" aria-label={label} aria-multiselectable={multiple || undefined}>
+      <ul class="list" popover="manual" use:showOnTop id={listId} role="listbox" aria-label={label} aria-multiselectable={multiple || undefined}>
         {#each filtered as option, index (option.value)}
           <!-- Options are chosen from the keyboard through the input (aria-activedescendant) -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -274,7 +280,8 @@
 
 <style>
   .combo {
-    position: relative;
+    anchor-name: --combo;
+    anchor-scope: --combo;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -344,15 +351,19 @@
     color: var(--text-primary);
   }
   .list {
-    position: absolute;
-    z-index: 30;
-    top: calc(100% + 4px);
-    left: -1px;
-    right: -1px;
+    /* Below the field and as wide as it, or above when it doesn't fit there */
+    position: fixed;
+    position-anchor: --combo;
+    position-area: bottom;
+    position-try-fallbacks: flip-block;
+    position-visibility: anchors-visible;
+    inset: auto;
+    width: anchor-size(width);
     max-height: 280px;
     overflow-y: auto;
     list-style: none;
-    margin: 0;
+    margin: 4px 0;
+    color: var(--text-primary);
     padding: var(--space-1);
     background: var(--bg-raised);
     border: 1px solid var(--border-strong);

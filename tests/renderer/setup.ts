@@ -1,4 +1,4 @@
-// jsdom has no modal dialogs or matchMedia: minimal stand-ins
+// jsdom has no modal dialogs, popovers or matchMedia: minimal stand-ins
 import { vi } from 'vitest';
 
 if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.showModal) {
@@ -8,6 +8,12 @@ if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.sho
   HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
     this.removeAttribute('open');
     this.dispatchEvent(new Event('close'));
+  };
+}
+// Its default stylesheet hides popovers, but it can't show them
+if (!HTMLElement.prototype.showPopover) {
+  HTMLElement.prototype.showPopover = function showPopover(this: HTMLElement) {
+    this.style.display = 'block';
   };
 }
 if (!window.matchMedia) {
