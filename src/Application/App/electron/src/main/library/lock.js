@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * One writer at a time: an indexer run, a file operation, a restore or a new
- * library being made. The app's own edits (WRITE_HANDLERS) are refused while
+ * One writer at a time: an indexer run, a file operation, a restore, a new
+ * library being made or an old one being copied into the managed structure. The app's own edits (WRITE_HANDLERS) are refused while
  * someone holds it. It covers this app only, not another computer with the
  * same library.
  */
@@ -12,13 +12,14 @@ const BUSY = {
   files: 'Preach It is moving files in the library. Try again in a moment',
   restore: 'A backup is being restored. Try again in a moment',
   create: 'A new library is being made. Try again in a moment',
+  migrate: 'Preach It is making a reorganized copy of your library. Editing is off until it finishes or you stop it',
 };
 
 function createLibraryLock() {
   let holder = null;
   let waiting = [];
   return {
-    /** 'indexer' | 'files' | 'restore' | 'create' | null */
+    /** 'indexer' | 'files' | 'restore' | 'create' | 'migrate' | null */
     holder: () => holder,
     /** Why nothing may be written now, or null */
     busy: () => (holder ? BUSY[holder] : null),

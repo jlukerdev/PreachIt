@@ -174,4 +174,4 @@ async function createLibraryIn(folder, { makeDatabase, current = null }) {
   await ensureInbox(folder).catch((error) => console.error('[library] Could not make the Inbox:', error.message));
 }
 
-module.exports = { inspectLibraryFolder, createLibraryIn, ensureInbox };
+module.exports = { inspectLibraryFolder, createLibraryIn, ensureInbox, isInside, realPath };

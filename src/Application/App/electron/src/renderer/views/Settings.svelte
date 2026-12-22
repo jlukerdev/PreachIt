@@ -43,6 +43,7 @@
   import { plural } from '../lib/format';
   import { chooseLibraryFolder, type ChosenLibrary } from '../lib/library-folder';
   import { presetOf, PRESETS } from '../lib/layout';
+  import { migration, organizeFolder } from '../lib/stores/migration.svelte';
   import { settingsPage, SETTINGS_TABS, type SettingsTab } from '../lib/settings-tabs';
   import type { ClaudeModel, ConfigChanges, LayoutInfo, LocationVocabulary, Theme, TopicVocabulary } from '../lib/types';
 
@@ -89,6 +90,7 @@
 
   // ---- Library: the library folder
   const old = $derived(app.library?.kind === 'old');
+  const organizing = $derived(!!migration.status && migration.status.step !== 'done');
   let choosing = $state(false);
   let refused = $state<Extract<ChosenLibrary, { kind: 'refused' }> | null>(null);
   async function chooseLibrary() {
@@ -383,6 +385,17 @@
       <p class="setting-hint">Its database is {config!.databaseLocation}.</p>
       <div class="setting divided">
         <div>
+          <p class="setting-label">Reorganize library</p>
+          <p class="setting-hint">Copies your sermons into a new folder, by year and series, so new ones can be filed from an Inbox. This library isn’t changed.</p>
+        </div>
+        {#if organizing}
+          <Button href="#/organize">Continue</Button>
+        {:else}
+          <Button disabled={busy || migration.starting || !!app.library?.problem} title={busy ? BUSY : undefined} onclick={() => organizeFolder()}>{migration.starting ? 'Looking at it…' : 'Reorganize…'}</Button>
+        {/if}
+      </div>
+      <div class="setting divided">
+        <div>
           <p class="setting-label">Another library</p>
           <p class="setting-hint">Open a library in the new structure, or start one in an empty folder. This one isn’t changed, and you can come back to it here.</p>
         </div>
@@ -410,8 +423,22 @@
         If it is synced, it may not have arrived yet.
       </InlineAlert>
     {/if}
+    {#if organizing && !old}
+      <InlineAlert kind="info" title="A library is being reorganized">
+        {migration.status!.folder}
+        {#snippet actions()}<Button size="sm" href="#/organize">Continue</Button>{/snippet}
+      </InlineAlert>
+    {/if}
     {#if refused}
-      <InlineAlert kind="warning" live title={refused.title}>{refused.message}</InlineAlert>
+      <InlineAlert kind="warning" live title={refused.title}>
+        {refused.message}
+        {#snippet actions()}
+          {#if refused?.organize && !organizing}
+            {@const folder = refused.organize}
+            <Button size="sm" disabled={busy || migration.starting} onclick={() => organizeFolder(folder)}>Copy into a new library…</Button>
+          {/if}
+        {/snippet}
+      </InlineAlert>
     {/if}
   </Card>
 

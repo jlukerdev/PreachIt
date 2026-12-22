@@ -25,6 +25,7 @@
   import Topics from './views/Topics.svelte';
   import KitchenSink from './views/KitchenSink.svelte';
   import Welcome from './views/Welcome.svelte';
+  import Organize from './views/Organize.svelte';
   import Ask from './views/Ask.svelte';
   import ChatOff from './lib/domain/ChatOff.svelte';
   import { route, startRouter, navigate, navigateHash, viewHref, back, forward } from './lib/router.svelte';
@@ -32,6 +33,7 @@
   import { firstRunAction } from './lib/first-run';
   import { initIndexer } from './lib/stores/indexer.svelte';
   import { refreshInbox } from './lib/stores/inbox.svelte';
+  import { initMigration } from './lib/stores/migration.svelte';
   import { dialogs } from './lib/stores/dialogs.svelte';
   import { palette, openPalette } from './lib/stores/palette.svelte';
   import { bridge } from './lib/api';
@@ -40,7 +42,7 @@
   import { inTextField, runShortcut } from './lib/shortcuts';
   import { isMac } from './lib/format';
 
-  const VIEWS = ['overview', 'search', 'scriptures', 'topics', 'inbox', 'sermons', 'series', 'ask', 'indexing', 'settings', 'kitchen-sink', 'welcome'];
+  const VIEWS = ['overview', 'search', 'scriptures', 'topics', 'inbox', 'sermons', 'series', 'ask', 'indexing', 'settings', 'kitchen-sink', 'welcome', 'organize'];
 
   let collapsed = $state(localStorage.getItem('preachit.sidebarCollapsed') === '1');
   $effect(() => localStorage.setItem('preachit.sidebarCollapsed', collapsed ? '1' : '0'));
@@ -49,7 +51,7 @@
   let visited = $state<Record<string, boolean>>({});
   const current = $derived(route.name === '' ? 'overview' : VIEWS.includes(route.name) ? route.name : 'not-found');
   $effect(() => {
-    if (current !== 'welcome') visited[current] = true;
+    if (current !== 'welcome' && current !== 'organize') visited[current] = true;
   });
   // The chat shows only while it is available; once it isn't, its kept-alive
   // view is unmounted (nothing stays subscribed to chat-event)
@@ -58,7 +60,7 @@
   // The page title follows the view (for the window switcher)
   $effect(() => {
     const item = [...mainNav(app.config), ASK_NAV, INBOX_NAV].find((n) => n.name === current);
-    const name = item?.label ?? (current === 'indexing' ? 'Indexing' : current === 'settings' ? 'Settings' : current === 'welcome' ? 'Setup' : '');
+    const name = item?.label ?? (current === 'indexing' ? 'Indexing' : current === 'settings' ? 'Settings' : current === 'welcome' ? 'Setup' : current === 'organize' ? 'Reorganize library' : '');
     document.title = name ? `${name} · Preach It` : 'Preach It';
   });
 
@@ -99,6 +101,7 @@
     startRouter('/overview');
     void start();
     initIndexer().catch((error) => console.error('Could not read the indexer status', error));
+    initMigration().catch((error) => console.error('Could not read where reorganizing the library was left', error));
     const off = bridge().onNavigateHistory((direction) => (direction === 'back' ? back() : forward()));
     return off;
   });
@@ -183,6 +186,8 @@
 
 {#if current === 'welcome'}
 <Welcome />
+{:else if current === 'organize'}
+<Organize />
 {:else}
 <div class="shell">
   <Sidebar bind:collapsed />

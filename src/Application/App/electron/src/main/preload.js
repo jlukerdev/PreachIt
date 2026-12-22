@@ -36,6 +36,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Back to the older library that was left for a managed one
   reopenOlderLibrary: () => ipcRenderer.invoke('reopen-older-library'),
 
+  // Reorganizing an older library, or a folder of sermons, by copying it into
+  // a new folder ({success, data|error}). prepare and copy resolve once
+  // started; what they do comes as onMigrationChanged
+  migration: {
+    status: () => ipcRenderer.invoke('migration:status'),
+    begin: (folder) => ipcRenderer.invoke('migration:begin', folder),
+    setLayout: (layout) => ipcRenderer.invoke('migration:setLayout', layout),
+    refresh: (keep) => ipcRenderer.invoke('migration:refresh', keep),
+    prepare: (claude) => ipcRenderer.invoke('migration:prepare', claude),
+    plan: () => ipcRenderer.invoke('migration:plan'),
+    decide: (changes) => ipcRenderer.invoke('migration:decide', changes),
+    setTarget: (folder) => ipcRenderer.invoke('migration:setTarget', folder),
+    copy: (signature) => ipcRenderer.invoke('migration:copy', signature),
+    stop: () => ipcRenderer.invoke('migration:stop'),
+    back: () => ipcRenderer.invoke('migration:back'),
+    discard: () => ipcRenderer.invoke('migration:discard'),
+    show: (which) => ipcRenderer.invoke('migration:show', which)
+  },
+  onMigrationChanged: (callback) => subscribe('migration-changed', callback),
+
   // Database backups of a library whose files the app manages
   libraryBackups: () => ipcRenderer.invoke('library-backups'),
   restoreBackup: (id) => ipcRenderer.invoke('restore-backup', id),

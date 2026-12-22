@@ -18,6 +18,8 @@ const { inspectLibraryFolder, createLibraryIn } = require('./library/folder');
 const { createInbox } = require('./library/inbox');
 const { createRefile } = require('./library/refile');
 const { createLibraryLock } = require('./library/lock');
+const { createMigration } = require('./migration');
+const { runIndexer } = require('./migration/run-indexer');
 const isDev = process.argv.includes('--dev');
 
 // ===== Renderer =====
@@ -359,6 +361,8 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   readyToQuit = true;
   if (chatService.isRunning()) chatService.stop();
+  // It goes on from there the next time
+  if (migration.isRunning()) void migration.stop();
   const within = (ms, done) => Promise.race([done, new Promise((resolve) => setTimeout(resolve, ms))]);
   Promise.all([
     within(3000, chatService.idle()),
@@ -574,6 +578,16 @@ function indexerCommand() {
   };
 }
 
+// What an indexing run needs besides its options: the saved prompt, the model,
+// and the API key, which reaches the indexer in its environment rather than on
+// its command line, where other processes could read it
+function withClaudeSettings(options, env) {
+  const config = configManager.load();
+  const promptTemplate = configManager.getPromptTemplate();
+  if (options.enableClaudeIntegration && config.apiKey) env.ANTHROPIC_API_KEY = config.apiKey;
+  return { ...options, ...(promptTemplate ? { promptTemplate } : {}), claudeModel: config.claudeModel };
+}
+
 // The database of a new, empty managed library, made by the indexer (which
 // has the schema)
 function makeLibraryDatabase(file) {
@@ -617,26 +631,11 @@ async function launchIndexer(options) {
       return { success: true };
     }
 
-    // The API key comes from the saved settings, never from the renderer,
-    // and reaches the indexer in its environment rather than on its command
-    // line (where other processes could read it): one sent anyway is dropped
+    // The API key comes from the saved settings: one sent by the renderer is dropped
     const { anthropicApiKey, ...indexerOptions } = options;
-    options = indexerOptions;
     const { command, args, env } = indexerCommand();
-    const config = configManager.load();
-    if (!options.migrateOnly) {
-      // Get the prompt template and add it to options
-      const promptTemplate = configManager.getPromptTemplate();
-      if (promptTemplate) {
-        options.promptTemplate = promptTemplate;
-      }
-      options.claudeModel = config.claudeModel;
-      const apiKey = config.apiKey || '';
-      if (options.enableClaudeIntegration && apiKey) {
-        env.ANTHROPIC_API_KEY = apiKey;
-      }
-    }
-    
+    options = indexerOptions.migrateOnly ? indexerOptions : withClaudeSettings(indexerOptions, env);
+
     pythonProcesses.indexer = spawn(command, [...args, JSON.stringify(options)], { env });
 
     // Decode as UTF-8 streams so a character split across chunks survives
@@ -962,6 +961,75 @@ ipcMain.handle('create-library', async (event, folder) => {
   }
 });
 
+// A handler as the renderer calls it: {success, data|error}
+const enveloped = (handler) => async (event, ...args) => {
+  try {
+    return { success: true, data: await handler(...args) };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+};
+
+// ===== Bringing an old library into the managed structure (src/main/migration) =====
+// By copying it into a new folder; the old one is never changed. Long steps
+// are started here and tell of their progress as migration-changed.
+
+const migration = createMigration({
+  configDir: configManager.configDir,
+  lock: libraryLock,
+  current: () => {
+    const config = configManager.load();
+    const { kind } = libraryStatus();
+    return { folder: config.sermonFolder || null, database: configManager.databasePath(config), old: kind === 'old' };
+  },
+  runIndexer: (options, { claude, ...hooks }) => {
+    const { command, args, env } = indexerCommand();
+    const all = options.migrateOnly || options.reapplyLayout ? options : withClaudeSettings({ ...options, enableClaudeIntegration: claude }, env);
+    return runIndexer({ command, args, env }, all, hooks);
+  },
+  openLibrary: async (folder) => {
+    await switchLibrary(() => configManager.openLibrary(folder));
+    await configManager.update({ setupComplete: true });
+  },
+  emit: (status) => sendToWindow('migration-changed', status),
+});
+
+ipcMain.handle('migration:status', enveloped(() => migration.status()));
+// folder: one the user chose; without it, the open older library
+ipcMain.handle('migration:begin', enveloped((folder) => {
+  if (folder) requireFullPath(folder);
+  return migration.begin(folder || null);
+}));
+ipcMain.handle('migration:setLayout', enveloped((layout) => migration.setLayout(layout)));
+ipcMain.handle('migration:refresh', enveloped((keep) => migration.refresh(keep === true)));
+ipcMain.handle('migration:prepare', enveloped((claude) => {
+  if (claude && !configManager.get('apiKey')) throw new Error('Save an API key first, or go on without Claude');
+  return migration.prepare({ claude: claude === true });
+}));
+ipcMain.handle('migration:plan', enveloped(() => migration.plan()));
+ipcMain.handle('migration:decide', enveloped((changes) => migration.decide(changes)));
+ipcMain.handle('migration:setTarget', enveloped((folder) => migration.setTarget(folder)));
+ipcMain.handle('migration:copy', enveloped(async (signature) => {
+  const status = await migration.copy(signature);
+  void migration.idle().then(async () => {
+    if (migration.status()?.step !== 'done') return;
+    await settleLibrary();
+    notifyDatabaseChanged('config');
+  });
+  return status;
+}));
+ipcMain.handle('migration:stop', enveloped(() => migration.stop()));
+ipcMain.handle('migration:back', enveloped(() => migration.back()));
+ipcMain.handle('migration:discard', enveloped(() => migration.discard()));
+// The old or the new folder, in Finder or Explorer
+ipcMain.handle('migration:show', enveloped(async (which) => {
+  const status = migration.status();
+  const folder = which === 'new' ? status?.target : status?.folder;
+  const problem = folder ? await shell.openPath(folder) : 'There is no folder to show';
+  if (problem) throw new Error(problem);
+  return null;
+}));
+
 // ===== Database backups (a managed library's: src/main/library) =====
 
 handleDatabase('library-backups', async () => {
@@ -995,13 +1063,6 @@ const inbox = createInbox({
     return parts.find((p) => p.type === 'day' || p.type === 'month')?.type === 'day' ? 'DMY' : 'MDY';
   },
 });
-const enveloped = (handler) => async (event, ...args) => {
-  try {
-    return { success: true, data: await handler(...args) };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-};
 
 handleDatabase('inbox:list', enveloped(() => inbox.list()));
 // What to fill the form in with, for an entry of inbox:list and one of its documents

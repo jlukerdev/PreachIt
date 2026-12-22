@@ -200,4 +200,4 @@ function planSermon({ title, document, year, series = null, extras = [] }, list,
   };
 }
 
-module.exports = { DATABASE_NAME, planSermon, placeExtras, cleanName, PathError, MAX_NAME, MAX_PATH };
+module.exports = { DATABASE_NAME, planSermon, placeExtras, cleanName, freeName, clashes, PathError, MAX_NAME, MAX_PATH };

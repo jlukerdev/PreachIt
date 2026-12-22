@@ -34,6 +34,9 @@ import type {
   LibraryBackups,
   LibraryFolderInfo,
   LibraryInfo,
+  MigrationChanges,
+  MigrationPlan,
+  MigrationStatus,
   LayoutDiff,
   LayoutInfo,
   LayoutPreview,
@@ -81,6 +84,27 @@ interface ElectronAPI {
   openLibrary(folder: string): Promise<IpcResult<AppConfig>>;
   createLibrary(folder: string): Promise<IpcResult<AppConfig>>;
   reopenOlderLibrary(): Promise<IpcResult<AppConfig>>;
+  migration: {
+    status(): Promise<IpcResult<MigrationStatus | null>>;
+    /** with a folder the user chose, or (none) the open older library */
+    begin(folder?: string): Promise<IpcResult<MigrationStatus>>;
+    setLayout(layout: LibraryLayout): Promise<IpcResult<MigrationStatus>>;
+    /** after the old library was changed: go on with it as it was read, or read it again */
+    refresh(keep: boolean): Promise<IpcResult<MigrationStatus>>;
+    prepare(claude: boolean): Promise<IpcResult<MigrationStatus>>;
+    plan(): Promise<IpcResult<MigrationPlan>>;
+    decide(changes: MigrationChanges): Promise<IpcResult<MigrationPlan>>;
+    /** space: free there, in bytes (null: unknown) */
+    setTarget(folder: string): Promise<IpcResult<{ plan: MigrationPlan; space: number | null }>>;
+    /** signature: of the plan the user saw; none to go on with a copy that was stopped */
+    copy(signature?: string): Promise<IpcResult<MigrationStatus>>;
+    stop(): Promise<IpcResult<MigrationStatus | null>>;
+    back(): Promise<IpcResult<MigrationStatus>>;
+    /** left: why copies in the new folder couldn't be removed */
+    discard(): Promise<IpcResult<{ left: string[] }>>;
+    show(which: 'old' | 'new'): Promise<IpcResult<null>>;
+  };
+  onMigrationChanged(callback: (status: MigrationStatus | null) => void): Unsubscribe;
   libraryBackups(): Promise<IpcResult<LibraryBackups>>;
   restoreBackup(id: string): Promise<IpcResult<{ problems: string[] }>>;
   updateLibraryMarkers(options: { toAdd: string[]; toRemove: string[] }): Promise<Ok>;
@@ -254,6 +278,23 @@ export const inboxApi = {
   file: (request: InboxRequest) => unwrap(bridge().inbox.file(plain(request))),
   undo: (undoId: string) => unwrap(bridge().inbox.undo(undoId)),
   show: () => unwrap(bridge().inbox.show()),
+};
+
+/** Reorganizing an older library by copying it (src/main/migration) */
+export const migrationApi = {
+  status: () => unwrap(bridge().migration.status()),
+  begin: (folder?: string) => unwrap(bridge().migration.begin(folder)),
+  setLayout: (layout: LibraryLayout) => unwrap(bridge().migration.setLayout(plain(layout))),
+  refresh: (keep: boolean) => unwrap(bridge().migration.refresh(keep)),
+  prepare: (claude: boolean) => unwrap(bridge().migration.prepare(claude)),
+  plan: () => unwrap(bridge().migration.plan()),
+  decide: (changes: MigrationChanges) => unwrap(bridge().migration.decide(plain(changes))),
+  setTarget: (folder: string) => unwrap(bridge().migration.setTarget(folder)),
+  copy: (signature?: string) => unwrap(bridge().migration.copy(signature)),
+  stop: () => unwrap(bridge().migration.stop()),
+  back: () => unwrap(bridge().migration.back()),
+  discard: () => unwrap(bridge().migration.discard()),
+  show: (which: 'old' | 'new') => unwrap(bridge().migration.show(which)),
 };
 
 /** Filed sermons of a managed library: their extra files, moving one, renaming a series */

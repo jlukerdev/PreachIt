@@ -978,6 +978,7 @@ module.exports = {
   validate,
   findDate,
   yearInName,
+  withoutDate,
   titleFromName,
   orderFromName,
   isDocumentName,

@@ -18,6 +18,7 @@
   import { navigate } from '../lib/router.svelte';
   import { chooseLibraryFolder, type ChosenLibrary } from '../lib/library-folder';
   import { plural } from '../lib/format';
+  import { migration, organizeFolder } from '../lib/stores/migration.svelte';
 
   type Step = 1 | 2;
   const STEPS: Array<{ step: Step; label: string }> = [
@@ -92,11 +93,25 @@
         <h2 id="step-1" tabindex="-1" bind:this={heading}>Where is your library?</h2>
         <p class="lead">
           Your library is one folder. It holds your sermon documents and everything Preach It knows about them. Choose the
-          folder of a library you already have, or an empty folder to start a new one.
+          folder of a library you already have, an empty folder to start a new one, or a folder of sermons to copy into a new library.
         </p>
         <p class="hint">In a synced folder such as OneDrive, you can open the same library on another computer.</p>
         {#if chosen?.kind === 'refused'}
-          <InlineAlert kind="warning" live title={chosen.title}>{chosen.message}</InlineAlert>
+          <InlineAlert kind="warning" live title={chosen.title}>
+            {chosen.message}
+            {#snippet actions()}
+              {#if chosen?.kind === 'refused' && chosen.organize}
+                {@const folder = chosen.organize}
+                <Button size="sm" disabled={migration.starting} onclick={() => organizeFolder(folder)}>{migration.starting ? 'Looking at it…' : 'Copy into a new library…'}</Button>
+              {/if}
+            {/snippet}
+          </InlineAlert>
+        {/if}
+        {#if migration.status && migration.status.step !== 'done'}
+          <InlineAlert kind="info" title="A library is being reorganized">
+            {migration.status.folder}
+            {#snippet actions()}<Button size="sm" href="#/organize">Continue</Button>{/snippet}
+          </InlineAlert>
         {/if}
         <footer class="actions">
           <Button variant="ghost" disabled={choosing} onclick={() => finish()}>Skip setup</Button>

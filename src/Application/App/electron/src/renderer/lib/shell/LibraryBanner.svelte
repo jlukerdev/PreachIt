@@ -8,6 +8,8 @@
   import Button from '../components/Button.svelte';
   import { app } from '../stores/app.svelte';
   import { href } from '../router.svelte';
+  import { indexer, EDIT_BLOCKED_REASON } from '../stores/indexer.svelte';
+  import { migration, organizeFolder } from '../stores/migration.svelte';
 
   const DISMISSED = 'preachit.oldLibraryNoticeDismissed';
   let dismissed = $state(localStorage.getItem(DISMISSED) === '1');
@@ -15,6 +17,8 @@
     dismissed = true;
     localStorage.setItem(DISMISSED, '1');
   }
+
+  const organizing = $derived(!!migration.status && migration.status.step !== 'done');
 
   const old = $derived(app.connected && app.library?.kind === 'old' ? app.library : null);
 </script>
@@ -26,11 +30,21 @@
       {#snippet actions()}<Button size="sm" href={href('/settings/library')}>Open Settings</Button>{/snippet}
     </InlineAlert>
   </div>
+{:else if old && organizing}
+  <div class="banner">
+    <InlineAlert kind="info" title="This library is being reorganized">
+      {migration.status?.running === 'copy' ? 'Its files are being copied. Until that is done, it can’t be edited or indexed.' : 'It isn’t finished yet. This library stays as it is.'}
+      {#snippet actions()}<Button size="sm" href="#/organize">Continue</Button>{/snippet}
+    </InlineAlert>
+  </div>
 {:else if old && !dismissed}
   <div class="banner">
     <InlineAlert kind="info" title="This library has the older structure">
-      You can browse, search and index it as before. The Inbox, where Preach It files new sermons for you, needs a library in the new structure.
-      {#snippet actions()}<Button size="sm" variant="ghost" onclick={dismiss}>Dismiss</Button>{/snippet}
+      You can browse, search and index it as before. The Inbox, where Preach It files new sermons for you, needs a library in the new structure. Preach It can copy this one into it.
+      {#snippet actions()}
+        <Button size="sm" disabled={indexer.running || migration.starting} title={indexer.running ? EDIT_BLOCKED_REASON : undefined} onclick={() => organizeFolder()}>Reorganize library…</Button>
+        <Button size="sm" variant="ghost" onclick={dismiss}>Dismiss</Button>
+      {/snippet}
     </InlineAlert>
   </div>
 {/if}

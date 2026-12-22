@@ -341,7 +341,7 @@ test('a copy that doesn\'t match its original isn\'t kept; a good one keeps its 
   fs.chmodSync(source, 0o444);
   await journal(lib).run({ kind: 'x', steps: [{ op: 'copy', source, to: '2025/a.pdf' }] });
   const copied = fs.statSync(path.join(lib.root, '2025/a.pdf'));
-  assert.equal(copied.mtimeMs, new Date(2020, 1, 1).getTime());
+  assert.equal(Math.round(copied.mtimeMs), new Date(2020, 1, 1).getTime()); // (the same microsecond, not nanosecond)
   assert.ok(copied.mode & 0o200);
 });
 

@@ -45,6 +45,17 @@ function hashFile(file) {
   });
 }
 
+/**
+ * A modification time in seconds, for utimes(), that the indexer reads as the
+ * one it has for the original. It compares microseconds, rounded as Python
+ * does from a float; the quarter keeps the float from falling below them.
+ */
+function sameMicrosecond(mtimeNs) {
+  const time = Number(mtimeNs / 1000000000n) + 1e-9 * Number(mtimeNs % 1000000000n);
+  const seconds = Math.floor(time);
+  return seconds + (Math.round((time - seconds) * 1e6) + 0.25) / 1e6;
+}
+
 /** stat(), or null when there is nothing there */
 async function statOrNull(file) {
   try {
@@ -264,7 +275,7 @@ function createFileOps(root) {
       await fsp.chmod(temporary, source.mode | 0o600); // a read-only original is still the user's to edit here
       const handle = await fsp.open(temporary, 'r+');
       try {
-        await handle.utimes(source.atime, source.mtime);
+        await handle.utimes(source.atime, sameMicrosecond((await fsp.stat(step.source, { bigint: true })).mtimeNs));
         await handle.sync();
       } finally {
         await handle.close();
@@ -360,4 +371,4 @@ function createFileOps(root) {
   return { root, list, prepare, apply, reverse, appFolder };
 }
 
-module.exports = { createFileOps, FileError, APP_FOLDER, SYSTEM_FILES, isOpenInOffice, whenFree };
+module.exports = { createFileOps, FileError, APP_FOLDER, SYSTEM_FILES, isOpenInOffice, whenFree, hashFile };

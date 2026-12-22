@@ -50,6 +50,8 @@
     /** series folders ticked or unticked and not written yet (bindable, read-only) */
     markersChanged?: boolean;
     disabled?: boolean;
+    /** the folder is only read: series folders can't be marked in it, only used as they are marked */
+    readOnly?: boolean;
   }
 
   let {
@@ -60,12 +62,17 @@
     needsAnswer = $bindable(false),
     markersChanged = $bindable(false),
     disabled = false,
+    readOnly = false,
   }: Props = $props();
 
   // ---- Preset
   const preset = $derived(presetOf(layout));
   const presetOptions = $derived([
-    ...PRESETS.map((p) => ({ value: p.id as PresetId, label: p.label, description: p.description })),
+    ...PRESETS.filter((p) => !readOnly || p.id !== 'markers' || suggestion?.layout.mode === 'markers').map((p) => ({
+      value: p.id as PresetId,
+      label: readOnly && p.id === 'markers' ? 'Series folders are marked already' : p.label,
+      description: readOnly && p.id === 'markers' ? 'The folders with a .library file in them are series.' : p.description,
+    })),
     ...(preset === 'custom' ? [{ value: 'custom' as PresetId, label: 'Custom', description: 'The folder roles chosen below.' }] : []),
   ]);
   function choosePreset(id: PresetId) {
@@ -179,7 +186,7 @@
 
   <RadioGroup legend="How is your library organized?" options={presetOptions} value={preset} onchange={choosePreset} {disabled} />
 
-  {#if layout.mode === 'markers'}
+  {#if layout.mode === 'markers' && !readOnly}
     <SeriesFolders bind:this={markers} bind:changed={markersChanged} {folder} appliedMessage="Series folders saved" />
   {/if}
 

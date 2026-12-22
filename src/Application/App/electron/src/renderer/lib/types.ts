@@ -244,6 +244,136 @@ export interface LibraryFolderInfo {
   error?: string;
 }
 
+// ----- Reorganizing an older library (src/main/migration)
+
+/** migration:status, migration-changed; null when there is none */
+export interface MigrationStatus {
+  step: 'layout' | 'prepare' | 'review' | 'copy' | 'done';
+  /** the old library */
+  folder: string;
+  /** it has a database; else it is a folder of documents */
+  indexed: boolean;
+  layout: Layout | null;
+  /** toRead: documents not in the database yet, or not as they are now; toAnalyze: those and the ones read without Claude, a call each */
+  counts: { sermons: number; toRead: number; toAnalyze: number } | null;
+  /** what the last reading did; errors: documents it couldn't read */
+  prepared: { read: number; errors: number; claude: boolean } | null;
+  target: string | null;
+  report: MigrationReport | null;
+  /** the old library was changed since it was read, and reading it again loses this many analyses */
+  changed: number | null;
+  /** at 'copy': the new library is whole, and only has to be opened */
+  finished: boolean;
+  running: 'index' | 'copy' | null;
+  stopping: boolean;
+  progress: { phase: 'index' | 'copy' | 'check'; done: number; total: number; file: string | null } | null;
+  /** why the last step ended early ('Stopped' when the user stopped it) */
+  failure: string | null;
+}
+
+export interface MigrationTotals {
+  sermons: number;
+  series: number;
+  /** what goes to the Inbox */
+  inbox: number;
+  extras: number;
+  left: number;
+  files: number;
+  bytes: number;
+  /** files that are only in the cloud, to be downloaded */
+  online: number;
+}
+
+/** A sermon left in the old library */
+export interface MigrationLeftSermon {
+  id: number;
+  path: string;
+  title: string | null;
+  reason: 'duplicate' | 'missing' | 'notSupported';
+}
+
+export interface MigrationReport {
+  totals: MigrationTotals;
+  source: string;
+  target: string;
+  leftFiles: string[];
+  leftSermons: MigrationLeftSermon[];
+  unreadable: string[];
+  arriving: string[];
+}
+
+export interface MigrationSermon {
+  id: number;
+  path: string;
+  to: string;
+  reason: 'series' | 'year' | 'noYear';
+  title: string | null;
+  date: string | null;
+  year: number | null;
+  archived: boolean;
+  /** its series' folder in the old library, when it stays in it */
+  series: string | null;
+  renamed: boolean;
+}
+
+export interface MigrationSeries {
+  /** in the old library */
+  folder: string;
+  name: string;
+  year: number | null;
+  sermons: number;
+  /** only one sermon: standalone unless the user says otherwise */
+  single: boolean;
+  standalone: boolean;
+  to: string | null;
+  renamed: boolean;
+}
+
+export type MigrationFileChoice =
+  | { to: 'sermon'; sermon: string }
+  | { to: 'series'; series: string }
+  | { to: 'inbox' }
+  | { to: 'none' };
+
+export interface MigrationFile {
+  path: string;
+  size: number;
+  /** a sermon document that was never indexed */
+  document: boolean;
+  to: string | null;
+  state: 'sermon' | 'series' | 'inbox' | 'left';
+  reason?: 'chosen' | 'sameName';
+  with: string | null;
+  suggestion: MigrationFileChoice | null;
+  /** the sermon whose document has the same contents */
+  sameAs: string | null;
+}
+
+export interface MigrationDecisions {
+  sermons: Record<string, { year?: number | null; leave?: boolean }>;
+  series: Record<string, { year?: number | null; name?: string | null; standalone?: boolean | null }>;
+  files: Record<string, MigrationFileChoice>;
+}
+/** What to decide, or (null) no longer: by path in the old library */
+export type MigrationChanges = { [K in keyof MigrationDecisions]?: Record<string, MigrationDecisions[K][string] | null> };
+
+/** migration:plan, migration:decide */
+export interface MigrationPlan {
+  sermons: MigrationSermon[];
+  series: MigrationSeries[];
+  files: MigrationFile[];
+  /** groups of sermons whose documents are identical */
+  duplicates: Array<Array<{ id: number; path: string; title: string | null; series: string | null; archived: boolean; left: boolean }>>;
+  missing: MigrationLeftSermon[];
+  leftSermons: MigrationLeftSermon[];
+  totals: MigrationTotals;
+  signature: string;
+  decisions: MigrationDecisions;
+  /** folders that couldn't be read, and files still being downloaded */
+  unreadable: string[];
+  arriving: string[];
+}
+
 // ----- The inbox (src/main/library/inbox.js)
 
 /** One thing waiting in the Inbox: a loose file or a folder */
