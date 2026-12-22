@@ -1,16 +1,17 @@
 # Preach It
 
-Preach It is a desktop app (Electron) for browsing, searching and managing a personal library of sermon Word documents. A Python indexer reads a folder of `.docx` files and builds a SQLite database; the app reads that database directly. Current version: 2.5.2.
+Preach It is a desktop app (Electron) for browsing, searching and managing a personal library of sermon Word documents. A Python indexer reads a folder of `.docx` files and builds a SQLite database; the app reads that database directly. Current version: 3.0.0.
 
 ## What it does
 
 - **Indexes your sermon folder.** The indexer records each document, its series and its body text. With Claude integration on (the Anthropic API), it also extracts the title, summary, preached date and location, scripture references with their roles (main text, reading, supporting, mention) and topics. Unchanged documents are skipped, and moved or renamed documents keep their edits.
-- **Fits your folder structure.** The *library layout* says how the folder is organized: series as folders marked with a `.library` file, or folder levels for location, year, series and group with dates and titles read from file names. First-run setup suggests a layout from your folders and previews what it will extract.
+- **Files your sermons.** The library is one folder that the app looks after: `<year>/<sermon>` or `<year>/Series/<series>/<sermon>`. New documents go in its `Inbox`; the app suggests their details and files them when you say so, with Undo. What shouldn't be indexed, such as scans of handwritten notes, goes in `Set Aside`. Extra files (slides, handouts) stay with their sermon, and sermons and series can be moved and renamed in the app.
+- **Takes in an existing library.** Setup copies a folder of sermons into that structure: it reads how the folder is organized now, shows where everything will go, and changes nothing in the old folder. A library from 2.x keeps working as it is until then.
 - **Searches.** Full-text search over titles, summaries, topics, scriptures, application points, series and body text, with "did you mean" suggestions; passage search by overlap (a search for Rom 8:30 finds a sermon on Romans 8:28-30).
 - **Browses.** By scripture (book, chapter, verse), topic (grouped, with all/any selection), series, location and sermon, plus an Overview dashboard.
-- **Manages the library.** Edit a sermon's title, summary, date, location and topics (edits survive re-indexing and can be reverted), archive or delete sermons, consolidate the topic vocabulary with Claude's help, merge location names, and change the library layout with a reviewed re-apply.
+- **Manages the library.** Edit a sermon's title, summary, date, location and topics (edits survive re-indexing and can be reverted), archive or delete sermons, consolidate the topic vocabulary with Claude's help, and merge location names. Sermons dated in the future are shown as planned and not counted as preached.
 - **Ask your library** (optional, off by default). A chat where Claude answers questions about your sermons by searching and reading the library, citing each sermon as a link, with tokens and estimated cost shown per answer.
-- **Keeps your data safe.** The database is backed up before upgrades, topic consolidation, layout changes and every indexing run. The API key is stored encrypted by the operating system's keychain, and never reaches the interface.
+- **Keeps your data safe.** The database is backed up before upgrades, topic consolidation and every indexing run, and a library the app manages keeps its last 10 backups to restore from. File moves are journalled, never overwrite, and are reversed if interrupted. The API key is stored encrypted by the operating system's keychain, and never reaches the interface.
 
 Claude integration is optional, but without it a sermon has no title, date, location, scripture references or topics until it is analysed. Documents indexed with it off are analysed on the first run with it on.
 
@@ -25,7 +26,7 @@ src/Application/
     scripture_parser.py, scripture_refs.py, search_index.py, topics.py, consolidate_topics.py, path_migration.py
     data/bible_books.json     # the 66 books and their aliases
   App/electron/               # the desktop app
-    src/main/                 # main process, preload, chat (src/main/chat), query layer (src/main/db)
+    src/main/                 # main process, preload, chat, query layer (db), file work (library), copying an older library (migration)
     src/renderer/             # the interface: Svelte 5 + TypeScript, built by Vite into renderer-dist/
     src/utils/                # config, database connection, logging
     scripts/dev.mjs           # npm run dev: Vite dev server + Electron
@@ -60,7 +61,7 @@ You need Node.js and Python 3 (CI and the bundled runtime use Node 24 and Python
    - `npm start` builds the interface and runs the app without DevTools.
    - `npm test` runs every test suite (node, vitest, svelte-check and pytest).
 
-On first launch without a sermon folder, the app opens its setup: choose the sermon folder, how it is organized, and where the database goes, then run the first index.
+On first launch without a sermon folder, the app opens its setup: choose an empty folder for a new library, open an existing one, or pick a folder of sermons to copy into a new library.
 
 ## Building and releasing
 
@@ -68,9 +69,11 @@ See [`BUILD_INSTRUCTIONS.md`](src/Application/App/electron/BUILD_INSTRUCTIONS.md
 
 Releases are automated. `main` is the mainline branch and `release` carries released versions. CI tests every pull request and push. A push that changes anything under `src/` also builds the macOS and Windows installers: from `main` they are published as a prerelease (`v<version>-pre.<run number>`), and from `release` as the release `v<version>` when that version has no release yet. To release, bump `version` in `src/Application/App/electron/package.json` on `main`, then merge `main` into `release`.
 
-## Upgrading from 1.x
+## Upgrading
 
-[`docs/release-notes-2.md`](docs/release-notes-2.md) covers moving an existing library to 2.x: what changes in the data, where the backups go, and the optional Claude passes.
+[`docs/release-notes-3.md`](docs/release-notes-3.md) says what 3.0 changes for an existing library, and what to do.
+
+[`docs/release-notes-2.md`](docs/release-notes-2.md) covers moving a 1.x library to 2.x: what changes in the data, where the backups go, and the optional Claude passes.
 
 ## More
 

@@ -14,7 +14,7 @@ const { spawnSync } = require('node:child_process');
 const { INDEXER_DIR, findPython } = require('./helpers/python_db');
 
 const MAIN = path.resolve(__dirname, '../../src/Application/App/electron/src/main');
-const { compareWithIndex, inspectSermonFolder, indexedDocuments, documentPaths, storedMicros } = require(path.join(MAIN, 'library-scan.js'));
+const { compareWithIndex, indexedDocuments, documentPaths, storedMicros } = require(path.join(MAIN, 'library-scan.js'));
 const { getStoredLayout, saveLayout } = require(path.join(MAIN, 'db/layout-store.js'));
 const { DEFAULT_LAYOUT, LayoutError } = require(path.join(MAIN, 'library-layout.js'));
 
@@ -43,7 +43,7 @@ function library() {
   write('Series/A/one.docx');
   write('Series/A/two.docx');
   write('Series/A/~$one.docx'); // Word's lock file
-  write('Series/A/Notes.DOCX'); // the indexer's glob is case-sensitive (except on Windows)
+  write(process.platform === 'win32' ? 'Series/A/Notes.doc' : 'Series/A/Notes.DOCX'); // the extension's case counts, except on Windows
   write('Loose/unmarked.docx'); // not a series folder: not indexed
   return { root, write, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
@@ -114,20 +114,6 @@ test('compareWithIndex: any file ending in .library marks a series; with Claude 
   }
 });
 
-test('inspectSermonFolder: documents, the ones a run indexes, series folders, a database in it', async () => {
-  const lib = library();
-  try {
-    let info = await inspectSermonFolder(lib.root);
-    assert.deepEqual(info, { exists: true, documents: 4, indexable: 3, folders: 3, series: 1, seriesFolders: 1, databaseFile: null });
-    lib.write('sermon_index.db', '');
-    info = await inspectSermonFolder(lib.root);
-    assert.equal(info.databaseFile, path.join(lib.root, 'sermon_index.db'));
-    assert.equal((await inspectSermonFolder(path.join(lib.root, 'nope'))).exists, false);
-  } finally {
-    lib.cleanup();
-  }
-});
-
 // ---------------------------------------------------------------- by layout
 
 const LEVELS = {
@@ -189,20 +175,39 @@ test('compareWithIndex uses the layout it is given: a document only levels mode 
   }
 });
 
-test('inspectSermonFolder under a layout: what a run indexes and the series it makes', async () => {
-  const lib = yearLibrary();
+test('compareWithIndex in a managed library: the inbox, extras and what needs sorting out', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-scan-'));
+  const write = (rel) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), rel);
+  };
   try {
-    const markers = await inspectSermonFolder(lib.root);
-    assert.deepEqual([markers.indexable, markers.series, markers.seriesFolders], [3, 1, 1]);
-    const levels = await inspectSermonFolder(lib.root, LEVELS);
-    const collected = [...(await indexedDocuments(lib.root, LEVELS)).keys()];
-    assert.equal(levels.indexable, collected.length);
-    // 2019/Advent, 2020/Advent and Series/A at the series level; 2019/Misc isn't a series
-    assert.equal(levels.series, 3);
-    assert.equal(levels.documents, markers.documents);
-    await assert.rejects(() => inspectSermonFolder(lib.root, { ...LEVELS, mode: 'tree' }), LayoutError);
+    ['2025/Hope.docx', '2025/Grace/Grace.docx', '2025/Grace/Handout.docx', '2025/Two/a.docx', '2025/Two/b.docx',
+      'Loose.docx', 'Inbox/New.docx', 'Inbox/Waiting.docx'].forEach(write);
+    const resolve = (stored) => path.join(root, ...stored.split('/'));
+    const sermons = [sermon(root, '2025/Hope.docx'), sermon(root, 'Inbox/Waiting.docx', { file_hash: 'changed' }),
+      sermon(root, '2025/Grace/Handout.docx'), sermon(root, '2025/Two/a.docx')];
+    const result = await compareWithIndex(root, sermons, resolve, { layout: { version: 1, mode: 'managed' } });
+    assert.deepEqual(result.newFiles, ['2025/Grace/Grace.docx']);
+    assert.deepEqual([result.documents, result.changedCount, result.missingCount], [2, 0, 0]);
+    assert.deepEqual([result.needsChoiceCount, result.needsChoiceFolders], [1, ['2025/Two']]);
+    assert.deepEqual([result.outsideCount, result.outsideFiles], [1, ['Loose.docx']]);
+    // Another document has the folder's name now; in 2025/Two it's the folder that is reported
+    assert.deepEqual([result.replacedCount, result.replacedFiles], [1, ['2025/Grace/Handout.docx']]);
+
+    // A filed sermon moved back to the inbox: the next run finds it there, so there is something to index
+    fs.renameSync(path.join(root, '2025/Hope.docx'), path.join(root, 'Inbox/Hope.docx'));
+    const moved = await compareWithIndex(root, sermons, resolve, { layout: { version: 1, mode: 'managed' } });
+    assert.deepEqual(moved.newFiles, ['2025/Grace/Grace.docx', 'Inbox/Hope.docx']);
+    assert.deepEqual(moved.missingFiles, ['2025/Hope.docx']);
+
+    // Renamed only in letter case: new to the next run, not replaced
+    fs.renameSync(path.join(root, 'Inbox/Hope.docx'), path.join(root, '2025/HOPE.docx'));
+    const renamed = await compareWithIndex(root, sermons, resolve, { layout: { version: 1, mode: 'managed' } });
+    assert.ok(renamed.newFiles.includes('2025/HOPE.docx'));
+    assert.deepEqual(renamed.replacedFiles, ['2025/Grace/Handout.docx']);
   } finally {
-    lib.cleanup();
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -242,7 +247,6 @@ test('the scan reads the documents the indexer reads, in both modes', { skip: py
       const tree = await require(path.join(MAIN, 'library-layout.js')).collect(lib.root, layout);
       assert.deepEqual(order(tree.map((d) => [d.relative, d.resolution.series?.folder ?? null])), expected, layout.mode);
       assert.deepEqual(order([...(await indexedDocuments(lib.root, layout)).keys()].map((r) => [r])), expected.map(([relative]) => [relative]));
-      assert.equal((await inspectSermonFolder(lib.root, layout)).indexable, expected.length);
     }
   } finally {
     lib.cleanup();

@@ -12,10 +12,11 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '../..');
 const L = require(path.join(ROOT, 'src/Application/App/electron/src/main/library-layout.js'));
+const F = require(path.join(ROOT, 'src/Application/App/electron/src/main/sermon-files.js'));
 const DATA = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/layout_cases.json'), 'utf8'));
 const LAYOUTS = Object.fromEntries(Object.entries(DATA.layouts).map(([name, l]) => [name, L.validate(l)]));
 const DEFAULTS = {
-  indexed: true, series: null, location: null, year: null, date: null, title: null, order: null, warnings: [],
+  indexed: true, series: null, location: null, year: null, seriesYear: false, date: null, title: null, order: null, warnings: [],
 };
 
 const expected = (c) => (c.expect.indexed === false ? { ...DEFAULTS, indexed: false } : { ...DEFAULTS, ...c.expect });
@@ -31,6 +32,19 @@ test('invalid layouts are refused', () => {
   for (const c of DATA.invalid) {
     assert.throws(() => L.validate(c.layout), L.LayoutError, c.note);
   }
+});
+
+test('document types and names agree with the indexer', () => {
+  assert.deepEqual(F.EXTENSIONS, DATA.documentTypes);
+  for (const [name, stem] of DATA.documentNames) {
+    assert.equal(F.isDocumentName(name), stem !== null, name);
+    assert.equal(F.documentStem(name), stem ?? name);
+  }
+});
+
+test('only Word documents are handed to the OS to open', () => {
+  for (const file of ['/a/x.docx', '/a/X.DOCX', '/a/x.doc', '/a/x.docm']) assert.equal(F.isOpenableDocument(file), true, file);
+  for (const file of ['/a/x.pdf', '/a/x.app', '/a/x.docx.sh', '/a/docx']) assert.equal(F.isOpenableDocument(file), false, file);
 });
 
 test('defaults are filled in', () => {
@@ -92,6 +106,20 @@ test('collect, levels mode: every folder but hidden ones', async () => {
     'Grace/2019/Romans/A.docx', 'Grace/2019/Romans/Deep/c.docx', 'Grace/2019/Romans/b.docx', 'Root.docx']);
   assert.deepEqual(new Set(found.slice(1).map((d) => d.resolution.series.folder)), new Set(['Grace/2019/Romans']));
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('managed mode: order and scan agree with the indexer', async () => {
+  for (const c of DATA.managedOrder) {
+    assert.deepEqual(Object.fromEntries([...L.managedOrder(c.members)].map(([id, n]) => [String(id), n])), c.expect, c.note);
+  }
+  const byPath = (a, b) => (a.path < b.path ? -1 : 1);
+  for (const c of DATA.managedScan) {
+    const root = tree(c.files);
+    const { documents, notIndexed } = await L.scan(root, LAYOUTS.managed);
+    assert.deepEqual(documents.map((d) => d.relative).sort(), [...c.indexed].sort(), c.note);
+    assert.deepEqual(notIndexed.sort(byPath), [...c.notIndexed].sort(byPath), c.note);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // ---------------------------------------------------------------- suggest

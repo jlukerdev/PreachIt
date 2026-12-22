@@ -1,5 +1,5 @@
 // Page-level keyboard shortcuts. The app's keydown handler (App.svelte)
-// owns global keys (⌘K, ⌘1–⌘6, ⌘[ ⌘], ⌘/); actions that depend on the page
+// owns global keys (⌘K, ⌘ digits, ⌘[ ⌘], ⌘/); actions that depend on the page
 // (focus its filter, open its sermon, close its pane) are routed here to
 // whichever handler the active view registered. Handlers with a higher
 // priority are asked first (a detail pane's Esc before its view's), then the

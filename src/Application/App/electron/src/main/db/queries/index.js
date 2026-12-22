@@ -13,6 +13,7 @@ const { listTopics, browseTopics, listSuggestions, proposalPreview } = require('
 const { listLocationVocabulary } = require('./locations');
 const topicWrites = require('../topic-writes');
 const locationWrites = require('../location-writes');
+const { orderSeriesOf } = require('../series-order');
 const { forgetVocabulary } = require('./suggest');
 const layout = require('./layout');
 const { sermonText, sermonTextLength, searchSnippets, sermonSummaries } = require('./text');
@@ -42,10 +43,8 @@ const IPC_HANDLERS = {
   'topics:browse': (svc, params) => browseTopics(svc, options(params)),
   'topics:suggestions': (svc) => listSuggestions(svc),
   // The library layout. suggest and preview read a folder (no database needed); async
-  'layout:get': (svc) => layout.layoutInfo(svc),
   'layout:suggest': (svc, folder) => layout.suggestLayout(folder),
   'layout:preview': (svc, folder, value, opts) => layout.previewLayout(folder, value, options(opts)),
-  'layout:diff': (svc, value) => layout.layoutDiff(svc, value),
 };
 
 const EDITABLE = {
@@ -92,6 +91,16 @@ function sermonId(value) {
   return value;
 }
 
+// After a saved date edit: the edit stands even if its series can't be put in
+// order now (the next index run does it)
+function reorderSeries(svc, id) {
+  try {
+    orderSeriesOf(svc, id);
+  } catch (error) {
+    console.error('Could not put the series in order:', error);
+  }
+}
+
 /**
  * Write channels: main.js wraps each in the same envelope and refuses them
  * while the indexer runs. Each returns the sermon's fresh SermonDetail.
@@ -100,12 +109,16 @@ function sermonId(value) {
 const WRITE_HANDLERS = {
   // changes: {title?, summary?, preachedDate?, preachedLocation?}
   'sermons:update': (svc, id, changes) => {
-    svc.updateSermon(sermonId(id), toColumnUpdates(changes));
+    const updates = toColumnUpdates(changes);
+    svc.updateSermon(sermonId(id), updates);
+    if ('preached_date' in updates) reorderSeries(svc, id);
     return freshDetail(svc, id);
   },
   // field: 'title' | 'summary' | 'preachedDate' | 'preachedLocation'
   'sermons:revert': (svc, id, field) => {
-    svc.revertSermonField(sermonId(id), editableColumn(field));
+    const column = editableColumn(field);
+    svc.revertSermonField(sermonId(id), column);
+    if (column === 'preached_date') reorderSeries(svc, id);
     return freshDetail(svc, id);
   },
   // archived: boolean (set, not toggled, so Undo is exact)
@@ -148,8 +161,6 @@ const WRITE_HANDLERS = {
   'locations:merge': (svc, names, into) => locationWrites.mergeLocations(svc, names, into),
   'locations:separate': (svc, alias) => locationWrites.separateLocationAlias(svc, alias),
   'locations:dismiss': (svc, names) => locationWrites.dismissLocationSuggestion(svc, names),
-  // The library layout (refused for a library with sermons under another layout); returns it
-  'layout:save': (svc, value) => layout.saveLibraryLayout(svc, value),
 };
 
 module.exports = {

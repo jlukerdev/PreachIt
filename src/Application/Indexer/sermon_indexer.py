@@ -18,7 +18,7 @@ import re
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 from dataclasses import dataclass
 
 # The embedded Windows Python (python._pth) doesn't put the script's folder on
@@ -33,7 +33,9 @@ from scripture_refs import (  # noqa: E402
     stored_citations, title_without_reference, write_citations,
 )
 import library_layout  # noqa: E402
+import moved_documents  # noqa: E402
 import search_index  # noqa: E402
+from sermon_files import is_document_name  # noqa: E402
 import topics  # noqa: E402
 
 # What the layout's warnings mean, for the trace output
@@ -84,6 +86,8 @@ class IndexerSettings:
     reapply_layout: bool = False
     # With migrate_only: a missing database is created (first-run setup) instead of refused
     create_database: bool = False
+    # An index run of these documents only (stored paths): the ones just filed
+    only_documents: Optional[List[str]] = None
 
 
 class OutputHandler:
@@ -153,6 +157,20 @@ def sqlite_version_problem(version_info=None, version=None) -> Optional[str]:
             f"or the app's bundled Python.")
 
 
+def only_documents_error(options: Dict) -> Optional[str]:
+    """Why the JSON option onlyDocuments can't be used with the others, or None if it can."""
+    value = options.get("onlyDocuments")
+    if value is None:
+        return None
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and v for v in value):
+        return "onlyDocuments must be a list of document paths"
+    others = [name for name in ("migrateOnly", "reparseScripture", "rebuildSearch", "reindex", "reanalyze",
+                                "proposeTopics", "applyTopics", "reapplyLayout") if options.get(name)]
+    if options.get("libraryLayout") is not None:
+        others.append("libraryLayout")
+    return f"onlyDocuments can't be combined with {', '.join(others)}" if others else None
+
+
 REANALYZE_ONLY_CHOICES = ("scripture-roles",)
 
 
@@ -208,6 +226,8 @@ class EnhancedSermonIndexer:
         # Saved --reindex data put back on re-created rows this run
         self._restored_edits = 0
         self._restored_archived = 0
+        # The sermons an index run starts with (_stored_by_name)
+        self._by_name = {}
         if not settings.migrate_only:
             if not (settings.reparse_scripture or settings.rebuild_search or settings.apply_topics
                     or settings.reapply_layout):
@@ -258,7 +278,7 @@ class EnhancedSermonIndexer:
         # absolute paths; rewrite them relative to the documents root. Also
         # before a --reindex clear, so the edits and archived flags it saves
         # are keyed by the relative paths the re-created rows will have. Not
-        # before --reapply-layout, which changes what layout:diff showed and
+        # before --reapply-layout, which changes what the layout says and
         # nothing else (the next index run converts them).
         if not settings.reapply_layout:
             self._migrate_paths_to_relative()
@@ -330,12 +350,22 @@ class EnhancedSermonIndexer:
         The user's own data (edits in sermon_overrides and archived flags) is
         saved by document path in index_metadata, in the same transaction, and
         put back once the documents are indexed again (_restore_preserved).
+
+        In a managed library, sermons whose document is there but not read by
+        a run (waiting in the inbox, or left out until the user sorts it out)
+        keep their rows: nothing would index them again.
         """
         cursor = self.conn.cursor()
+        documents, not_indexed = library_layout.scan(self.settings.documents_dir, self.layout)
+        # What is saved is found again by its document's path: follow those moved since the last run
+        self._follow_moves(not_indexed, documents)
+        self._follow_case_renames(documents)
+        staying = self._sermons_not_read(documents)
+        keep = f"({', '.join(str(sermon_id) for sermon_id in staying)})"
         
         self.SendOutput("Force reindex enabled: Clearing all existing data (your edits and archived sermons are kept)...")
 
-        preserved = self._snapshot_user_data()
+        preserved = self._snapshot_user_data(staying)
         
         # Empty the full-text index first. It is external content (over
         # v_search_docs), so a plain DELETE would try to un-index rows from
@@ -343,20 +373,23 @@ class EnhancedSermonIndexer:
         search_index.delete_all(self.conn)
 
         # Delete all data from tables (in correct order to respect foreign keys)
-        cursor.execute("DELETE FROM sermon_text")
-        cursor.execute("DELETE FROM scripture_refs")  # re-derived from the new analysis
+        cursor.execute(f"DELETE FROM sermon_text WHERE sermon_id NOT IN {keep}")
+        # (scripture_refs are re-derived from the new analysis)
+        cursor.execute(f"DELETE FROM scripture_refs WHERE sermon_id NOT IN {keep}")
         # The topic vocabulary (topics, groups, aliases, rejected names) stays;
         # each sermon's topics are derived again as it is re-analysed
-        cursor.execute("DELETE FROM sermon_topics")
-        cursor.execute("DELETE FROM sermon_raw_themes")
-        cursor.execute("DELETE FROM topic_suggestions")
-        cursor.execute("DELETE FROM sermon_overrides")
-        cursor.execute("DELETE FROM sermons")
-        cursor.execute("DELETE FROM series")
+        for table in ("sermon_topics", "sermon_raw_themes", "topic_suggestions", "sermon_overrides"):
+            cursor.execute(f"DELETE FROM {table} WHERE sermon_id NOT IN {keep}")
+        cursor.execute(f"DELETE FROM sermons WHERE id NOT IN {keep}")
+        cursor.execute("DELETE FROM series WHERE id NOT IN (SELECT series_id FROM sermons WHERE series_id IS NOT NULL)")
+        for sermon_id in staying:
+            search_index.fts_add(self.conn, sermon_id)
         # (keeps the record that a curated topic vocabulary is in use, the
         # location merges the user dismissed and the library's folder layout;
-        # locations themselves aren't tied to sermons and stay)
-        cursor.execute("DELETE FROM index_metadata WHERE key NOT IN (?, ?, ?)",
+        # locations themselves aren't tied to sermons and stay; the app's
+        # file_operation:<computer> keys say which of its file moves were
+        # finished, which another computer may still need to know)
+        cursor.execute("DELETE FROM index_metadata WHERE key NOT IN (?, ?, ?) AND key NOT LIKE 'file!_operation:%' ESCAPE '!'",
                        (topics.APPLIED_KEY, LOCATION_MERGES_DISMISSED_KEY, library_layout.METADATA_KEY))
         
         # Reset autoincrement counters
@@ -393,12 +426,14 @@ class EnhancedSermonIndexer:
             "topics": [dict(t, filepath=key(t["filepath"])) for t in preserved.get("topics", [])],
         }
 
-    def _snapshot_user_data(self) -> Dict:
+    def _snapshot_user_data(self, staying: Iterable[int] = ()) -> Dict:
         """
         The user's edits and archived flags, keyed by document path. Includes
         anything still waiting from an earlier, interrupted --reindex (the
-        current rows win).
+        current rows win), but nothing of the sermons whose rows are staying.
         """
+        paths = dict(self.conn.execute("SELECT id, filepath FROM sermons").fetchall())
+        staying_paths = {self._relative_key(paths[sermon_id]) for sermon_id in staying}
         leftover = self._load_preserved() or {"overrides": [], "archived": [], "topics": []}
         key = self._relative_key
 
@@ -422,8 +457,9 @@ class EnhancedSermonIndexer:
         for t in topics.snapshot_user_topics(self.conn, key):
             user_topics[t["filepath"]] = t
 
-        return {"overrides": list(overrides.values()), "archived": sorted(archived),
-                "topics": list(user_topics.values())}
+        return {"overrides": [o for o in overrides.values() if o["filepath"] not in staying_paths],
+                "archived": sorted(archived - staying_paths),
+                "topics": [t for t in user_topics.values() if t["filepath"] not in staying_paths]}
 
     def _relative_key(self, filepath: str) -> str:
         """
@@ -596,15 +632,28 @@ class EnhancedSermonIndexer:
         """
         The id of the series kept for this folder (relative to the sermon
         folder, "/"), created with this name if there is none. An existing
-        series keeps its name (--reapply-layout renames).
+        series keeps its name (--reapply-layout renames), but in a --reindex,
+        where it is only there for sermons whose rows stayed.
         """
         cursor = self.conn.cursor()
 
-        cursor.execute("SELECT id FROM series WHERE folder_path = ?", (relative_folder,))
+        cursor.execute("SELECT id, name FROM series WHERE folder_path = ?", (relative_folder,))
         result = cursor.fetchone()
 
         if result:
+            if self.settings.force_reindex and result[1] != series_name:
+                self._rename_series(result[0], series_name, relative_folder)
             return result[0]
+
+        # A folder renamed only in letter case is the same series
+        if self.layout["mode"] == "managed":
+            folder = self._document_path(relative_folder)
+            for series_id, stored in cursor.execute("SELECT id, folder_path FROM series").fetchall():
+                if library_layout.same_name(stored) == library_layout.same_name(relative_folder):
+                    old = self._document_path(stored)
+                    if old is not None and old.is_dir() and folder.is_dir() and old.samefile(folder):
+                        self._rename_series(series_id, series_name, relative_folder)
+                        return series_id
 
         # Create new series
         cursor.execute("""
@@ -615,14 +664,23 @@ class EnhancedSermonIndexer:
         return cursor.lastrowid
     
 
+    def _rename_series(self, series_id: int, name: str, folder_path: str) -> None:
+        """Give a series another name and folder (no commit); the name is in its sermons' search-index entries."""
+        members = [r[0] for r in self.conn.execute("SELECT id FROM sermons WHERE series_id = ?", (series_id,))]
+        for sermon_id in members:
+            search_index.fts_remove(self.conn, sermon_id)
+        self.conn.execute("UPDATE series SET name = ?, folder_path = ? WHERE id = ?", (name, folder_path, series_id))
+        for sermon_id in members:
+            search_index.fts_add(self.conn, sermon_id)
+
     def _read_document(self, filepath: Path, level: str = "error") -> Optional[search_index.DocumentText]:
         """
-        Read a Word document's text (search_index.read_docx): the body
+        Read a sermon document's text (search_index.read_document): the body
         (paragraphs and tables, footer stripped), stored for search, and the
         footer, which goes to Claude after it. None if it can't be read.
         """
         try:
-            return search_index.read_docx(filepath)
+            return search_index.read_document(filepath)
         except Exception as e:
             self.SendOutput(f"Error extracting text from {filepath}: {e}", level=level)
             return None
@@ -794,11 +852,21 @@ class EnhancedSermonIndexer:
             return None
         file_hash = self._get_file_hash(filepath)
         candidates = []
-        for sermon_id, stored in self.conn.execute(
-                "SELECT id, filepath FROM sermons WHERE file_hash = ? AND filepath != ?", (file_hash, relative)):
+        for sermon_id, stored, stored_hash, metadata in self.conn.execute(
+                "SELECT id, filepath, file_hash, additional_metadata FROM sermons WHERE filepath != ?", (relative,)):
+            if file_hash not in moved_documents.stored_hashes(stored_hash, metadata):
+                continue
             old = self._document_path(stored)
             if old is not None and not old.exists():
                 candidates.append((sermon_id, stored))
+        # Several with the same contents: the one of this name
+        if len(candidates) > 1:
+            name = library_layout.same_name(filepath.name)
+            candidates = [c for c in candidates if library_layout.same_name(c[1].rpartition("/")[2]) == name]
+        # Renamed only in letter case: the same file, whatever its contents
+        renamed = self._case_renamed(self._by_name, relative, filepath)
+        if renamed is not None:
+            candidates = [renamed]
         if len(candidates) != 1:
             return None
         sermon_id, old = candidates[0]
@@ -946,10 +1014,11 @@ class EnhancedSermonIndexer:
         existing_id = self._sermon_id(relative_path)
         if existing_id is not None:
             search_index.fts_remove(self.conn, existing_id)
+        document_hash = self._get_file_hash(filepath)
         file_values = (
             filepath.name,
             relative_path,
-            self._get_file_hash(filepath) if analysis is not None else '',
+            document_hash if analysis is not None else '',
             datetime.fromtimestamp(filepath.stat().st_mtime).isoformat(),
             datetime.now().isoformat(),
             series_id,
@@ -966,6 +1035,7 @@ class EnhancedSermonIndexer:
                                "title": analysis.get('title') or None}
             metadata = analysis.get('additional_metadata')
             meta = dict(metadata) if isinstance(metadata, dict) else {}
+        meta["document_hash"] = document_hash
         merged = library_layout.merge(resolution, document_values)
         path_values = (merged["title"], merged["preached_date"], merged["preached_location"],
                        merged["preached_year"], self._with_sources(meta, document_values, merged))
@@ -1059,11 +1129,24 @@ class EnhancedSermonIndexer:
         Emits a progress event per document (total = every document in every
         folder, counted first) and ends with a summary event; returns the
         summary's counts.
+
+        With only_documents, the run reads just those and says nothing about
+        the rest of the library: what is missing or left out, and when the
+        library was last indexed, are for a run that looked at all of it.
         """
         root = Path(self.settings.documents_dir)
         self.SendOutput(f"Searching {root} directory for sermon files...")
-        documents = library_layout.collect(root, self.layout)
+        documents, not_indexed = library_layout.scan(root, self.layout)
+        everything = documents
+        only = self.settings.only_documents
+        if only is not None:
+            documents = [d for d in everything if d.relative in only]
+            gone = sorted(set(only) - {d.relative for d in documents})
+            if gone:
+                self.SendOutput(f"Not among the library's sermons any more, so not read: {', '.join(gone)}",
+                                level="warning")
         total = len(documents)
+        self._by_name = self._stored_by_name()
         # Folder by folder, as collect() lists them
         folders = [(folder, list(docs)) for folder, docs in itertools.groupby(documents, key=lambda d: d.folder)]
 
@@ -1105,11 +1188,14 @@ class EnhancedSermonIndexer:
                     existing_id = self._sermon_exists(filepath)
                     if not existing_id:
                         # A renamed or moved document keeps its sermon
-                        existing_id = self._adopt_moved_document(filepath, series_id, series_order, resolution)
-                        if existing_id:
+                        if self._adopt_moved_document(filepath, series_id, series_order, resolution):
                             self.conn.commit()
                             counts["moved"] += 1
+                            # One renamed only in letter case can have changed too
+                            existing_id = self._sermon_exists(filepath)
                     if existing_id:
+                        self._note_document_hash(existing_id, filepath)
+                        self.conn.commit()
                         filled = self._fill_missing_body(existing_id, filepath)
                         if filled:
                             counts["bodies_filled"] += 1
@@ -1138,6 +1224,7 @@ class EnhancedSermonIndexer:
                             row_id = self._sermon_id(self._to_relative_path(filepath))
                             if row_id is not None:
                                 self._write_body(row_id, document.body)
+                                self._note_document_hash(row_id, filepath, refresh=True)
                                 self.conn.commit()
                             counts["errors"] += 1
                             continue
@@ -1161,7 +1248,14 @@ class EnhancedSermonIndexer:
                     self._progress(done, total, filepath.name)
         
         # Series whose names carry no numbers are put in date order
-        self._order_series_by_date(d.resolution for d in documents)
+        self._order_series_by_date((d.resolution for d in documents), present={d.relative for d in everything})
+
+        if only is not None:
+            self.conn.commit()
+            self._rebuild_search_index()
+            summary = dict(counts, total=total, mode="only")
+            self._send_summary(summary)
+            return summary
 
         # Put back edits and archived flags saved by --reindex (this run's or
         # an interrupted earlier one's)
@@ -1194,6 +1288,9 @@ class EnhancedSermonIndexer:
                 level="warning")
         self._print_totals()
 
+        # A sermon moved to where no run reads it isn't missing
+        self._follow_moves(not_indexed)
+
         # Sermons whose document is gone (deleted, or renamed and changed):
         # the app shows them as missing and can delete them
         missing = self._missing_documents()
@@ -1204,20 +1301,195 @@ class EnhancedSermonIndexer:
                 f"open one in the app to delete it: " + ", ".join(names[:10]) + (" …" if len(names) > 10 else ""),
                 level="warning")
 
-        summary = dict(counts, missing=len(missing), total=total,
+        left_out = self._report_not_indexed(not_indexed + self._replaced_sermons(documents, not_indexed))
+
+        summary = dict(counts, missing=len(missing), total=total, **left_out,
                        mode="reindex" if self.settings.force_reindex else "index")
         self._send_summary(summary)
         return summary
 
-    def _order_series_by_date(self, resolutions: Iterable[Dict], commit: bool = True) -> int:
+    def _follow_moves(self, not_indexed: List[Dict], documents: Iterable = ()) -> None:
+        """
+        Managed mode: a sermon whose document is gone from its place, while a
+        document no run reads is the same one, was moved there: to the inbox
+        to be filed again, into a folder where the user has to choose the
+        sermon, outside the structure (not_indexed, as from scan()), or, when
+        it is in none of those, among another sermon's extra files. Only its
+        path changes, so nothing of it is lost before the document is in its
+        place again. documents: ones a run does read, to follow too.
+
+        The same document is one with the same contents; of several sermons
+        or documents with those contents, the one with the same name. In the
+        inbox also one that was edited there: most of its text is the same.
+        """
+        if self.layout["mode"] != "managed":
+            return
+        gone = [(sermon_id, stored, self._stored_hashes(sermon_id)) for sermon_id, stored, _ in self._missing_documents()]
+        if not gone:
+            return
+        known = {r[0] for r in self.conn.execute("SELECT filepath FROM sermons")}
+        root = Path(self.settings.documents_dir)
+        inbox = library_layout.inbox_documents(root)
+        paths = inbox + [d.path for d in documents]
+        for entry in not_indexed:
+            path = root / entry["path"]
+            paths += sorted(p for p in path.iterdir() if p.is_file() and is_document_name(p.name)) if path.is_dir() else [path]
+        listed = set(paths)
+        extras = [path for path in library_layout.every_document(root) if path not in listed]
+        found = {}
+        waiting = []
+        for some in (paths, extras):
+            unknown = []
+            for path in some:
+                if self._to_relative_path(path) not in known:
+                    try:
+                        unknown.append((path, self._get_file_hash(path)))
+                    except OSError as e:
+                        self.SendOutput(f"Could not read {path.name}: {e}", level="warning")
+            waiting += unknown
+            found.update(moved_documents.pair_same(
+                [(sermon_id, stored.rpartition("/")[2], hashes) for sermon_id, stored, hashes in gone
+                 if sermon_id not in found],
+                [(path, path.name, file_hash) for path, file_hash in unknown]))
+        left = [sermon_id for sermon_id, _, _ in gone if sermon_id not in found]
+        in_inbox = set(inbox)
+        edited = [path for path, _ in waiting if path in in_inbox and path not in found.values()]
+        if left and edited:
+            bodies = {sermon_id: row[0] for sermon_id in left for row in self.conn.execute(
+                "SELECT body FROM sermon_text WHERE sermon_id = ?", (sermon_id,))}
+            texts = {}
+            for path in edited:
+                document = self._read_document(path, level="trace")
+                if document is not None:
+                    texts[path] = document.body
+            found.update(moved_documents.pair_edited(bodies, texts))
+        for sermon_id, old, _ in gone:
+            if sermon_id in found:
+                path = found[sermon_id]
+                relative = self._to_relative_path(path)
+                self.conn.execute("UPDATE sermons SET filepath = ?, filename = ? WHERE id = ?",
+                                  (relative, path.name, sermon_id))
+                self.SendOutput(f"Found {old} again as {relative}: kept its analysis and your edits")
+        self.conn.commit()
+
+    def _stored_hashes(self, sermon_id: int) -> Set[str]:
+        """The contents a sermon's document was last seen with, and those that were analysed."""
+        file_hash, metadata = self.conn.execute(
+            "SELECT file_hash, additional_metadata FROM sermons WHERE id = ?", (sermon_id,)).fetchone()
+        return moved_documents.stored_hashes(file_hash, metadata)
+
+    def _note_document_hash(self, sermon_id: int, filepath: Path, refresh: bool = False) -> None:
+        """
+        Record what a sermon's document holds (additional_metadata
+        document_hash) when its file_hash can't say: that is only of what
+        Claude analysed. Without refresh, only when neither is known. No commit.
+        """
+        if not refresh and self._stored_hashes(sermon_id):
+            return
+        _, meta = self._stored_document_values(sermon_id)
+        meta["document_hash"] = self._get_file_hash(filepath)
+        self.conn.execute("UPDATE sermons SET additional_metadata = ? WHERE id = ?", (json.dumps(meta), sermon_id))
+
+    def _stored_by_name(self) -> Dict[str, Tuple[int, str]]:
+        """Every sermon's (id, stored path) by its path as compared (library_layout.same_name)."""
+        return {library_layout.same_name(stored): (sermon_id, stored)
+                for sermon_id, stored in self.conn.execute("SELECT id, filepath FROM sermons")}
+
+    def _case_renamed(self, by_name: Dict[str, Tuple[int, str]], relative: str, path: Path) -> Optional[Tuple[int, str]]:
+        """
+        The sermon stored under this path in other letter case or accents,
+        when that is the same file: its document (or a folder above it) was
+        renamed so, and on macOS and Windows the old path still opens it.
+        """
+        sermon = by_name.get(library_layout.same_name(relative))
+        if sermon is None or sermon[1] == relative:
+            return None
+        old = self._document_path(sermon[1])
+        try:
+            return sermon if old is not None and old.samefile(path) else None
+        except OSError:
+            return None
+
+    def _follow_case_renames(self, documents: List) -> None:
+        """Before a --reindex: sermons whose document was renamed only in case take its new path (no commit)."""
+        by_name = self._stored_by_name()
+        for document in documents:
+            sermon = self._case_renamed(by_name, document.relative, document.path)
+            if sermon is not None and self._sermon_id(document.relative) is None:
+                self.conn.execute("UPDATE sermons SET filepath = ?, filename = ? WHERE id = ?",
+                                  (document.relative, document.path.name, sermon[0]))
+
+    def _sermons_not_read(self, documents: List) -> List[int]:
+        """Managed mode: the ids of indexed sermons whose document is there, but isn't one a run reads."""
+        if self.layout["mode"] != "managed":
+            return []
+        read = {d.relative for d in documents}
+        ids = []
+        for sermon_id, stored in self.conn.execute("SELECT id, filepath FROM sermons").fetchall():
+            path = self._document_path(stored)
+            if self._waiting_in_inbox(stored) or (stored not in read and path is not None and path.is_file()):
+                ids.append(sermon_id)
+        return ids
+
+    def _replaced_sermons(self, documents: List, not_indexed: List[Dict]) -> List[Dict]:
+        """
+        Managed mode: indexed sermons whose document is still there but no
+        longer the sermon of its folder (another document took the folder's
+        name), as scan()'s entries. Not those scan() reports already.
+        """
+        if self.layout["mode"] != "managed":
+            return []
+        read = {d.relative for d in documents}
+        reported = {entry["path"] for entry in not_indexed}
+        replaced = []
+        for (stored,) in self.conn.execute("SELECT filepath FROM sermons ORDER BY filepath"):
+            if stored in read or stored in reported or stored.rpartition("/")[0] in reported:
+                continue
+            path = self._document_path(stored)
+            if path is not None and path.is_file() and not self._waiting_in_inbox(stored):
+                replaced.append({"path": stored, "reason": library_layout.REPLACED_SERMON})
+        return replaced
+
+    def _report_not_indexed(self, not_indexed: List[Dict]) -> Dict:
+        """
+        Say what a managed library holds that isn't indexed until the user
+        sorts it out (library_layout.scan). Returns the summary's counts (none
+        for another layout).
+        """
+        counts = {}
+        if self.layout["mode"] != "managed":
+            return counts
+        for key, reason, text in (
+                ("needsChoice", library_layout.CHOOSE_SERMON,
+                 "folder(s) hold several documents and none has the folder's name, so which one is the sermon "
+                 "isn't clear; give the sermon the folder's name"),
+                ("outside", library_layout.OUTSIDE_STRUCTURE,
+                 "document(s) are outside the library's folders and weren't indexed; move them to the Inbox"),
+                ("replaced", library_layout.REPLACED_SERMON,
+                 "sermon(s) are now an extra file of another sermon in the same folder and are no longer updated; "
+                 "open one in the app to delete it")):
+            paths = [entry["path"] for entry in not_indexed if entry["reason"] == reason]
+            counts[key] = len(paths)
+            if paths:
+                self.SendOutput(f"{len(paths)} {text}: " + ", ".join(paths[:10]) + (" …" if len(paths) > 10 else ""),
+                                level="warning")
+        return counts
+
+    def _order_series_by_date(self, resolutions: Iterable[Dict], commit: bool = True,
+                              present: Optional[Set[str]] = None) -> int:
         """
         Levels mode: a series none of whose documents has a number in its name
         ("Part 2", "01_") is ordered by date (a year-only sermon after its
-        year's dates), then by file name. Commits unless commit is False (then
+        year's dates), then by file name. Managed mode: every series is in
+        date order (library_layout.managed_order); present, when given, is the
+        documents that are there, and other sermons (their document gone)
+        keep their order and don't affect the rest. Commits unless commit is False (then
         in the caller's transaction); returns the sermons whose order changed.
         """
-        if self.layout["mode"] != "levels":
+        if self.layout["mode"] == "markers":
             return 0
+        managed = self.layout["mode"] == "managed"
+        order_members = library_layout.managed_order if managed else library_layout.date_ordered
         numbered = {}
         for resolution in resolutions:
             series = resolution["series"]
@@ -1226,16 +1498,19 @@ class EnhancedSermonIndexer:
         changed = 0
         try:
             for folder, has_numbers in numbered.items():
-                if has_numbers:
+                if has_numbers and not managed:
                     continue
                 row = self.conn.execute("SELECT id FROM series WHERE folder_path = ?", (folder,)).fetchone()
                 if row is None:
                     continue
                 members = self.conn.execute(
-                    "SELECT id, preached_date, preached_year, filename, series_order FROM v_sermons WHERE series_id = ?",
+                    "SELECT id, preached_date, preached_year, filename, series_order, filepath "
+                    "FROM v_sermons WHERE series_id = ?",
                     (row[0],)).fetchall()
-                order = library_layout.date_ordered([(m[0], m[1], m[2], m[3]) for m in members])
-                for sermon_id, _, _, _, current in members:
+                if managed and present is not None:
+                    members = [m for m in members if m[5] in present]
+                order = order_members([(m[0], m[1], m[2], m[3]) for m in members])
+                for sermon_id, _, _, _, current, _ in members:
                     if current != order[sermon_id]:
                         self.conn.execute("UPDATE sermons SET series_order = ? WHERE id = ?", (order[sermon_id], sermon_id))
                         changed += 1
@@ -1246,7 +1521,8 @@ class EnhancedSermonIndexer:
                 self.conn.rollback()
             raise
         if changed:
-            self.SendOutput(f"Put {changed} sermon(s) in date order in series with no part numbers", level="trace")
+            self.SendOutput(f"Put {changed} sermon(s) in date order in their series"
+                            + ("" if managed else " (those with no part numbers)"), level="trace")
         return changed
 
     # ----- --reapply-layout
@@ -1275,6 +1551,9 @@ class EnhancedSermonIndexer:
         self.SendOutput(f"Applying the library layout ({self.layout['mode']}) to {total} sermon(s)...")
         self._progress(0, total)
 
+        # A managed library's series are ordered by the documents a run reads
+        present = ({d.relative for d in library_layout.collect(self.settings.documents_dir, self.layout)}
+                   if self.layout["mode"] == "managed" else None)
         resolutions = []
         series_ids = {}
         renamed = outside = 0
@@ -1308,7 +1587,10 @@ class EnhancedSermonIndexer:
                     series_id = series_ids[folder]
                 document_values, meta = self._stored_document_values(row["id"])
                 merged = library_layout.merge(resolution, document_values)
-                after = (series_id, resolution["order"], merged["preached_date"], merged["preached_location"],
+                order = resolution["order"]
+                if present is not None and row["filepath"] not in present and series_id == row["series_id"]:
+                    order = row["series_order"]  # its document isn't read: it keeps its place
+                after = (series_id, order, merged["preached_date"], merged["preached_location"],
                          merged["preached_year"], merged["title"])
                 self.conn.execute(f"""
                     UPDATE sermons SET {', '.join(f + ' = ?' for f in fields)}, additional_metadata = ?
@@ -1325,7 +1607,7 @@ class EnhancedSermonIndexer:
             # Created and then emptied within the run doesn't count either way
             remaining = {r[0] for r in self.conn.execute("SELECT id FROM series")}
             created = len(remaining - series_before)
-            self._order_series_by_date(resolutions, commit=False)
+            self._order_series_by_date(resolutions, commit=False, present=present)
             search_index.rebuild(self.conn)
             self._save_layout(commit=False)
             self.conn.commit()
@@ -1412,7 +1694,8 @@ class EnhancedSermonIndexer:
 
     def reanalyze(self) -> Dict:
         """
-        Call Claude again for every non-archived sermon, whatever its file
+        Call Claude again for every non-archived sermon (but those waiting in
+        a managed library's inbox), whatever its file
         hash (one call each). With reanalyze_only == "scripture-roles", only
         the citations' roles are asked for (SCRIPTURE_ROLES_PROMPT) and only
         scripture_refs changes; otherwise it is a full re-analysis, as for a
@@ -1424,6 +1707,8 @@ class EnhancedSermonIndexer:
             SELECT id, filepath, filename, series_id, series_order
             FROM sermons WHERE archived = 0 ORDER BY id
         """).fetchall()
+        # A sermon waiting in the inbox is left as it is until it is filed
+        rows = [row for row in rows if not self._waiting_in_inbox(row[1])]
         total = len(rows)
         what = "scripture roles" if roles_only else "full analysis"
         self.SendOutput(
@@ -1445,6 +1730,11 @@ class EnhancedSermonIndexer:
                 counts["errors"] += 1
             finally:
                 self._progress(done, total, filename)
+
+        # New dates can change the order of a managed library's series
+        if not roles_only and self.layout["mode"] == "managed":
+            documents = library_layout.collect(self.settings.documents_dir, self.layout)
+            self._order_series_by_date((d.resolution for d in documents), present={d.relative for d in documents})
 
         # As at the end of indexing: put back any edits/archived flags still
         # waiting from an interrupted --reindex, and record the run
@@ -1649,6 +1939,13 @@ class EnhancedSermonIndexer:
                                  level="warning" if summary["warnings"] else "info", data=summary)
         return summary
 
+    def _waiting_in_inbox(self, stored_path: str) -> bool:
+        """
+        Whether an indexed sermon's document is in a managed library's inbox:
+        analysed before, and waiting to be filed. Runs leave its row alone.
+        """
+        return self.layout["mode"] == "managed" and library_layout.in_inbox(stored_path)
+
     def _resolve_stored(self, stored_path: str) -> Dict:
         """
         What the layout says about a stored document path (resolve()). In
@@ -1711,9 +2008,9 @@ def main():
                          and not migrate_only and not reparse_scripture and not rebuild_search
                          and not apply_topics and not reapply)
 
-        problem = None
+        problem = only_documents_error(options)
         topic_modes = [name for name, on in (("proposeTopics", propose_topics), ("applyTopics", apply_topics)) if on]
-        if topic_modes:
+        if topic_modes and not problem:
             others = [name for name, on in (("migrateOnly", migrate_only), ("reparseScripture", options.get('reparseScripture')),
                                             ("rebuildSearch", options.get('rebuildSearch')), ("reindex", options.get('reindex')),
                                             ("reanalyze", reanalyze), ("reapplyLayout", reapply)) if on] + topic_modes[1:]
@@ -1784,6 +2081,7 @@ def main():
             library_layout=layout,
             reapply_layout=reapply,
             create_database=bool(options.get('createDatabase')) and migrate_only,
+            only_documents=options.get('onlyDocuments'),
         )
     else:
         # Standard CLI usage

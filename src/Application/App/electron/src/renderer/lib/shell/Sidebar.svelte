@@ -9,6 +9,7 @@
   import { route, viewHref } from '../router.svelte';
   import { app } from '../stores/app.svelte';
   import { indexer } from '../stores/indexer.svelte';
+  import { inbox } from '../stores/inbox.svelte';
   import { formatDateTime, shortcutLabel } from '../format';
 
   let { collapsed = $bindable(false) }: { collapsed?: boolean } = $props();
@@ -37,6 +38,9 @@
       <item.icon size={18} aria-hidden="true" />
       <span class="text" class:visually-hidden={collapsed}>{item.label}</span>
       {#if item.name === 'indexing' && indexer.running}<span class="dot busy" aria-hidden="true"></span>{/if}
+      {#if item.name === 'inbox' && inbox.entries.length}
+        <span class="count tabular" class:visually-hidden={collapsed}>{inbox.entries.length} <span class="visually-hidden">waiting</span></span>
+      {/if}
     </a>
   </li>
 {/snippet}
@@ -48,7 +52,7 @@
   </div>
 
   <ul class="items">
-    {#each mainNav(app.config) as item (item.name)}{@render link(item)}{/each}
+    {#each mainNav(app.config, app.library) as item (item.name)}{@render link(item)}{/each}
   </ul>
 
   <ul class="items footer-items">
@@ -190,6 +194,17 @@
   }
   .link .dot {
     margin-left: auto;
+  }
+  .count {
+    margin-left: auto;
+    min-width: 20px;
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-full);
+    background: var(--bg-raised);
+    border: 1px solid var(--border-default);
+    color: var(--text-secondary);
+    font-size: var(--text-11);
+    text-align: center;
   }
   @keyframes pulse {
     50% {

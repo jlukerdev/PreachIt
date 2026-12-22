@@ -509,11 +509,21 @@ class DatabaseService {
     }
 }
 
+function storedLayoutMode(db) {
+    const row = db.prepare("SELECT value FROM index_metadata WHERE key = 'library_layout'").get();
+    try {
+        return JSON.parse(row.value).mode ?? null;
+    } catch {
+        return null;
+    }
+}
+
 /**
  * Whether a file is a Preach It library database, opened read-only (nothing
  * is written, not even a journal mode): {valid, schemaVersion, sermons,
- * newerThanApp, needsUpgrade, error?}. A database from before migrations
- * (version 0) counts when it has a sermons table.
+ * newerThanApp, needsUpgrade, layoutMode, error?}. A database from before
+ * migrations (version 0) counts when it has a sermons table. layoutMode is the
+ * stored layout's mode, null when there is none (or it can't be read).
  */
 DatabaseService.inspect = function inspect(file) {
     let db = null;
@@ -532,7 +542,8 @@ DatabaseService.inspect = function inspect(file) {
             schemaVersion: version,
             sermons,
             needsUpgrade: version < REQUIRED_SCHEMA_VERSION,
-            newerThanApp: version > REQUIRED_SCHEMA_VERSION
+            newerThanApp: version > REQUIRED_SCHEMA_VERSION,
+            layoutMode: tables.has('index_metadata') ? storedLayoutMode(db) : null
         };
     } catch (error) {
         return { valid: false, error: /not a database|file is not a database/i.test(error.message)

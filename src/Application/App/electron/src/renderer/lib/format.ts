@@ -81,6 +81,12 @@ export function formatSeriesRange(s: {
   return firstYear === last ? String(firstYear) : `${firstYear} – ${last}`;
 }
 
+/** Today's date here, as 'YYYY-MM-DD' */
+export function localToday(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
 }
@@ -113,30 +119,28 @@ export function revealLabel(platform?: string): string {
   return 'Show in folder';
 }
 
-/** Example paths for empty path fields, in the platform's own form */
-export function pathPlaceholders(platform: string | undefined, home: string | undefined) {
-  if (platform === 'win32') {
-    const base = home || 'C:\\Users\\you';
-    return { folder: `${base}\\Documents\\Sermons`, database: `${base}\\.sermon-index\\sermon_index.db` };
-  }
-  const base = home || (platform === 'darwin' ? '/Users/you' : '/home/you');
-  return { folder: `${base}/Documents/Sermons`, database: `${base}/.sermon-index/sermon_index.db` };
-}
-
 /** The folder part of a path (either separator) */
 export function dirname(value: string): string {
   const index = Math.max(value.lastIndexOf('/'), value.lastIndexOf('\\'));
   return index > 0 ? value.slice(0, index) : value;
 }
 
-/** Join a folder and a file name with the folder's own separator */
-export function joinPath(folder: string, name: string): string {
-  const sep = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
-  return folder.replace(/[\\/]+$/, '') + sep + name;
-}
-
 /** A message ending in one full stop, whether or not it came with one */
 export function sentence(message: string): string {
   const text = message.trim();
   return /[.!?…]$/.test(text) ? text : `${text}.`;
+}
+
+/** A file's size: "820 bytes", "34 KB", "1.2 MB"; '' when it isn't known */
+export function formatSize(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) return '';
+  if (bytes < 1000) return plural(bytes, 'byte');
+  const units = ['KB', 'MB', 'GB'];
+  let value = bytes / 1000;
+  let unit = 0;
+  while (value >= 999.5 && unit < units.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  return `${value < 9.95 && unit > 0 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
 }

@@ -1,6 +1,7 @@
 <!--
   Wraps a library view: shows why there is nothing to show (the app couldn't
-  start, no database yet, its status unreadable, it needs an upgrade)
+  start, no library yet, its folder or database missing, its status
+  unreadable, it needs an upgrade)
   instead of the content, which renders otherwise.
 -->
 <script lang="ts">
@@ -16,6 +17,9 @@
   import { sentence } from '../lib/format';
 
   let { children }: { children: Snippet } = $props();
+
+  // An older library whose database is open can still be browsed without its folder (LibraryBanner says so)
+  const missing = $derived(app.library?.problem && (app.library.kind === 'managed' || !app.connected) ? app.library : null);
 </script>
 
 {#if app.initError}
@@ -27,7 +31,18 @@
   </div>
 {:else if !app.ready}
   <div class="center"><Spinner label="Loading the library" /></div>
-{:else if app.databaseError || (app.connected && !app.schema)}
+{:else if missing}
+  <div role="alert">
+    <EmptyState icon={CircleAlert} title={missing.problem === 'folder-missing' ? 'Your library folder isn’t there' : 'Your library’s database isn’t there'}>
+      {missing.problem === 'folder-missing' ? missing.folder : app.config?.databaseLocation} can’t be found. If it is synced, for
+      example by OneDrive, it may not have arrived yet: Preach It opens it as soon as it does.
+      {#snippet actions()}
+        <Button variant="primary" onclick={retryDatabase}>Try again</Button>
+        <Button href="#/welcome">Choose another library</Button>
+      {/snippet}
+    </EmptyState>
+  </div>
+{:else if app.databaseError || (app.connected && !app.schema) || (!app.connected && app.library?.folder)}
   <div role="alert">
     <EmptyState icon={CircleAlert} title="Couldn’t read the library database">
       {sentence(app.databaseError ?? 'Its status couldn’t be read')} If it lives in a synced folder, it may still be syncing.
@@ -38,12 +53,8 @@
     </EmptyState>
   </div>
 {:else if !app.connected || !app.schema}
-  <EmptyState icon={Database} title="No library database yet">
-    {#if indexer.running}
-      Indexing is creating it now.
-    {:else}
-      Choose your sermon folder and where the library database lives, then index your sermons. Setup takes a minute.
-    {/if}
+  <EmptyState icon={Database} title="No library yet">
+    Choose your library folder, or an empty folder for a new library.
     {#snippet actions()}
       <Button href="#/welcome" variant="primary">Set up your library</Button>
       <Button href="#/settings/library">Open Settings</Button>

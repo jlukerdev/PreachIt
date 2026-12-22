@@ -92,7 +92,7 @@ async function main() {
       `count ${merged?.count}, expected ${expected}, listed ${listed}; written as ${merged?.variants.map((v) => `“${v.name}” (${v.count})`).join(', ')}`);
     const overview = Q.overviewStats(svc);
     item('The Overview counts the merged names as one location',
-      overview.totals.locations === vocabulary.locations.filter((l) => l.count > 0).length - ogbc.names.filter((n) => before.get(n)?.count).length,
+      overview.totals.locations + overview.planned.locations === vocabulary.locations.filter((l) => l.count > 0).length - ogbc.names.filter((n) => before.get(n)?.count).length,
       `${overview.totals.locations} locations`);
     const search = Q.IPC_HANDLERS['search:query'](svc, { q: 'grace' });
     item('Search still works over the recreated views', (search?.text?.total ?? search?.total ?? 0) > 0);

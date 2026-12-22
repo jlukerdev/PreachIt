@@ -36,6 +36,7 @@
     <span class="title-row">
       {#if leading}{@render leading()}{/if}
       <span class="title">{sermon.title || sermon.filename}</span>
+      {#if sermon.planned}<Badge kind="info" title="Its date is still to come">Planned</Badge>{/if}
       {#if sermon.archived}<Badge kind="warning">Archived</Badge>{/if}
       <span class="date tabular">{formatPreached(sermon.preachedDate, sermon.year, 'Undated')}</span>
     </span>

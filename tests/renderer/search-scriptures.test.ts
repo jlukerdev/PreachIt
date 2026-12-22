@@ -49,6 +49,7 @@ function row(id: number, overrides: Partial<SermonRow> = {}): SermonRow {
     seriesName: null,
     seriesOrder: null,
     archived: false,
+    planned: false,
     edited: false,
     editedFields: [],
     mainTexts: [],
@@ -420,7 +421,7 @@ describe('Scriptures', () => {
     const strip = await screen.findByRole('navigation', { name: 'Chapters of Romans' });
     const current = within(strip).getAllByRole('link').find((a) => a.getAttribute('aria-current') === 'page');
     expect(current?.getAttribute('href')).toBe('#/scriptures/45/8');
-    expect(api.v2.scriptureVerses).toHaveBeenCalledWith(45, 8, { filters: undefined });
+    expect(api.v2.scriptureVerses).toHaveBeenCalledWith(45, 8, { filters: { planned: false } });
     const ribbon = screen.getByRole('navigation', { name: 'Verses of Romans 8' });
     const bars = within(ribbon).getAllByRole('link');
     expect(bars).toHaveLength(39);
@@ -429,6 +430,20 @@ describe('Scriptures', () => {
     expect(screen.getByText(/bars leave out 2 sermons citing the whole chapter/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: /Preached from Romans 8/ }).textContent).toContain('1');
     expect(screen.getByRole('heading', { name: /Also cited in/ }).textContent).toContain('2');
+  });
+
+  it('lists planned sermons apart from the ones it counts', async () => {
+    const hits = [passageHit(1, 'main', 'Romans 8:28'), passageHit(2, 'main', 'Romans 8', { planned: true })];
+    api.v2.scripturePassage.mockResolvedValueOnce({
+      success: true,
+      data: { refs: [ROMANS_8], display: 'Romans 8', error: null, hits, total: 2, byRole: { main: 2, reading: 0, supporting: 0, mention: 0 } },
+    } as never);
+    await goTo('#/scriptures/45/8');
+    render(Scriptures, { active: true });
+    await screen.findByText('1 sermon cites Romans 8; 1 as a main text.');
+    const planned = screen.getByRole('region', { name: 'Planned' });
+    expect(within(planned).getByRole('button', { name: /Sermon 2/ })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Preached from Romans 8' })).queryByRole('button', { name: /Sermon 2/ })).toBeNull();
   });
 
   it('a passage page reads the query; an unreadable one says why', async () => {

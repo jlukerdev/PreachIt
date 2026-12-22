@@ -49,7 +49,7 @@ function sync() {
 }
 
 /**
- * Where a sidebar link (or ⌘1–⌘6) for a view goes: back to where that view
+ * Where a sidebar link (or its ⌘ digit) for a view goes: back to where that view
  * was left; from the view itself, to its start (the series list, say).
  */
 export function viewHref(name: string, path: string): string {

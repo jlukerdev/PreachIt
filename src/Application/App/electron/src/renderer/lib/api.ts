@@ -13,16 +13,30 @@ import type {
   ChapterStats,
   ClaudeModel,
   ConfigChanges,
-  DatabaseInfo,
   EditableField,
   Filters,
-  FolderEntry,
   IndexerComplete,
   IndexerOptions,
   IpcResult,
+  ExtraFiles,
+  ExtrasOf,
+  InboxDestination,
+  InboxFiled,
+  InboxList,
+  InboxRequest,
+  InboxSetAside,
+  InboxSuggestion,
   LibraryChanges,
-  LayoutDiff,
-  LayoutInfo,
+  MoveDestination,
+  MoveForm,
+  MoveRequest,
+  SeriesRename,
+  LibraryBackups,
+  LibraryFolderInfo,
+  LibraryInfo,
+  MigrationChanges,
+  MigrationPlan,
+  MigrationStatus,
   LayoutPreview,
   LayoutSuggestion,
   LibraryLayout,
@@ -39,7 +53,6 @@ import type {
   SearchResult,
   SermonChanges,
   SermonDetail,
-  SermonFolderInfo,
   SermonRow,
   SeriesSummary,
   TopicBrowseParams,
@@ -57,18 +70,39 @@ interface ElectronAPI {
   updateConfig(changes: ConfigChanges): Promise<IpcResult<AppConfig>>;
   getAppInfo(): Promise<AppInfo>;
   selectFolder(title: string): Promise<string | null>;
-  selectFile(title: string, filters?: Array<{ name: string; extensions: string[] }>): Promise<string | null>;
   listClaudeModels(apiKey?: string): Promise<{ success: boolean; models?: ClaudeModel[]; error?: string }>;
   getPromptTemplate(): Promise<string | null>;
   getDefaultPromptTemplate(): Promise<string | null>;
   savePromptTemplate(text: string): Promise<boolean>;
   resetPromptTemplate(): Promise<boolean>;
-  getSubfolders(basePath: string): Promise<FolderEntry[]>;
   libraryChanges(): Promise<IpcResult<LibraryChanges | null>>;
-  inspectSermonFolder(folder: string, layout?: LibraryLayout): Promise<IpcResult<SermonFolderInfo>>;
-  inspectDatabase(file: string): Promise<IpcResult<DatabaseInfo>>;
-  chooseNewDatabase(defaultFolder?: string): Promise<string | null>;
-  updateLibraryMarkers(options: { toAdd: string[]; toRemove: string[] }): Promise<Ok>;
+  libraryStatus(): Promise<IpcResult<LibraryInfo>>;
+  inspectLibraryFolder(folder: string): Promise<IpcResult<LibraryFolderInfo>>;
+  openLibrary(folder: string): Promise<IpcResult<AppConfig>>;
+  createLibrary(folder: string): Promise<IpcResult<AppConfig>>;
+  migration: {
+    status(): Promise<IpcResult<MigrationStatus | null>>;
+    /** with a folder the user chose, or (none) the open older library */
+    begin(folder?: string): Promise<IpcResult<MigrationStatus>>;
+    setLayout(layout: LibraryLayout): Promise<IpcResult<MigrationStatus>>;
+    /** after the old library was changed: go on with it as it was read, or read it again */
+    refresh(keep: boolean): Promise<IpcResult<MigrationStatus>>;
+    prepare(claude: boolean): Promise<IpcResult<MigrationStatus>>;
+    plan(): Promise<IpcResult<MigrationPlan>>;
+    decide(changes: MigrationChanges): Promise<IpcResult<MigrationPlan>>;
+    /** space: free there, in bytes (null: unknown) */
+    setTarget(folder: string): Promise<IpcResult<{ plan: MigrationPlan; space: number | null }>>;
+    /** signature: of the plan the user saw; none to go on with a copy that was stopped */
+    copy(signature?: string): Promise<IpcResult<MigrationStatus>>;
+    stop(): Promise<IpcResult<MigrationStatus | null>>;
+    back(): Promise<IpcResult<MigrationStatus>>;
+    /** left: why copies in the new folder couldn't be removed */
+    discard(): Promise<IpcResult<{ left: string[] }>>;
+    show(which: 'old' | 'new'): Promise<IpcResult<null>>;
+  };
+  onMigrationChanged(callback: (status: MigrationStatus | null) => void): Unsubscribe;
+  libraryBackups(): Promise<IpcResult<LibraryBackups>>;
+  restoreBackup(id: string): Promise<IpcResult<{ problems: string[] }>>;
   openDocument(sermonId: number): Promise<Ok>;
   revealDocument(sermonId: number): Promise<Ok>;
   startIndexer(options: IndexerOptions): Promise<Ok>;
@@ -77,15 +111,39 @@ interface ElectronAPI {
     running: boolean;
     migrateOnly: boolean;
     topicStep?: 'propose' | 'apply' | null;
-    kind?: 'reapply-layout' | 'layout-setup' | null;
+    kind?: 'reapply-layout' | null;
   }>;
   upgradeDatabase(): Promise<Ok>;
-  storeLibraryLayout(layout: LibraryLayout): Promise<IpcResult<{ saved: true; layout: LibraryLayout } | { started: true }>>;
   onIndexerOutput(callback: (data: string) => void): Unsubscribe;
   onIndexerError(callback: (data: string) => void): Unsubscribe;
   onIndexerComplete(callback: (data: IndexerComplete) => void): Unsubscribe;
   onDatabaseChanged(callback: (data: { reason: string; connected: boolean }) => void): Unsubscribe;
   onNavigateHistory(callback: (direction: 'back' | 'forward') => void): Unsubscribe;
+  inbox: {
+    list(): Promise<IpcResult<InboxList>>;
+    suggest(id: string, document?: string): Promise<IpcResult<InboxSuggestion>>;
+    destination(request: InboxRequest): Promise<IpcResult<InboxDestination>>;
+    file(request: InboxRequest): Promise<IpcResult<InboxFiled>>;
+    /** move an entry to the Set Aside folder, as it is */
+    aside(id: string): Promise<IpcResult<InboxSetAside>>;
+    undo(undoId: string): Promise<IpcResult<null>>;
+    /** open the Inbox folder, or the one for what was set aside, in Finder or Explorer */
+    show(which?: 'inbox' | 'aside'): Promise<IpcResult<null>>;
+  };
+  files: {
+    ofSermon(sermonId: number): Promise<IpcResult<ExtraFiles>>;
+    ofSeries(seriesId: number): Promise<IpcResult<ExtraFiles>>;
+    /** false when the user was asked first and decided against it */
+    open(kind: ExtrasOf, id: number, name: string): Promise<IpcResult<boolean>>;
+    reveal(kind: ExtrasOf, id: number, name: string): Promise<IpcResult<null>>;
+    /** choose files in a dialog and copy them in; null when none were chosen */
+    addToSermon(sermonId: number): Promise<IpcResult<{ document: string; added: number } | null>>;
+    moveForm(sermonId: number): Promise<IpcResult<MoveForm>>;
+    moveDestination(request: MoveRequest): Promise<IpcResult<MoveDestination>>;
+    moveSermon(request: MoveRequest): Promise<IpcResult<{ document: string }>>;
+    renameDestination(seriesId: number, name: string): Promise<IpcResult<SeriesRename>>;
+    renameSeries(seriesId: number, name: string): Promise<IpcResult<{ name: string }>>;
+  };
   chat: {
     send(payload: { conversationId?: string | null; question: string }): Promise<IpcResult<{ conversationId: string }> & { reason?: 'off' | 'claude-off' | 'no-key' }>;
     stop(conversationId?: string | null): Promise<IpcResult<boolean>>;
@@ -123,11 +181,8 @@ interface ElectronAPI {
     mergeLocations(names: string[], into: string): Promise<IpcResult<{ into: string }>>;
     separateLocation(alias: string): Promise<IpcResult<null>>;
     dismissLocationSuggestion(names: string[]): Promise<IpcResult<null>>;
-    getLayout(): Promise<IpcResult<LayoutInfo>>;
     suggestLayout(folder: string): Promise<IpcResult<LayoutSuggestion>>;
     previewLayout(folder: string, layout: LibraryLayout, options?: { sample?: number }): Promise<IpcResult<LayoutPreview>>;
-    layoutDiff(layout?: LibraryLayout): Promise<IpcResult<LayoutDiff>>;
-    saveLayout(layout: LibraryLayout): Promise<IpcResult<LibraryLayout>>;
     overviewStats(options?: { today?: string; includeArchived?: boolean }): Promise<IpcResult<OverviewStats>>;
     updateSermon(sermonId: number, changes: SermonChanges): Promise<IpcResult<SermonDetail | null>>;
     revertSermonField(sermonId: number, field: EditableField): Promise<IpcResult<SermonDetail | null>>;
@@ -209,6 +264,47 @@ export const topicAdmin = {
   discardProposal: () => check(bridge().topicsProposal.discard()),
 };
 
+/** The inbox of a managed library (requests are copied: IPC can't clone a $state proxy) */
+export const inboxApi = {
+  list: () => unwrap(bridge().inbox.list()),
+  suggest: (id: string, document?: string) => unwrap(bridge().inbox.suggest(id, document)),
+  destination: (request: InboxRequest) => unwrap(bridge().inbox.destination(plain(request))),
+  file: (request: InboxRequest) => unwrap(bridge().inbox.file(plain(request))),
+  aside: (id: string) => unwrap(bridge().inbox.aside(id)),
+  undo: (undoId: string) => unwrap(bridge().inbox.undo(undoId)),
+  show: (which?: 'inbox' | 'aside') => unwrap(bridge().inbox.show(which)),
+};
+
+/** Reorganizing an older library by copying it (src/main/migration) */
+export const migrationApi = {
+  status: () => unwrap(bridge().migration.status()),
+  begin: (folder?: string) => unwrap(bridge().migration.begin(folder)),
+  setLayout: (layout: LibraryLayout) => unwrap(bridge().migration.setLayout(plain(layout))),
+  refresh: (keep: boolean) => unwrap(bridge().migration.refresh(keep)),
+  prepare: (claude: boolean) => unwrap(bridge().migration.prepare(claude)),
+  plan: () => unwrap(bridge().migration.plan()),
+  decide: (changes: MigrationChanges) => unwrap(bridge().migration.decide(plain(changes))),
+  setTarget: (folder: string) => unwrap(bridge().migration.setTarget(folder)),
+  copy: (signature?: string) => unwrap(bridge().migration.copy(signature)),
+  stop: () => unwrap(bridge().migration.stop()),
+  back: () => unwrap(bridge().migration.back()),
+  discard: () => unwrap(bridge().migration.discard()),
+  show: (which: 'old' | 'new') => unwrap(bridge().migration.show(which)),
+};
+
+/** Filed sermons of a managed library: their extra files, moving one, renaming a series */
+export const filesApi = {
+  list: (kind: ExtrasOf, id: number) => unwrap(kind === 'sermon' ? bridge().files.ofSermon(id) : bridge().files.ofSeries(id)),
+  open: (kind: ExtrasOf, id: number, name: string) => unwrap(bridge().files.open(kind, id, name)),
+  reveal: (kind: ExtrasOf, id: number, name: string) => unwrap(bridge().files.reveal(kind, id, name)),
+  addToSermon: (sermonId: number) => unwrap(bridge().files.addToSermon(sermonId)),
+  moveForm: (sermonId: number) => unwrap(bridge().files.moveForm(sermonId)),
+  moveDestination: (request: MoveRequest) => unwrap(bridge().files.moveDestination(plain(request))),
+  moveSermon: (request: MoveRequest) => unwrap(bridge().files.moveSermon(plain(request))),
+  renameDestination: (seriesId: number, name: string) => unwrap(bridge().files.renameDestination(seriesId, name)),
+  renameSeries: (seriesId: number, name: string) => unwrap(bridge().files.renameSeries(seriesId, name)),
+};
+
 /** Ask your library: stored chats (send and stop go through bridge().chat, for their reason) */
 export const chats = {
   list: () => unwrap(bridge().chat.list()),
@@ -241,17 +337,16 @@ export const db = {
   separateLocation: (alias: string) => unwrap(bridge().v2.separateLocation(alias)),
   dismissLocationSuggestion: (names: string[]) => unwrap(bridge().v2.dismissLocationSuggestion([...names])),
   // The library layout (copies: IPC can't clone a $state proxy)
-  getLayout: () => unwrap(bridge().v2.getLayout()),
   suggestLayout: (folder: string) => unwrap(bridge().v2.suggestLayout(folder)),
   previewLayout: (folder: string, layout: LibraryLayout, options?: { sample?: number }) =>
     unwrap(bridge().v2.previewLayout(folder, plain(layout), options)),
-  layoutDiff: (layout?: LibraryLayout) => unwrap(bridge().v2.layoutDiff(layout ? plain(layout) : undefined)),
-  saveLayout: (layout: LibraryLayout) => unwrap(bridge().v2.saveLayout(plain(layout))),
   libraryChanges: () => unwrap(bridge().libraryChanges()),
-  // a copy: IPC can't clone a $state proxy
-  inspectSermonFolder: (folder: string, layout?: LibraryLayout) =>
-    unwrap(bridge().inspectSermonFolder(folder, layout ? plain(layout) : undefined)),
-  inspectDatabase: (file: string) => unwrap(bridge().inspectDatabase(file)),
+  libraryBackups: () => unwrap(bridge().libraryBackups()),
+  restoreBackup: (id: string) => unwrap(bridge().restoreBackup(id)),
+  libraryStatus: () => unwrap(bridge().libraryStatus()),
+  inspectLibraryFolder: (folder: string) => unwrap(bridge().inspectLibraryFolder(folder)),
+  openLibrary: (folder: string) => unwrap(bridge().openLibrary(folder)),
+  createLibrary: (folder: string) => unwrap(bridge().createLibrary(folder)),
   overviewStats: (options?: { today?: string; includeArchived?: boolean }) =>
     unwrap(bridge().v2.overviewStats(options)),
   updateSermon: (id: number, changes: SermonChanges) => unwrap(bridge().v2.updateSermon(id, changes)),

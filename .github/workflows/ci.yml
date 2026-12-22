@@ -1,4 +1,5 @@
-# Tests every pull request and every push to main or release. A push to either
+# Tests every pull request and every push to main or release, on Linux, macOS
+# and Windows (the app moves files, which differs between them). A push to either
 # branch also builds the macOS and Windows installers, but only when it changes
 # something under src/ (a docs-only or tests-only push builds and publishes
 # nothing):
@@ -60,8 +61,12 @@ jobs:
           echo "Changes under src/: $src" >> "$GITHUB_STEP_SUMMARY"
 
   test:
-    name: Tests
-    runs-on: ubuntu-latest
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
 

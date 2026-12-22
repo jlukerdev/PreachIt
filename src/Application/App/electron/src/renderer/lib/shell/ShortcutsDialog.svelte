@@ -3,19 +3,20 @@
   import Kbd from '../components/Kbd.svelte';
   import { modLabel } from '../format';
   import { app } from '../stores/app.svelte';
-  import { chatStatus } from '../chat';
+  import { mainNav } from '../nav';
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
   const mod = $derived(modLabel(app.info?.platform));
   const join = (key: string) => (mod === '⌘' ? `⌘${key}` : `Ctrl+${key}`);
+
+  const pages = $derived(mainNav(app.config, app.library));
 
   const groups = $derived([
     {
       name: 'Everywhere',
       items: [
         [join('K'), 'Search (the Search page’s box when it is open)'],
-        [`${join('1')} – ${join('6')}`, 'Overview, Search, Scriptures, Topics, Sermons, Series'],
-        ...(chatStatus(app.config).available ? [[join('7'), 'Ask']] : []),
+        [`${join('1')} – ${join(String(pages.length))}`, `${pages.map((p) => p.label).join(', ')} (as in the sidebar)`],
         [join(','), 'Settings'],
         [`${join('[')}  ${join(']')}`, 'Back / forward'],
         [join('/'), 'This list'],

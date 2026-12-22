@@ -1,5 +1,5 @@
 <!--
-  The app shell: sidebar, the schema banner, and the views. Views are kept
+  The app shell: sidebar, the schema and library banners, and the views. Views are kept
   mounted once visited (hidden when not current), so each keeps its scroll
   position, filters and selection while you go elsewhere and come back.
 -->
@@ -7,6 +7,7 @@
   import { onMount } from 'svelte';
   import Sidebar from './lib/shell/Sidebar.svelte';
   import SchemaBanner from './lib/shell/SchemaBanner.svelte';
+  import LibraryBanner from './lib/shell/LibraryBanner.svelte';
   import ShortcutsDialog from './lib/shell/ShortcutsDialog.svelte';
   import CommandPalette from './lib/shell/CommandPalette.svelte';
   import ToastRegion from './lib/components/ToastRegion.svelte';
@@ -14,6 +15,7 @@
   import EmptyState from './lib/components/EmptyState.svelte';
   import Button from './lib/components/Button.svelte';
   import Overview from './views/Overview.svelte';
+  import Inbox from './views/Inbox.svelte';
   import Sermons from './views/Sermons.svelte';
   import Series from './views/Series.svelte';
   import Indexing from './views/Indexing.svelte';
@@ -23,21 +25,24 @@
   import Topics from './views/Topics.svelte';
   import KitchenSink from './views/KitchenSink.svelte';
   import Welcome from './views/Welcome.svelte';
+  import Organize from './views/Organize.svelte';
   import Ask from './views/Ask.svelte';
   import ChatOff from './lib/domain/ChatOff.svelte';
   import { route, startRouter, navigate, navigateHash, viewHref, back, forward } from './lib/router.svelte';
   import { app, initApp, updateConfig } from './lib/stores/app.svelte';
   import { firstRunAction } from './lib/first-run';
   import { initIndexer } from './lib/stores/indexer.svelte';
+  import { refreshInbox } from './lib/stores/inbox.svelte';
+  import { initMigration } from './lib/stores/migration.svelte';
   import { dialogs } from './lib/stores/dialogs.svelte';
   import { palette, openPalette } from './lib/stores/palette.svelte';
   import { bridge } from './lib/api';
-  import { ASK_NAV, mainNav } from './lib/nav';
+  import { ASK_NAV, INBOX_NAV, mainNav } from './lib/nav';
   import { chatStatus } from './lib/chat';
   import { inTextField, runShortcut } from './lib/shortcuts';
   import { isMac } from './lib/format';
 
-  const VIEWS = ['overview', 'search', 'scriptures', 'topics', 'sermons', 'series', 'ask', 'indexing', 'settings', 'kitchen-sink', 'welcome'];
+  const VIEWS = ['overview', 'search', 'scriptures', 'topics', 'inbox', 'sermons', 'series', 'ask', 'indexing', 'settings', 'kitchen-sink', 'welcome', 'organize'];
 
   let collapsed = $state(localStorage.getItem('preachit.sidebarCollapsed') === '1');
   $effect(() => localStorage.setItem('preachit.sidebarCollapsed', collapsed ? '1' : '0'));
@@ -46,7 +51,7 @@
   let visited = $state<Record<string, boolean>>({});
   const current = $derived(route.name === '' ? 'overview' : VIEWS.includes(route.name) ? route.name : 'not-found');
   $effect(() => {
-    if (current !== 'welcome') visited[current] = true;
+    if (current !== 'welcome' && current !== 'organize') visited[current] = true;
   });
   // The chat shows only while it is available; once it isn't, its kept-alive
   // view is unmounted (nothing stays subscribed to chat-event)
@@ -54,9 +59,16 @@
 
   // The page title follows the view (for the window switcher)
   $effect(() => {
-    const item = [...mainNav(app.config), ASK_NAV].find((n) => n.name === current);
-    const name = item?.label ?? (current === 'indexing' ? 'Indexing' : current === 'settings' ? 'Settings' : current === 'welcome' ? 'Setup' : '');
+    const item = [...mainNav(app.config), ASK_NAV, INBOX_NAV].find((n) => n.name === current);
+    const name = item?.label ?? (current === 'indexing' ? 'Indexing' : current === 'settings' ? 'Settings' : current === 'welcome' ? 'Setup' : current === 'organize' ? 'Reorganize library' : '');
     document.title = name ? `${name} · Preach It` : 'Preach It';
+  });
+
+  // What waits in the inbox (the sidebar counts it): read again when the
+  // library changed, and on coming back from Finder, Explorer or Word
+  $effect(() => {
+    void app.dataVersion;
+    if (app.ready) void refreshInbox();
   });
 
   // Move focus to the new view's heading, so keyboard and screen-reader
@@ -89,6 +101,7 @@
     startRouter('/overview');
     void start();
     initIndexer().catch((error) => console.error('Could not read the indexer status', error));
+    initMigration().catch((error) => console.error('Could not read where reorganizing the library was left', error));
     const off = bridge().onNavigateHistory((direction) => (direction === 'back' ? back() : forward()));
     return off;
   });
@@ -104,7 +117,7 @@
     if (modalOpen()) return;
 
     if (mod && !event.shiftKey && !event.altKey) {
-      const nav = mainNav(app.config).find((n) => n.shortcut === key);
+      const nav = mainNav(app.config, app.library).find((n) => n.shortcut === key);
       if (nav) {
         event.preventDefault();
         // Back to where that view was left, like its sidebar link
@@ -169,20 +182,24 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} onmouseup={mouseup} />
+<svelte:window onkeydown={keydown} onmouseup={mouseup} onfocus={() => void refreshInbox()} />
 
 {#if current === 'welcome'}
 <Welcome />
+{:else if current === 'organize'}
+<Organize />
 {:else}
 <div class="shell">
   <Sidebar bind:collapsed />
   <main class="main" id="main">
     <SchemaBanner />
+    <LibraryBanner />
     <div class="views">
       {#if visited.overview}<div class="view" data-view="overview" hidden={current !== 'overview'}><Overview active={current === 'overview'} /></div>{/if}
       {#if visited.search}<div class="view" data-view="search" hidden={current !== 'search'}><Search active={current === 'search'} /></div>{/if}
       {#if visited.scriptures}<div class="view" data-view="scriptures" hidden={current !== 'scriptures'}><Scriptures active={current === 'scriptures'} /></div>{/if}
       {#if visited.topics}<div class="view" data-view="topics" hidden={current !== 'topics'}><Topics active={current === 'topics'} /></div>{/if}
+      {#if visited.inbox}<div class="view" data-view="inbox" hidden={current !== 'inbox'}><Inbox active={current === 'inbox'} /></div>{/if}
       {#if visited.sermons}<div class="view" data-view="sermons" hidden={current !== 'sermons'}><Sermons active={current === 'sermons'} /></div>{/if}
       {#if visited.series}<div class="view" data-view="series" hidden={current !== 'series'}><Series active={current === 'series'} /></div>{/if}
       {#if visited.ask && chatOn}<div class="view" data-view="ask" hidden={current !== 'ask'}><Ask active={current === 'ask'} /></div>{/if}

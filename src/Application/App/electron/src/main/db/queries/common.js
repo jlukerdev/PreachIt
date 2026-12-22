@@ -17,6 +17,26 @@
 const ROLE_WEIGHT = { main: 3, reading: 2, supporting: 1, mention: 0 };
 const ROLES = ['main', 'reading', 'supporting', 'mention'];
 
+/** Local date as 'YYYY-MM-DD'. */
+function localToday() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * Whether a sermon is planned: its date is after today (or, without a full
+ * date, its year is after this one). Worked out at every read and never
+ * stored, so it counts as preached from the day itself on. PLANNED_SQL is
+ * the same over `s` (a v_sermons row), with :f_today from filterParams().
+ */
+const isPlanned = (date, year, today = localToday()) => (/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')
+  ? date > today
+  : year !== null && year !== undefined && year > Number(today.slice(0, 4)));
+const PLANNED_SQL = `(CASE WHEN s.preached_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      THEN s.preached_date > :f_today
+      ELSE IFNULL(s.preached_year > CAST(substr(:f_today, 1, 4) AS INTEGER), 0) END)`;
+
 /**
  * WHERE clause over `s` (a v_sermons row) applying Filters; bind the named
  * parameters from filterParams(). Reads effective (edited) date/location.
@@ -25,6 +45,7 @@ const ROLES = ['main', 'reading', 'supporting', 'mention'];
  */
 const FILTER_SQL = `(
     (:f_archived = 1 OR IFNULL(s.archived, 0) = 0)
+    AND (:f_planned IS NULL OR ${PLANNED_SQL} = :f_planned)
     AND (:f_years IS NULL OR s.preached_year IN (SELECT value FROM json_each(:f_years)))
     AND (:f_undated = 0 OR (s.preached_date IS NULL AND s.preached_year IS NULL))
     AND (:f_from IS NULL OR s.preached_date >= :f_from
@@ -99,8 +120,14 @@ function filterParams(filters) {
   const dateTo = toDate(f.dateTo, 'dateTo');
   const topicMatch = f.topicMatch === undefined || f.topicMatch === null || f.topicMatch === '' ? 'all' : f.topicMatch;
   if (topicMatch !== 'all' && topicMatch !== 'any') throw invalid('topicMatch');
+  const planned = f.planned ?? null;
+  if (planned !== null && typeof planned !== 'boolean') throw invalid('planned');
+  const today = f.today ?? localToday();
+  if (typeof today !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(today)) throw invalid('today');
   return {
     f_archived: f.includeArchived ? 1 : 0,
+    f_planned: planned === null ? null : Number(planned),
+    f_today: today,
     f_years: json(toList(f.year, 'year', toInt(1, 9999))),
     f_undated: f.undated ? 1 : 0,
     f_from: toDate(f.dateFrom, 'dateFrom'),
@@ -131,6 +158,19 @@ function sortOption(value, allowed, fallback) {
 }
 
 /**
+ * Over `ser` (a series row): the year folder of a series in a managed
+ * library ("2025/Series/Easter"), else NULL; and the name to show, with that
+ * year when another series with sermons has the same name ("Easter (2025)").
+ */
+const SERIES_YEAR_SQL = `CASE WHEN ser.folder_path GLOB '[0-9][0-9][0-9][0-9]/*/*'
+      AND lower(substr(ser.folder_path, 6, 7)) = 'series/' THEN CAST(substr(ser.folder_path, 1, 4) AS INTEGER) END`;
+const SERIES_NAME_SQL = `(ser.name || CASE
+      WHEN (${SERIES_YEAR_SQL}) IS NOT NULL
+        AND EXISTS (SELECT 1 FROM series other WHERE other.id != ser.id AND other.name = ser.name COLLATE NOCASE
+                    AND EXISTS (SELECT 1 FROM sermons WHERE series_id = other.id))
+      THEN ' (' || (${SERIES_YEAR_SQL}) || ')' ELSE '' END)`;
+
+/**
  * Sermon rows with their tags in one statement: v_sermons + series, and
  * grouped sub-queries for main texts, topics and cited books (GROUP BY
  * sermon, no per-sermon queries). `:ids` (JSON array or NULL) restricts it.
@@ -138,7 +178,7 @@ function sortOption(value, allowed, fallback) {
 const SERMON_ROWS_SQL = `
 WITH picked AS (
     SELECT s.id, s.title, s.filename, s.preached_date, s.preached_year, s.preached_location,
-           s.series_id, s.series_order, s.archived, s.edited_fields
+           s.series_id, s.series_order, s.archived, s.edited_fields, ${PLANNED_SQL} AS planned
     FROM v_sermons s
     WHERE ${FILTER_SQL}
       AND (:ids IS NULL OR s.id IN (SELECT value FROM json_each(:ids)))
@@ -166,7 +206,7 @@ tags AS (
     WHERE st.sermon_id IN (SELECT id FROM picked)
     GROUP BY st.sermon_id
 )
-SELECT p.*, ser.name AS series_name, mains.main_texts, books.book_ids, tags.topics
+SELECT p.*, ${SERIES_NAME_SQL} AS series_name, mains.main_texts, books.book_ids, tags.topics
 FROM picked p
 LEFT JOIN series ser ON ser.id = p.series_id
 LEFT JOIN mains ON mains.sermon_id = p.id
@@ -207,6 +247,7 @@ function toSermonRow(row) {
     seriesName: row.series_name ?? null,
     seriesOrder: row.series_order ?? null,
     archived: !!row.archived,
+    planned: !!row.planned,
     edited: editedFields.length > 0,
     editedFields,
     mainTexts: row.main_texts ? JSON.parse(row.main_texts) : [],
@@ -232,10 +273,11 @@ function fetchSermonRows(svc, { filters, params, ids = null } = {}) {
 /**
  * Rows for these ids, archived or not: the caller has already applied the
  * filters (e.g. in a ranking query) and only needs the row fields and tags.
+ * today: the date those filters went by (their f_today).
  * @returns {Map<number, SermonRow>}
  */
-function sermonRowsById(svc, ids) {
-  const rows = fetchSermonRows(svc, { params: filterParams({ includeArchived: true }), ids });
+function sermonRowsById(svc, ids, today) {
+  const rows = fetchSermonRows(svc, { params: filterParams({ includeArchived: true, today }), ids });
   return new Map(rows.map((r) => [r.id, r]));
 }
 
@@ -276,13 +318,6 @@ function rowComparator(sort) {
   }
 }
 
-/** Local date as 'YYYY-MM-DD'. */
-function localToday() {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 module.exports = {
   EFFECTIVE_KIND,
   MAX_NAME_LENGTH,
@@ -290,6 +325,8 @@ module.exports = {
   ROLES,
   FILTER_SQL,
   SERMON_ROWS_SQL,
+  SERIES_NAME_SQL,
+  SERIES_YEAR_SQL,
   asciiLower,
   filterParams,
   intOption,
@@ -304,4 +341,6 @@ module.exports = {
   byText,
   rowComparator,
   localToday,
+  isPlanned,
+  PLANNED_SQL,
 };

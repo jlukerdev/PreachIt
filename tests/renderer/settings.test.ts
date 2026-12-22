@@ -9,6 +9,7 @@ import Settings from '../../src/Application/App/electron/src/renderer/views/Sett
 import LibraryState from '../../src/Application/App/electron/src/renderer/views/LibraryState.svelte';
 import { app } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
 import { route, startRouter } from '../../src/Application/App/electron/src/renderer/lib/router.svelte';
+import { dialogs, settleConfirm } from '../../src/Application/App/electron/src/renderer/lib/stores/dialogs.svelte';
 import { settingsPage } from '../../src/Application/App/electron/src/renderer/lib/settings-tabs';
 import type { AppConfig } from '../../src/Application/App/electron/src/renderer/lib/types';
 
@@ -19,7 +20,7 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     hasApiKey: true, apiKeyHint: '1234', apiKeyStorage: 'keychain', apiKeyUnreadable: false,
     sermonFolder: '/Users/me/Sermons', databaseLocation: '/Users/me/.sermon-index/sermon_index.db',
     lastIndexTime: null, version: '1.0.0', enableClaudeIntegration: true, claudeModel: 'claude-haiku-4-5',
-    libraryFolders: [], theme: 'dark', setupComplete: true, enableChat: false, chatModel: 'claude-opus-5-5',
+    theme: 'dark', setupComplete: true, enableChat: false, chatModel: 'claude-opus-5-5',
     examineModel: 'claude-haiku-5-5',
     ...overrides,
   };
@@ -31,7 +32,17 @@ const api = {
   getPromptTemplate: vi.fn(async () => 'Analyze {text}'),
   getDefaultPromptTemplate: vi.fn(async () => 'Analyze {text}'),
   savePromptTemplate: vi.fn(async (_text: string) => true),
-  getSubfolders: vi.fn(async () => []),
+  selectFolder: vi.fn(async () => '/Users/me/Other'),
+  inspectLibraryFolder: vi.fn(async (folder: string): Promise<unknown> => ({ success: true, data: { kind: 'library', folder, sermons: 3 } })),
+  openLibrary: vi.fn(async (folder: string) => ({ success: true, data: { ...app.config, sermonFolder: folder, databaseLocation: `${folder}/sermon_index.db` } })),
+  libraryStatus: vi.fn(async () => ({ success: true, data: { kind: 'managed', folder: '/Users/me/Other', problem: null, inboxRecreated: false } })),
+  database: {
+    isConnected: vi.fn(async () => true),
+    schemaStatus: vi.fn(async () => ({ success: true, data: { version: 9, required: 9, needsUpgrade: false, newerThanApp: false } })),
+    lastIndexed: vi.fn(async () => ({ success: true, data: null })),
+  },
+  libraryBackups: vi.fn(async (): Promise<unknown> => ({ success: true, data: { available: false, backups: [] } })),
+  restoreBackup: vi.fn(async (_id: string): Promise<unknown> => ({ success: true, data: { problems: [] } })),
   getIndexerStatus: vi.fn(async () => ({ running: false, migrateOnly: false })),
   chat: { count: vi.fn(async () => ({ success: true, data: 0 })) },
   v2: {
@@ -59,6 +70,7 @@ beforeEach(() => {
   (window as unknown as { electronAPI: unknown }).electronAPI = ipcLike(api);
   Object.assign(app, {
     ready: true, initError: null, databaseError: null, connected: true,
+    library: { kind: 'old', folder: '/Users/me/Sermons', problem: null, inboxRecreated: false },
     schema: { version: 9, required: 9, needsUpgrade: false, newerThanApp: false },
     info: { platform: 'darwin', version: '2.5.1', schemaRequired: 9 }, config: config(),
   });
@@ -70,7 +82,7 @@ describe('settingsPage', () => {
     expect(settingsPage('library')).toEqual({ kind: 'tab', name: 'library' });
     expect(settingsPage('ai')).toEqual({ kind: 'tab', name: 'ai' });
     expect(settingsPage('topics')).toEqual({ kind: 'subpage', name: 'topics' });
-    expect(settingsPage('layout')).toEqual({ kind: 'subpage', name: 'layout' });
+    expect(settingsPage('locations')).toEqual({ kind: 'subpage', name: 'locations' });
     expect(settingsPage('nonsense')).toEqual({ kind: 'tab', name: 'general' });
   });
 });
@@ -106,17 +118,37 @@ describe('Settings tabs', () => {
     expect(screen.getByRole('textbox', { name: 'Sermon folder' })).toBeTruthy();
   });
 
-  it('Library holds the folder and database, and summarises layout, topics and locations with links to their pages', async () => {
+  it('Library holds an older library’s folder and database, and summarises topics and locations with links to their pages', async () => {
     await goTo('#/settings/library');
     render(Settings, { active: true });
     expect(screen.getByRole('textbox', { name: 'Sermon folder' })).toBeTruthy();
-    expect(screen.getByRole('textbox', { name: 'Database file' })).toBeTruthy();
+    expect(screen.getByText('Its database is /Users/me/.sermon-index/sermon_index.db.')).toBeTruthy();
     expect(await screen.findByText(/12 topics in 2 groups/)).toBeTruthy();
     expect(screen.getByText('3 to review')).toBeTruthy();
     expect(await screen.findByText(/2 locations/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Manage topics' }).getAttribute('href')).toBe('#/settings/topics');
     expect(screen.getByRole('link', { name: 'Manage locations' }).getAttribute('href')).toBe('#/settings/locations');
-    expect((await screen.findByRole('link', { name: 'Series folders and layout' })).getAttribute('href')).toBe('#/settings/layout');
+    expect(screen.queryByRole('link', { name: /layout/i })).toBeNull();
+  });
+
+  it('an older library’s moved documents are found again without touching its database', async () => {
+    await goTo('#/settings/library');
+    render(Settings, { active: true });
+    await fireEvent.click(screen.getByRole('button', { name: 'Choose…' }));
+    await waitFor(() => expect(api.updateConfig).toHaveBeenCalledWith({ sermonFolder: '/Users/me/Other' }));
+    expect(api.openLibrary).not.toHaveBeenCalled();
+  });
+
+  it('another library is opened by its folder alone; a managed one has no layout or database to set', async () => {
+    await goTo('#/settings/library');
+    render(Settings, { active: true });
+    await fireEvent.click(screen.getByRole('button', { name: 'Open or create…' }));
+    await waitFor(() => expect(api.openLibrary).toHaveBeenCalledWith('/Users/me/Other'));
+    const folder = (await screen.findByRole('textbox', { name: 'Library folder' })) as HTMLInputElement;
+    expect(folder.value).toBe('/Users/me/Other');
+    expect(screen.queryByText(/Its database is/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /layout/i })).toBeNull();
+    expect(api.updateConfig).not.toHaveBeenCalled();
   });
 
   it('arrow keys move through the tabs without adding history; a click adds it', async () => {
@@ -157,9 +189,45 @@ describe('Settings tabs', () => {
 
 describe('ways into Settings', () => {
   it('the library screens’ Open Settings goes to the Library tab', async () => {
-    Object.assign(app, { connected: false, schema: null });
+    Object.assign(app, { connected: false, schema: null, library: null });
     await goTo('#/sermons');
     render(LibraryState, { children: (() => {}) as never });
     expect(screen.getByRole('link', { name: 'Open Settings' }).getAttribute('href')).toBe('#/settings/library');
+  });
+});
+
+describe('Library backups', () => {
+  const backups = [
+    { id: 'b2', createdAt: '2026-01-06T15:00:00.000Z', reason: 'reindex', size: 10 },
+    { id: 'b1', createdAt: '2026-01-05T15:00:00.000Z', reason: 'daily', size: 10 },
+  ];
+
+  it('are not shown for a library whose files the app does not manage', async () => {
+    await goTo('#/settings/library');
+    render(Settings, { active: true });
+    await waitFor(() => expect(api.libraryBackups).toHaveBeenCalled());
+    await tick();
+    expect(screen.queryByRole('heading', { name: 'Backups' })).toBeNull();
+  });
+
+  it('restores the chosen one, once confirmed', async () => {
+    api.libraryBackups.mockResolvedValue({ success: true, data: { available: true, backups } });
+    await goTo('#/settings/library');
+    render(Settings, { active: true });
+    const select = (await screen.findByRole('combobox', { name: 'Backup' })) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.text)).toEqual([
+      expect.stringMatching(/before a full re-index$/), expect.stringMatching(/daily$/)]);
+    await fireEvent.change(select, { target: { value: 'b1' } });
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Restore…' }));
+    expect(dialogs.current?.danger).toBe(true);
+    settleConfirm(false);
+    await tick();
+    expect(api.restoreBackup).not.toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Restore…' }));
+    settleConfirm(true);
+    await waitFor(() => expect(api.restoreBackup).toHaveBeenCalledWith('b1'));
+    api.libraryBackups.mockResolvedValue({ success: true, data: { available: false, backups: [] } });
   });
 });

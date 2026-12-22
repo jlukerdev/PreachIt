@@ -16,7 +16,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateConfig: (changes) => ipcRenderer.invoke('update-config', changes),
   getAppInfo: () => ipcRenderer.invoke('get-app-info'),
   selectFolder: (title) => ipcRenderer.invoke('select-folder', title),
-  selectFile: (title, filters) => ipcRenderer.invoke('select-file', title, filters),
   
   // Claude model list (from the Anthropic Models API)
   listClaudeModels: (apiKey) => ipcRenderer.invoke('list-claude-models', apiKey),
@@ -27,16 +26,39 @@ contextBridge.exposeInMainWorld('electronAPI', {
   savePromptTemplate: (promptText) => ipcRenderer.invoke('save-prompt-template', promptText),
   resetPromptTemplate: () => ipcRenderer.invoke('reset-prompt-template'),
   
-  // The sermon folder and database files ({success, data|error})
+  // The library folder ({success, data|error}). open and create resolve with
+  // the settings as saved
   libraryChanges: () => ipcRenderer.invoke('library-changes'),
-  inspectSermonFolder: (folder, layout) => ipcRenderer.invoke('inspect-sermon-folder', folder, layout),
-  inspectDatabase: (file) => ipcRenderer.invoke('inspect-database', file),
-  // Save dialog for a new database file: the chosen path, or null
-  chooseNewDatabase: (defaultFolder) => ipcRenderer.invoke('choose-new-database', defaultFolder),
+  libraryStatus: () => ipcRenderer.invoke('library-status'),
+  inspectLibraryFolder: (folder) => ipcRenderer.invoke('inspect-library-folder', folder),
+  openLibrary: (folder) => ipcRenderer.invoke('open-library', folder),
+  createLibrary: (folder) => ipcRenderer.invoke('create-library', folder),
+
+  // Reorganizing an older library, or a folder of sermons, by copying it into
+  // a new folder ({success, data|error}). prepare and copy resolve once
+  // started; what they do comes as onMigrationChanged
+  migration: {
+    status: () => ipcRenderer.invoke('migration:status'),
+    begin: (folder) => ipcRenderer.invoke('migration:begin', folder),
+    setLayout: (layout) => ipcRenderer.invoke('migration:setLayout', layout),
+    refresh: (keep) => ipcRenderer.invoke('migration:refresh', keep),
+    prepare: (claude) => ipcRenderer.invoke('migration:prepare', claude),
+    plan: () => ipcRenderer.invoke('migration:plan'),
+    decide: (changes) => ipcRenderer.invoke('migration:decide', changes),
+    setTarget: (folder) => ipcRenderer.invoke('migration:setTarget', folder),
+    copy: (signature) => ipcRenderer.invoke('migration:copy', signature),
+    stop: () => ipcRenderer.invoke('migration:stop'),
+    back: () => ipcRenderer.invoke('migration:back'),
+    discard: () => ipcRenderer.invoke('migration:discard'),
+    show: (which) => ipcRenderer.invoke('migration:show', which)
+  },
+  onMigrationChanged: (callback) => subscribe('migration-changed', callback),
+
+  // Database backups of a library whose files the app manages
+  libraryBackups: () => ipcRenderer.invoke('library-backups'),
+  restoreBackup: (id) => ipcRenderer.invoke('restore-backup', id),
 
   // Folder management
-  getSubfolders: (basePath) => ipcRenderer.invoke('get-subfolders', basePath),
-  updateLibraryMarkers: (options) => ipcRenderer.invoke('update-library-markers', options),
 
   // Sermon documents (by sermon id)
   openDocument: (sermonId) => ipcRenderer.invoke('open-document', sermonId),
@@ -48,16 +70,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getIndexerStatus: () => ipcRenderer.invoke('get-indexer-status'),
   // Upgrade the open database's schema (runs the indexer with migrateOnly)
   upgradeDatabase: () => ipcRenderer.invoke('upgrade-database'),
-  // First-run setup: store the library layout, creating the database if
-  // needed ({success, data: {saved, layout} | {started}}; started: wait for
-  // indexer-complete)
-  storeLibraryLayout: (layout) => ipcRenderer.invoke('store-library-layout', layout),
 
   // Event listeners (each returns an unsubscribe function)
   onIndexerOutput: (callback) => subscribe('indexer-output', callback),
   onIndexerError: (callback) => subscribe('indexer-error', callback),
   onIndexerComplete: (callback) => subscribe('indexer-complete', callback),
-  // The open database changed: {reason: 'config'|'indexed'|'upgrade'|'replaced', connected}
+  // The open database changed: {reason: 'config'|'indexed'|'upgrade'|'replaced'|'restored', connected}
   onDatabaseChanged: (callback) => subscribe('db-changed', callback),
   // Mouse back/forward buttons and swipes: 'back' | 'forward'
   onNavigateHistory: (callback) => subscribe('navigate-history', callback),
@@ -68,6 +86,35 @@ contextBridge.exposeInMainWorld('electronAPI', {
     isConnected: () => ipcRenderer.invoke('db-is-connected'),
     schemaStatus: () => ipcRenderer.invoke('db-schema-status'),
     lastIndexed: () => ipcRenderer.invoke('db-last-indexed')
+  },
+
+  // The inbox of a managed library ({success, data|error}): what waits in it,
+  // what to suggest for one, where it would go, filing it or setting it aside,
+  // and taking that back
+  inbox: {
+    list: () => ipcRenderer.invoke('inbox:list'),
+    suggest: (id, document) => ipcRenderer.invoke('inbox:suggest', id, document),
+    destination: (request) => ipcRenderer.invoke('inbox:destination', request),
+    file: (request) => ipcRenderer.invoke('inbox:file', request),
+    aside: (id) => ipcRenderer.invoke('inbox:aside', id),
+    undo: (undoId) => ipcRenderer.invoke('inbox:undo', undoId),
+    show: (which) => ipcRenderer.invoke('inbox:show', which)
+  },
+
+  // Filed sermons of a managed library ({success, data|error}): the extra
+  // files of a sermon or series (kind: 'sermon' | 'series'), moving a sermon,
+  // renaming a series; the *Destination ones only say what would happen
+  files: {
+    ofSermon: (sermonId) => ipcRenderer.invoke('sermons:files', sermonId),
+    ofSeries: (seriesId) => ipcRenderer.invoke('series:files', seriesId),
+    open: (kind, id, name) => ipcRenderer.invoke('files:open', kind, id, name),
+    reveal: (kind, id, name) => ipcRenderer.invoke('files:reveal', kind, id, name),
+    addToSermon: (sermonId) => ipcRenderer.invoke('sermons:addFiles', sermonId),
+    moveForm: (sermonId) => ipcRenderer.invoke('sermons:moveForm', sermonId),
+    moveDestination: (request) => ipcRenderer.invoke('sermons:moveDestination', request),
+    moveSermon: (request) => ipcRenderer.invoke('sermons:move', request),
+    renameDestination: (seriesId, name) => ipcRenderer.invoke('series:renameDestination', seriesId, name),
+    renameSeries: (seriesId, name) => ipcRenderer.invoke('series:rename', seriesId, name)
   },
 
   // Ask your library: the chat ({success, data|error}). send is refused
@@ -132,13 +179,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     mergeLocations: (names, into) => ipcRenderer.invoke('locations:merge', names, into),
     separateLocation: (alias) => ipcRenderer.invoke('locations:separate', alias),
     dismissLocationSuggestion: (names) => ipcRenderer.invoke('locations:dismiss', names),
-    // The library layout: the stored one, a suggestion and a preview for a
-    // folder, what applying one would change (read-only); save (a write)
-    getLayout: () => ipcRenderer.invoke('layout:get'),
+    // How a folder to reorganize is laid out: a suggestion, and a preview of one (read-only)
     suggestLayout: (folder) => ipcRenderer.invoke('layout:suggest', folder),
-    previewLayout: (folder, layout, options) => ipcRenderer.invoke('layout:preview', folder, layout, options),
-    layoutDiff: (layout) => ipcRenderer.invoke('layout:diff', layout),
-    saveLayout: (layout) => ipcRenderer.invoke('layout:save', layout)
+    previewLayout: (folder, layout, options) => ipcRenderer.invoke('layout:preview', folder, layout, options)
   },
 
   // Topic consolidation proposal beside the open database ({success, data|error})

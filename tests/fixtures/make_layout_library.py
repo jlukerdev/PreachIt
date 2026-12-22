@@ -1,5 +1,5 @@
 """Build a small sermon library on disk and index it, for the layout tests in
-tests/js (layout:diff against --reapply-layout).
+tests/js and tests/acceptance.
 
 Writes Word documents to a `docs` folder beside the database, marks two
 series folders with .library files, and indexes the folder in markers mode

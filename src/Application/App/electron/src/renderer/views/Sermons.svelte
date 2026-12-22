@@ -1,7 +1,7 @@
 <!--
   Sermons: every sermon in a sortable table, filtered on the client, with the
   selected sermon's details in a pane on the right (#/sermons?id=12).
-  Links can pre-filter it: ?topic=, ?location=, ?series=, ?book=, ?year=.
+  Links can pre-filter it: ?topic=, ?location=, ?series=, ?book=, ?year=, ?when=preached|planned.
 -->
 <script lang="ts">
   import FileText from '@lucide/svelte/icons/file-text';
@@ -80,6 +80,7 @@
     if (q.series) preset.seriesId = Number(q.series) || null;
     if (q.book) preset.bookId = Number(q.book) || null;
     if (q.year) preset.year = Number(q.year) || null;
+    if (q.when === 'preached' || q.when === 'planned') preset.when = q.when;
     if (Object.keys(preset).length) {
       filter = { ...EMPTY_FILTER, ...preset };
       navigate('/sermons', { query: { id: q.id }, replace: true });
@@ -87,7 +88,9 @@
   });
 
   const visible = $derived(sortSermons(filterSermons(rows, filter), sortKey, sortDir));
-  const options = $derived(filterOptions(rows, filter.includeArchived));
+  const options = $derived(filterOptions(rows, filter.includeArchived, filter.when));
+  // (nothing to tell apart in a library without planned sermons)
+  const showWhen = $derived(filter.when !== null || rows.some((r) => r.planned));
   const bookName = $derived(new Map(books.map((b) => [b.id, b.name])));
   const filtersOn = $derived(activeFilterCount(filter));
   const shownCount = $derived(filter.includeArchived ? rows.length : rows.filter((r) => !r.archived).length);
@@ -149,6 +152,8 @@
   const yearOptions = $derived([
     { value: '', label: 'All years' },
     ...options.years.map((y) => ({ value: String(y.value), label: `${y.value} (${y.count})` })),
+    // The chosen year stays listed when the other menus leave it none, so it's seen to be on
+    ...(filter.year !== null && !options.years.some((y) => y.value === filter.year) ? [{ value: String(filter.year), label: `${filter.year} (0)` }] : []),
   ]);
 </script>
 
@@ -179,6 +184,19 @@
         options={yearOptions}
         onchange={(v) => (filter.year = v ? Number(v) : null)}
       />
+      {#if showWhen}
+        <Select
+          label="Preached or planned"
+          hideLabel
+          value={filter.when ?? ''}
+          options={[
+            { value: '', label: 'Preached and planned' },
+            { value: 'preached', label: 'Preached' },
+            { value: 'planned', label: 'Planned' },
+          ]}
+          onchange={(v) => (filter.when = v === 'preached' || v === 'planned' ? v : null)}
+        />
+      {/if}
       <div class="combo">
         <Combobox
           label="Location"
@@ -259,6 +277,7 @@
                 {:else if column.key === 'title'}
                   <span class="title-cell">
                     <span class="title">{row.title || row.filename}</span>
+                    {#if row.planned}<Badge kind="info" title="Its date is still to come">Planned</Badge>{/if}
                     {#if row.archived}<Badge kind="warning">Archived</Badge>{/if}
                     {#if row.edited}<Badge kind="accent" title="Edited in Preach It">Edited</Badge>{/if}
                   </span>

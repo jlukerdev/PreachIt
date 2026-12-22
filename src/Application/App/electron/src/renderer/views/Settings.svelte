@@ -2,16 +2,13 @@
   Settings: three tabs, saved as you go (each change is saved on its own and
   confirmed with a toast). The tab is in the address: #/settings/general
   (also #/settings), #/settings/library and #/settings/ai. The Library tab
-  summarises the library's own pages, #/settings/layout (LayoutSettings:
-  series folders, written to disk, are its "I mark series folders myself"
-  choice), #/settings/topics (TopicSettings) and #/settings/locations
-  (LocationSettings), whose breadcrumbs lead back to it.
+  summarises the library's own pages, #/settings/topics (TopicSettings) and
+  #/settings/locations (LocationSettings), whose breadcrumbs lead back to it.
 -->
 <script lang="ts">
   import Moon from '@lucide/svelte/icons/moon';
   import Sun from '@lucide/svelte/icons/sun';
   import Monitor from '@lucide/svelte/icons/monitor';
-  import FilePlus from '@lucide/svelte/icons/file-plus';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import TopBar from '../lib/shell/TopBar.svelte';
@@ -27,34 +24,32 @@
   import InlineAlert from '../lib/components/InlineAlert.svelte';
   import LoadError from '../lib/components/LoadError.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
-  import LayoutSettings from './LayoutSettings.svelte';
-  import SeriesFolders from '../lib/domain/SeriesFolders.svelte';
+  import LibraryBackups from '../lib/domain/LibraryBackups.svelte';
   import ApiKeyField from '../lib/domain/ApiKeyField.svelte';
   import ShortcutsDialog from '../lib/shell/ShortcutsDialog.svelte';
   import TopicSettings from './TopicSettings.svelte';
   import LocationSettings from './LocationSettings.svelte';
   import { bridge, chats, db } from '../lib/api';
   import { chatOffMessage, chatStatus } from '../lib/chat';
-  import { app, canQuery, updateConfig } from '../lib/stores/app.svelte';
+  import { adoptConfig, app, canQuery, updateConfig } from '../lib/stores/app.svelte';
   import { href, navigate, route } from '../lib/router.svelte';
   import { indexer } from '../lib/stores/indexer.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
-  import { pathPlaceholders, plural } from '../lib/format';
-  import { chooseExistingDatabase, chooseNewDatabase } from '../lib/database-files';
-  import { presetOf, PRESETS } from '../lib/layout';
-  import { settingsPage, SETTINGS_TABS, type SettingsTab } from '../lib/settings-tabs';
-  import type { ClaudeModel, ConfigChanges, LayoutInfo, LocationVocabulary, Theme, TopicVocabulary } from '../lib/types';
+  import { plural } from '../lib/format';
+  import { chooseLibraryFolder, type ChosenLibrary } from '../lib/library-folder';
+  import { migration, organizeFolder } from '../lib/stores/migration.svelte';
+  import { settingsPage, SETTINGS_TABS, type SettingsSubpage, type SettingsTab } from '../lib/settings-tabs';
+  import type { ClaudeModel, ConfigChanges, LocationVocabulary, Theme, TopicVocabulary } from '../lib/types';
 
   let { active }: { active: boolean } = $props();
 
   const config = $derived(app.config);
-  const placeholders = $derived(pathPlaceholders(app.info?.platform, app.info?.homeDir));
   const busy = $derived(indexer.running);
   const BUSY = 'Unavailable while the indexer is running';
 
   // ---- Which page and tab: kept while another view shows, so Settings is as it was left
-  let subpage = $state<'topics' | 'locations' | 'layout' | null>(null);
+  let subpage = $state<SettingsSubpage | null>(null);
   let tab = $state<SettingsTab>('general');
   $effect(() => {
     if (route.name !== 'settings') return;
@@ -88,47 +83,32 @@
   ];
   let shortcutsOpen = $state(false);
 
-  // ---- Library: sermon folder (series folders: SeriesFolders)
+  // ---- Library: the library folder
+  const old = $derived(app.library?.kind === 'old');
+  const organizing = $derived(!!migration.status && migration.status.step !== 'done');
+  let choosing = $state(false);
+  let refused = $state<Extract<ChosenLibrary, { kind: 'refused' }> | null>(null);
+  async function chooseLibrary() {
+    choosing = true;
+    refused = null;
+    try {
+      const chosen = await chooseLibraryFolder();
+      if (chosen?.kind === 'refused') refused = chosen;
+      else if (chosen) toast.success(chosen.kind === 'created' ? 'Library created' : 'Library opened');
+    } finally {
+      choosing = false;
+    }
+  }
+
+  // An older library's documents have moved: its database is kept apart from them
   async function chooseSermonFolder() {
     const folder = await bridge().selectFolder('Choose your sermon folder');
     if (!folder || folder === config?.sermonFolder) return;
     await save({ sermonFolder: folder }, 'Sermon folder saved');
   }
 
-  // ---- Library: database, open an existing file or start a new one
-  async function openDatabase() {
-    const file = await chooseExistingDatabase();
-    if (file && file !== config?.databaseLocation) await save({ databaseLocation: file }, 'Library database opened');
-  }
-
-  async function newDatabase() {
-    const file = await chooseNewDatabase(config?.sermonFolder);
-    if (file && file !== config?.databaseLocation) {
-      await save({ databaseLocation: file }, 'Database location saved: the next index run creates it');
-    }
-  }
-
-  // ---- Library: the summaries of layout, topics and locations (their pages are subpages)
+  // ---- Library: the summaries of topics and locations (their pages are subpages)
   const libraryShown = $derived(active && !subpage && tab === 'library');
-  let layoutSummary = $state<LayoutInfo | null>(null);
-  let layoutSummaryError = $state<string | null>(null);
-  $effect(() => {
-    void app.dataVersion;
-    if (!libraryShown || !canQuery()) return;
-    db.getLayout()
-      .then((v) => {
-        layoutSummary = v;
-        layoutSummaryError = null;
-      })
-      .catch((e: Error) => {
-        layoutSummary = null;
-        layoutSummaryError = e.message;
-      });
-  });
-  const layoutLabel = $derived(
-    layoutSummary?.layout ? (PRESETS.find((p) => p.id === presetOf(layoutSummary!.layout!))?.label ?? 'Custom') : null,
-  );
-
   let topicSummary = $state<TopicVocabulary | null>(null);
   let topicSummaryError = $state<string | null>(null);
   $effect(() => {
@@ -354,61 +334,70 @@
 {/snippet}
 
 {#snippet library()}
-  <Card title="Files" id="files" description="The folder of sermon documents, and the database file the index is kept in.">
-    <TextField label="Sermon folder" value={config!.sermonFolder} readonly placeholder={placeholders.folder} mono>
-      {#snippet trailing()}
-        <Button icon={FolderOpen} disabled={busy} title={busy ? BUSY : undefined} onclick={chooseSermonFolder}>Choose…</Button>
-      {/snippet}
-    </TextField>
-    <div class="subsection">
-      <TextField label="Database file" value={config!.databaseLocation} readonly placeholder={placeholders.database} mono>
+  <Card
+    title="Library folder"
+    id="files"
+    description={old ? 'The folder of sermon documents this library was made from.' : 'Everything is in this folder: your sermons, the Inbox and the library database.'}
+  >
+    {#if old}
+      <TextField label="Sermon folder" value={config!.sermonFolder} readonly placeholder="No folder chosen" mono>
         {#snippet trailing()}
-          <Button icon={FolderOpen} disabled={busy} title={busy ? BUSY : undefined} onclick={openDatabase}>Open…</Button>
-          <Button icon={FilePlus} disabled={busy} title={busy ? BUSY : undefined} onclick={newDatabase}>New…</Button>
+          <Button icon={FolderOpen} disabled={busy} title={busy ? BUSY : undefined} onclick={chooseSermonFolder}>Choose…</Button>
         {/snippet}
       </TextField>
-      <p class="setting-hint">
-        {#if app.connected && app.schema}
-          Open · schema version {app.schema.version}{#if app.schema.needsUpgrade} (needs an upgrade to {app.schema.required}){/if}.
+      <p class="setting-hint">Its database is {config!.databaseLocation}.</p>
+      <div class="setting divided">
+        <div>
+          <p class="setting-label">Reorganize library</p>
+          <p class="setting-hint">Copies your sermons into a new folder, by year and series, so new ones can be filed from an Inbox. This library isn’t changed.</p>
+        </div>
+        {#if organizing}
+          <Button href="#/organize">Continue</Button>
         {:else}
-          No database at this location yet: the first index run creates it.
+          <Button disabled={busy || migration.starting || !!app.library?.problem} title={busy ? BUSY : undefined} onclick={() => organizeFolder()}>{migration.starting ? 'Looking at it…' : 'Reorganize…'}</Button>
         {/if}
-        It can live in a synced folder such as OneDrive, so another computer can open it too.
-      </p>
-    </div>
+      </div>
+      <div class="setting divided">
+        <div>
+          <p class="setting-label">Another library</p>
+          <p class="setting-hint">Open a library in the new structure, or start one in an empty folder. This one isn’t changed, and you can come back to it here.</p>
+        </div>
+        <Button icon={FolderOpen} disabled={busy || choosing} title={busy ? BUSY : undefined} onclick={chooseLibrary}>Open or create…</Button>
+      </div>
+    {:else}
+      <TextField label="Library folder" value={config!.sermonFolder} readonly placeholder="No library chosen" mono>
+        {#snippet trailing()}
+          <Button icon={FolderOpen} disabled={busy || choosing} title={busy ? BUSY : undefined} onclick={chooseLibrary}>Open or create…</Button>
+        {/snippet}
+      </TextField>
+      <p class="setting-hint">Choose another library, or an empty folder to start a new one. In a synced folder such as OneDrive, another computer can open the same library: use it on one computer at a time.</p>
+    {/if}
+    {#if app.library?.problem}
+      <InlineAlert kind="warning" title={app.library.problem === 'folder-missing' ? 'This folder isn’t there' : 'The library database isn’t there'}>
+        If it is synced, it may not have arrived yet.
+      </InlineAlert>
+    {/if}
+    {#if organizing && !old}
+      <InlineAlert kind="info" title="A library is being reorganized">
+        {migration.status!.folder}
+        {#snippet actions()}<Button size="sm" href="#/organize">Continue</Button>{/snippet}
+      </InlineAlert>
+    {/if}
+    {#if refused}
+      <InlineAlert kind="warning" live title={refused.title}>
+        {refused.message}
+        {#snippet actions()}
+          {#if refused?.organize && !organizing}
+            {@const folder = refused.organize}
+            <Button size="sm" disabled={busy || migration.starting} onclick={() => organizeFolder(folder)}>Copy into a new library…</Button>
+          {/if}
+        {/snippet}
+      </InlineAlert>
+    {/if}
   </Card>
 
-  <Card title="Organize" id="organize" description="How the library is arranged, and the names it uses for topics and places.">
+  <Card title="Organize" id="organize" description="The names the library uses for topics and places.">
     <div class="setting">
-      <div>
-        <p class="setting-label">Layout{#if layoutLabel}: {layoutLabel}{/if}</p>
-        <p class="setting-hint">
-          {#if !canQuery()}
-            {app.connected ? 'The layout can be changed once the database is upgraded. Series are the folders you mark below.' : 'No database yet: series are the folders you mark below.'}
-          {:else if layoutSummaryError}
-            Couldn’t load the layout: {layoutSummaryError}
-          {:else if layoutSummary?.error}
-            The stored layout can’t be used: choose another.
-          {:else if layoutSummary?.layout?.mode === 'markers'}
-            Series are the folders you mark with a .library file.
-          {:else if layoutSummary}
-            Places, years and series come from your folders{layoutSummary.layout?.filename.date ? ', dates from the file names' : ''}.
-          {/if}
-        </p>
-      </div>
-      {#if canQuery()}
-        <Button href={href('/settings/layout')}>{layoutSummary?.layout?.mode === 'markers' ? 'Series folders and layout' : 'Change layout'}</Button>
-      {/if}
-    </div>
-    {#if !canQuery()}
-      <!-- With no database yet (or one to upgrade), series folders can still be marked: they are only files -->
-      <div class="subsection">
-        <p class="setting-label">Series folders</p>
-        <SeriesFolders folder={config!.sermonFolder} {active} />
-      </div>
-    {/if}
-
-    <div class="setting divided">
       <div>
         <p class="setting-label">Topics</p>
         <p class="setting-hint">
@@ -448,6 +437,8 @@
       <Button href={href('/settings/locations')}>Manage locations</Button>
     </div>
   </Card>
+
+  <LibraryBackups active={libraryShown} />
 {/snippet}
 
 {#snippet ai()}
@@ -546,8 +537,6 @@
   <TopicSettings {active} />
 {:else if subpage === 'locations'}
   <LocationSettings {active} />
-{:else if subpage === 'layout'}
-  <LayoutSettings {active} />
 {:else}
 <div class="view">
   <TopBar title="Settings" />
@@ -612,11 +601,6 @@
   .setting-hint {
     font-size: var(--text-12);
     color: var(--text-tertiary);
-  }
-  .subsection {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
   }
   .row-actions {
     display: flex;

@@ -12,12 +12,14 @@ from pathlib import Path
 import pytest
 
 import library_layout as L
+import search_index
+import sermon_files
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "layout_cases.json"
 DATA = json.loads(FIXTURE.read_text(encoding="utf-8"))
 LAYOUTS = {name: L.validate(layout) for name, layout in DATA["layouts"].items()}
-DEFAULTS = {"indexed": True, "series": None, "location": None, "year": None, "date": None,
-            "title": None, "order": None, "warnings": []}
+DEFAULTS = {"indexed": True, "series": None, "location": None, "year": None, "seriesYear": False,
+            "date": None, "title": None, "order": None, "warnings": []}
 
 
 def expected(case):
@@ -35,6 +37,20 @@ def test_resolve(case):
 def test_invalid_layouts_are_refused(case):
     with pytest.raises(L.LayoutError):
         L.validate(case["layout"])
+
+
+def test_document_types_and_names():
+    assert list(sermon_files.EXTENSIONS) == DATA["documentTypes"]
+    # Every type can be read
+    assert set(search_index.READERS) == set(sermon_files.EXTENSIONS)
+    for name, stem in DATA["documentNames"]:
+        assert sermon_files.is_document_name(name) == (stem is not None), name
+        assert sermon_files.document_stem(name) == (name if stem is None else stem)
+
+
+def test_a_document_of_no_known_type_is_an_error(tmp_path):
+    with pytest.raises(ValueError, match="No reader for .pages"):
+        search_index.read_document(tmp_path / "a.pages")
 
 
 def test_defaults_are_filled_in():
@@ -70,6 +86,29 @@ def test_resolve_stored(case):
 def test_date_ordered(case):
     members = [tuple(m) for m in case["members"]]
     assert {str(k): v for k, v in L.date_ordered(members).items()} == case["expect"]
+
+
+@pytest.mark.parametrize("case", DATA["managedOrder"], ids=lambda c: c["note"])
+def test_managed_order(case):
+    members = [tuple(m) for m in case["members"]]
+    assert {str(k): v for k, v in L.managed_order(members).items()} == case["expect"]
+
+
+@pytest.mark.parametrize("case", DATA["managedScan"], ids=lambda c: c["note"])
+def test_managed_scan(tmp_path, case):
+    tree(tmp_path, case["files"])
+    documents, not_indexed = L.scan(tmp_path, LAYOUTS["managed"])
+    assert sorted(d.relative for d in documents) == sorted(case["indexed"])
+    by_path = lambda e: e["path"]  # noqa: E731
+    assert sorted(not_indexed, key=by_path) == sorted(case["notIndexed"], key=by_path)
+
+
+def test_the_preferred_type_is_the_sermon(monkeypatch):
+    monkeypatch.setattr(sermon_files, "EXTENSIONS", (".docx", ".pdf"))
+    monkeypatch.setattr(L, "EXTENSIONS", (".docx", ".pdf"))
+    assert L.sermon_in_folder("Pardon Me", ["Pardon Me.pdf", "Pardon Me.docx", "x.docx"]) == "Pardon Me.docx"
+    assert L.sermon_in_folder("Pardon Me", ["Pardon Me.pdf", "x.docx"]) == "Pardon Me.pdf"
+    assert L.sermon_in_folder("Pardon Me", ["a.pdf", "x.docx"]) is None
 
 
 def tree(root, files):
@@ -114,7 +153,6 @@ def test_stored_layout():
         L.get_layout(conn)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="a backslash can't be in a Windows file name")
 @pytest.mark.skipif(os.name == "nt", reason="symbolic links and pipes")
 def test_collect_skips_broken_links_and_pipes(tmp_path):
     # As the app's scan: and reading a pipe would never end
@@ -127,6 +165,7 @@ def test_collect_skips_broken_links_and_pipes(tmp_path):
     assert L.marked_folders(tmp_path) == set()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="a backslash can't be in a Windows file name")
 def test_collect_backslash_names_and_symbolic_links(tmp_path):
     tree(tmp_path, ["Root 8\\28.docx", "Back\\slash/.library", "Back\\slash/b.docx", "Real/c.docx", "target.docx"])
     (tmp_path / "link.docx").symlink_to(tmp_path / "target.docx")

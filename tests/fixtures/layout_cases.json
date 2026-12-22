@@ -1,5 +1,5 @@
 {
-  "description": "Shared library layout cases, used by tests/python/test_library_layout.py and tests/js/library_layout.test.js. 'layouts' are named layouts (validated first, so missing keys take their defaults). Each case resolves 'path' (relative to the sermon folder) with the named layout; 'marked' lists the folders holding a .library file (markers mode only). 'expect' is compared with the whole result after filling in the defaults: indexed true, series/location/year/date/title/order null, warnings []. 'invalid' layouts must be refused by validate(). 'merge' cases merge a resolution (defaults filled in) with what the document said; 'storedValues' read Claude's values back from a sermon's stored [title, date, location, additional_metadata]; 'dateOrdered' orders [id, date, year, file name] members (expect: id -> position); 'resolveStored' resolves a path as stored in the database with the named layout (expect: the whole result).",
+  "description": "Shared library layout cases, used by tests/python/test_library_layout.py and tests/js/library_layout.test.js. 'layouts' are named layouts (validated first, so missing keys take their defaults). Each case resolves 'path' (relative to the sermon folder) with the named layout; 'marked' lists the folders holding a .library file (markers mode only). 'expect' is compared with the whole result after filling in the defaults: indexed true, series/location/year/date/title/order null, warnings []. 'invalid' layouts must be refused by validate(). 'merge' cases merge a resolution (defaults filled in) with what the document said; 'storedValues' read Claude's values back from a sermon's stored [title, date, location, additional_metadata]; 'dateOrdered' orders [id, date, year, file name] members (expect: id -> position); 'resolveStored' resolves a path as stored in the database with the named layout (expect: the whole result). 'managedOrder' is as dateOrdered, for a managed library's series; 'managedScan' lays out 'files' (empty) on disk and gives the documents a managed library indexes and what it reports as not indexed. 'documentTypes' is the list of sermon file types, in order of preference; 'documentNames' are [file name, its name without the extension] with null for a file that isn't a sermon document.",
   "layouts": {
     "LYS": {
       "version": 1, "mode": "levels", "levels": ["location", "year", "series"],
@@ -38,7 +38,8 @@
       "filename": {"date": "YMD", "title": true}
     },
     "markers": {"version": 1, "mode": "markers"},
-    "markersDated": {"version": 1, "mode": "markers", "filename": {"date": "YMD", "title": true}}
+    "markersDated": {"version": 1, "mode": "markers", "filename": {"date": "YMD", "title": true}},
+    "managed": {"version": 1, "mode": "managed"}
   },
   "cases": [
     {"layout": "LYS", "path": "Grace Church/2019/Romans/2019-03-04 Romans 1.docx",
@@ -264,7 +265,29 @@
      "expect": {"series": {"folder": "Series/Acts/Part One", "name": "Acts: Part One"}, "year": 2019, "date": "2019-03-04", "title": "Acts 1"},
      "note": "markers mode can read dates and titles from file names too"},
     {"layout": "markersDated", "path": "2019-05-05 Root.docx", "marked": [],
-     "expect": {"year": 2019, "date": "2019-05-05", "title": "Root"}}
+     "expect": {"year": 2019, "date": "2019-05-05", "title": "Root"}},
+    {"layout": "managed", "path": "2025/A Holy Temple.docx", "expect": {"year": 2025, "title": "A Holy Temple"}, "note": "a standalone sermon"},
+    {"layout": "managed", "path": "2025/Pardon Me/Pardon Me.docx", "expect": {"year": 2025, "title": "Pardon Me"}, "note": "a standalone sermon in its own folder isn't a series"},
+    {"layout": "managed", "path": "2025/Pardon Me/Drafts/Old.docx", "expect": {"indexed": false}, "note": "deeper in a sermon folder: an extra"},
+    {"layout": "managed", "path": "2025/Series/Ephesians/Part 1 - Chosen.docx", "expect": {"series": {"folder": "2025/Series/Ephesians", "name": "Ephesians"}, "year": 2025, "seriesYear": true, "title": "Part 1 - Chosen", "order": 1}, "note": "a series sermon"},
+    {"layout": "managed", "path": "2025/series/Ephesians/Hope.docx", "expect": {"series": {"folder": "2025/series/Ephesians", "name": "Ephesians"}, "year": 2025, "seriesYear": true, "title": "Hope"}, "note": "Series in any case"},
+    {"layout": "managed", "path": "2025/Series/Ephesians/Part 22 - Armor of God/Part 22 - Armor of God.docx", "expect": {"series": {"folder": "2025/Series/Ephesians", "name": "Ephesians"}, "year": 2025, "seriesYear": true, "title": "Part 22 - Armor of God", "order": 22}, "note": "a series sermon in its own folder"},
+    {"layout": "managed", "path": "2025/Series/Ephesians/Part 22/Notes/x.docx", "expect": {"indexed": false}, "note": "deeper in a series sermon's folder: an extra"},
+    {"layout": "managed", "path": "2025/Series/Loose.docx", "expect": {"indexed": false}, "note": "a document in Series itself is in no series"},
+    {"layout": "managed", "path": "2025/2025-03-04 Hope.docx", "expect": {"year": 2025, "title": "2025-03-04 Hope"}, "note": "a date in the name isn't read"},
+    {"layout": "managed", "path": "Loose.docx", "expect": {"indexed": false}, "note": "the library's root holds no sermons"},
+    {"layout": "managed", "path": "Topics/Grace.docx", "expect": {"indexed": false}, "note": "not a year folder"},
+    {"layout": "managed", "path": "2025 Sermons/Grace.docx", "expect": {"indexed": false}, "note": "a year folder is only a year"},
+    {"layout": "managed", "path": "1899/Grace.docx", "expect": {"indexed": false}, "note": "not a year sermons are from"},
+    {"layout": "managed", "path": "2101/Grace.docx", "expect": {"indexed": false}, "note": "past the last year folder"},
+    {"layout": "managed", "path": "Inbox/New.docx", "expect": {"indexed": false}, "note": "the inbox isn't filed yet"},
+    {"layout": "managed", "path": "inbox/Pack/New.docx", "expect": {"indexed": false}, "note": "the inbox in any case, and its folders"},
+    {"layout": "managed", "path": "2025/.trash/Old.docx", "expect": {"indexed": false}, "note": "a hidden folder"},
+    {"layout": "managed", "path": "Set Aside/Handwritten.docx", "expect": {"indexed": false}, "note": "what was set aside is never read"},
+    {"layout": "managed", "path": "2025/Set Aside.docx", "expect": {"year": 2025, "title": "Set Aside"}, "note": "Set Aside is only special in the root"},
+    {"layout": "managed", "path": "2025/Inbox/Inbox.docx", "expect": {"year": 2025, "title": "Inbox"}, "note": "Inbox is only special in the root"},
+    {"layout": "managed", "path": "2025/Pardon Me/Series/x.docx", "expect": {"indexed": false}, "note": "Series is only special in a year folder"},
+    {"layout": "managed", "path": "2025/Pardon Me/Handout.pdf", "expect": {"indexed": false}, "note": "not a sermon document"}
   ],
   "invalid": [
     {"layout": {"version": 2, "mode": "levels", "levels": ["series"]}, "note": "unknown version"},
@@ -289,7 +312,12 @@
     {"layout": {"version": 1, "filename": null}, "note": "null filename"},
     {"layout": {"version": 1, "filename": {"title": null}}, "note": "null title"},
     {"layout": {"version": 1, "constructor": 1}, "note": "a key every object inherits is still unknown"},
-    {"layout": {"version": 1, "filename": {"toString": 1}}, "note": "an inherited filename key is still unknown"}
+    {"layout": {"version": 1, "filename": {"toString": 1}}, "note": "an inherited filename key is still unknown"},
+    {"layout": {"version": 1, "mode": "managed", "levels": ["year"]}, "note": "a managed library's structure is fixed: levels"},
+    {"layout": {"version": 1, "mode": "managed", "notSeries": ["A"]}, "note": "a managed library's structure is fixed: notSeries"},
+    {"layout": {"version": 1, "mode": "managed", "seriesName": "folderWithYear"}, "note": "a managed library's structure is fixed: seriesName"},
+    {"layout": {"version": 1, "mode": "managed", "filename": {"date": "YMD"}}, "note": "a managed library's structure is fixed: filename date"},
+    {"layout": {"version": 1, "mode": "managed", "filename": {"title": true}}, "note": "a managed library's structure is fixed: filename title"}
   ],
   "defaults": {
     "input": {"version": 1, "mode": "levels", "levels": ["location", "series"]},
@@ -300,6 +328,8 @@
     {"note": "the document fills the gaps", "resolution": {"year": 2018}, "document": {"date": "2019-03-11", "location": "Elsewhere", "title": null}, "expect": {"preached_date": "2019-03-11", "preached_location": "Elsewhere", "preached_year": 2019, "title": "", "source": {"date": "document", "location": "document", "year": "document", "title": null}}},
     {"note": "a year folder gives the year when nothing gives a date", "resolution": {"year": 2018, "title": "Hope"}, "document": {"date": null, "location": null, "title": null}, "expect": {"preached_date": null, "preached_location": null, "preached_year": 2018, "title": "Hope", "source": {"date": null, "location": null, "year": "folder", "title": "filename"}}},
     {"note": "empty strings are no value", "resolution": {"location": "", "title": ""}, "document": {"date": "", "location": "", "title": ""}, "expect": {"preached_date": null, "preached_location": null, "preached_year": null, "title": "", "source": {"date": null, "location": null, "year": null, "title": null}}},
+    {"note": "a series' year is when it started: one the document says counts", "resolution": {"year": 2019, "seriesYear": true, "title": "Hope"}, "document": {"date": "2020", "location": null, "title": null}, "expect": {"preached_date": null, "preached_location": null, "preached_year": 2020, "title": "Hope", "source": {"date": null, "location": null, "year": "document", "title": "filename"}}},
+    {"note": "with none from the document, a series' year is the sermon's", "resolution": {"year": 2019, "seriesYear": true}, "document": {"date": null, "location": null, "title": null}, "expect": {"preached_date": null, "preached_location": null, "preached_year": 2019, "title": "", "source": {"date": null, "location": null, "year": "folder", "title": null}}},
     {"note": "a date that doesn't start with a year gives none", "resolution": {"year": 2020}, "document": {"date": "Easter", "location": null, "title": null}, "expect": {"preached_date": "Easter", "preached_location": null, "preached_year": 2020, "title": "", "source": {"date": "document", "location": null, "year": "folder", "title": null}}},
     {"note": "a year alone from the document gives only the year (in a DATE column it would become a number)", "resolution": {}, "document": {"date": "2019", "location": null, "title": null}, "expect": {"preached_date": null, "preached_location": null, "preached_year": 2019, "title": "", "source": {"date": null, "location": null, "year": "document", "title": null}}},
     {"note": "a date stored as a number (an older year-only one) gives only the year", "resolution": {}, "document": {"date": 2019, "location": null, "title": null}, "expect": {"preached_date": null, "preached_location": null, "preached_year": 2019, "title": "", "source": {"date": null, "location": null, "year": "document", "title": null}}},
@@ -321,9 +351,43 @@
     {"note": "file names compare by code point, as Python does", "members": [[1, "2019-01-01", 2019, "é😀"], [2, "2019-01-01", 2019, "é～"], [3, "2019-01-01", 2019, "B～"]], "expect": {"3": 1, "2": 2, "1": 3}}
   ],
   "resolveStored": [
-    {"note": "a stored path is split on / only: a backslash is part of a name", "layout": "GS", "path": "G/w\\x.docx", "expect": {"indexed": true, "series": null, "location": null, "year": null, "date": null, "title": "w\\x", "order": null, "warnings": []}},
-    {"note": "an absolute stored path isn't in the library", "layout": "LYS", "path": "/old/docs/Grace Church/2019/Romans/2019-03-04 Romans 1.docx", "expect": {"indexed": false, "series": null, "location": null, "year": null, "date": null, "title": null, "order": null, "warnings": []}},
-    {"note": "a Windows absolute stored path isn't in the library", "layout": "LYS", "path": "C:\\docs\\Grace Church\\2019\\Romans\\2019-03-04 Romans 1.docx", "expect": {"indexed": false, "series": null, "location": null, "year": null, "date": null, "title": null, "order": null, "warnings": []}},
-    {"note": "a relative stored path resolves as resolve() does", "layout": "LYS", "path": "Grace Church/2019/Romans/2019-03-04 Romans 1.docx", "expect": {"indexed": true, "series": {"folder": "Grace Church/2019/Romans", "name": "Romans"}, "location": "Grace Church", "year": 2019, "date": "2019-03-04", "title": "Romans 1", "order": null, "warnings": []}}
+    {"note": "a stored path is split on / only: a backslash is part of a name", "layout": "GS", "path": "G/w\\x.docx", "expect": {"indexed": true, "series": null, "location": null, "year": null, "seriesYear": false, "date": null, "title": "w\\x", "order": null, "warnings": []}},
+    {"note": "an absolute stored path isn't in the library", "layout": "LYS", "path": "/old/docs/Grace Church/2019/Romans/2019-03-04 Romans 1.docx", "expect": {"indexed": false, "series": null, "location": null, "year": null, "seriesYear": false, "date": null, "title": null, "order": null, "warnings": []}},
+    {"note": "a Windows absolute stored path isn't in the library", "layout": "LYS", "path": "C:\\docs\\Grace Church\\2019\\Romans\\2019-03-04 Romans 1.docx", "expect": {"indexed": false, "series": null, "location": null, "year": null, "seriesYear": false, "date": null, "title": null, "order": null, "warnings": []}},
+    {"note": "a relative stored path resolves as resolve() does", "layout": "LYS", "path": "Grace Church/2019/Romans/2019-03-04 Romans 1.docx", "expect": {"indexed": true, "series": {"folder": "Grace Church/2019/Romans", "name": "Romans"}, "location": "Grace Church", "year": 2019, "seriesYear": false, "date": "2019-03-04", "title": "Romans 1", "order": null, "warnings": []}}
+  ],
+  "managedOrder": [
+    {"note": "by date whatever the numbers say, so 1..n", "members": [[1, "2025-02-01", 2025, "Part 1.docx"], [2, "2025-01-01", 2025, "Part 2.docx"]], "expect": {"2": 1, "1": 2}},
+    {"note": "numbers that rise with the dates are kept, gaps and all", "members": [[1, "2025-03-01", 2025, "Part 22 - Armor.docx"], [2, "2025-01-01", 2025, "Part 19.docx"], [3, "2025-02-01", 2025, "Part 21.docx"]], "expect": {"2": 19, "3": 21, "1": 22}},
+    {"note": "no dates: by number, not by name as text", "members": [[1, null, 2025, "Part 10.docx"], [2, null, 2025, "Part 9.docx"]], "expect": {"2": 9, "1": 10}},
+    {"note": "one with no number: 1..n; within a year undated ones follow the dated, numbered first", "members": [[1, null, 2025, "Epilogue.docx"], [2, null, 2025, "Part 3.docx"], [3, "2025-01-01", 2025, "Part 1.docx"]], "expect": {"3": 1, "2": 2, "1": 3}},
+    {"note": "the same number twice: 1..n", "members": [[1, "2025-01-01", 2025, "1 John 1.docx"], [2, "2025-01-08", 2025, "1 John 2.docx"]], "expect": {"1": 1, "2": 2}},
+    {"note": "a series running into the next year", "members": [[1, "2027-01-03", 2027, "b.docx"], [2, "2026-12-27", 2026, "c.docx"], [3, null, 2026, "a.docx"]], "expect": {"2": 1, "1": 2, "3": 3}},
+    {"note": "an undated part comes after the dates of the next year too, and keeps its number", "members": [[1, "2025-12-07", 2025, "Part 1.docx"], [2, "2025-12-14", 2025, "Part 2.docx"], [3, "2026-01-04", 2026, "Part 3.docx"], [5, null, 2025, "Part 5.docx"]], "expect": {"1": 1, "2": 2, "3": 3, "5": 5}},
+    {"note": "a date or year at the start of a name isn't its number", "members": [[1, "2025-12-28", 2025, "2025-12-28 A.docx"], [2, "2026-01-04", 2026, "2026-01-04 B.docx"], [3, "2026-01-11", 2026, "20260111 C.docx"], [4, "2026-01-18", 2026, "2026 D.docx"], [5, "2026-01-25", 2026, "01-25-2026 E.docx"]], "expect": {"1": 1, "2": 2, "3": 3, "4": 4, "5": 5}},
+    {"note": "a part number before a month's name isn't its day", "members": [[1, "2025-12-07", 2025, "Part 1 - December 7.docx"], [2, "2025-12-14", 2025, "Week 2 - Dec 14.docx"], [3, "2025-12-21", 2025, "3 - December.docx"], [4, "2025-12-28", 2025, "Part 10 - August Rush.docx"], [5, "2026-01-04", 2026, "2026-01-04 Message 11.docx"], [6, "2026-01-11", 2026, "Part 12 - January 2026.docx"]], "expect": {"1": 1, "2": 2, "3": 3, "4": 10, "5": 11, "6": 12}},
+    {"note": "dating one part doesn't move it: its number still fits", "members": [[1, null, 2025, "Part 1.docx"], [2, "2025-03-09", 2025, "Part 2.docx"], [3, null, 2025, "Part 3.docx"]], "expect": {"1": 1, "2": 2, "3": 3}},
+    {"note": "a number after the date is", "members": [[1, "2025-12-28", 2025, "2025-12-28 Part 4.docx"], [2, "2026-01-04", 2026, "2026-01-04 Part 6.docx"]], "expect": {"1": 4, "2": 6}}
+  ],
+  "managedScan": [
+    {"note": "the whole structure", "files": ["2025/A Holy Temple.docx", "2025/Pardon Me/Pardon Me.docx", "2025/Pardon Me/Handout.docx", "2025/Pardon Me/Slides.pptx", "2025/Pardon Me/Drafts/Pardon Me.docx", "2025/Series/Ephesians/Part 1.docx", "2025/Series/Ephesians/Overview.pdf", "2025/Series/Ephesians/Part 2/Part 2 final.docx", "2025/Series/Ephesians/Part 2/Notes.pdf", "Inbox/New.docx", "Inbox/Pack/One.docx", "Inbox/Pack/Two.docx", ".preachit/x.docx"], "indexed": ["2025/A Holy Temple.docx", "2025/Pardon Me/Pardon Me.docx", "2025/Series/Ephesians/Part 1.docx", "2025/Series/Ephesians/Part 2/Part 2 final.docx"], "notIndexed": []},
+    {"note": "several documents and none with the folder's name", "files": ["2025/Pardon Me/One.docx", "2025/Pardon Me/Two.docx", "2025/Series/Acts/Part 1/a.docx", "2025/Series/Acts/Part 1/b.docx"], "indexed": [], "notIndexed": [{"path": "2025/Pardon Me", "reason": "chooseSermon"}, {"path": "2025/Series/Acts/Part 1", "reason": "chooseSermon"}]},
+    {"note": "the folder's name in another case, and with its accent written the other way", "files": ["2025/Pardon Me/PARDON ME.docx", "2025/Pardon Me/x.docx", "2025/Caf\u00e9/Cafe\u0301.docx", "2025/Caf\u00e9/x.docx"], "indexed": ["2025/Pardon Me/PARDON ME.docx", "2025/Caf\u00e9/Cafe\u0301.docx"], "notIndexed": []},
+    {"note": "documents where the structure has no place for one", "files": ["Root.docx", "Topics/Grace.docx", "2025/Series/Loose.docx", "2025/Ok.docx", "Topics/notes.txt"], "indexed": ["2025/Ok.docx"], "notIndexed": [{"path": "Root.docx", "reason": "outsideStructure"}, {"path": "2025/Series/Loose.docx", "reason": "outsideStructure"}, {"path": "Topics/Grace.docx", "reason": "outsideStructure"}]},
+    {"note": "what was set aside isn't read, and there is nothing to sort out", "files": ["Set Aside/A.docx", "Set Aside/Pack/B.docx", "set aside.docx", "2025/Ok.docx"], "indexed": ["2025/Ok.docx"], "notIndexed": [{"path": "set aside.docx", "reason": "outsideStructure"}]},
+    {"note": "a sermon folder with no document: nothing to say", "files": ["2025/Empty/Slides.pptx"], "indexed": [], "notIndexed": []},
+    {"note": "documents deeper in a folder with no sermon aren't its extras", "files": ["2025/Grace Church/Romans/01.docx", "2025/Grace Church/Romans/02.docx", "2025/Series/Acts/Part 1/Notes/x.docx", "2025/Series/Acts/Part 2/Part 2.docx", "2025/Series/Acts/Part 2/Notes/y.docx"], "indexed": ["2025/Series/Acts/Part 2/Part 2.docx"], "notIndexed": [{"path": "2025/Grace Church/Romans/01.docx", "reason": "outsideStructure"}, {"path": "2025/Grace Church/Romans/02.docx", "reason": "outsideStructure"}, {"path": "2025/Series/Acts/Part 1/Notes/x.docx", "reason": "outsideStructure"}]}
+  ],
+  "documentTypes": [".docx"],
+  "documentNames": [
+    ["Romans 1.docx", "Romans 1"],
+    ["A.B.docx", "A.B"],
+    ["~$Romans 1.docx", null],
+    ["._Romans 1.docx", null],
+    [".docx", null],
+    ["Romans 1.pdf", null],
+    ["Romans 1.doc", null],
+    ["Romans 1.docx.bak", null],
+    ["Romans 1docx", null]
   ]
 }

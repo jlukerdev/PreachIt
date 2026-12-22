@@ -14,7 +14,7 @@ const config = {
   hasApiKey: true, apiKeyHint: '1234', apiKeyStorage: 'keychain', apiKeyUnreadable: false,
   sermonFolder: '/Users/me/Sermons', databaseLocation: '/Users/me/.sermon-index/sermon_index.db',
   lastIndexTime: null, version: '1.0.0', enableClaudeIntegration: true, claudeModel: 'claude-haiku-4-5',
-  libraryFolders: [], theme: 'dark', setupComplete: true, enableChat: false, chatModel: 'claude-opus-5-5',
+  theme: 'dark', setupComplete: true, enableChat: false, chatModel: 'claude-opus-5-5',
   examineModel: 'claude-haiku-5-5',
 } as AppConfig;
 
@@ -34,6 +34,7 @@ beforeEach(() => {
     ready: true, initError: null, databaseError: null, connected: true,
     schema: { version: 9, required: 9, needsUpgrade: false, newerThanApp: false },
     info: { platform: 'darwin', version: '2.5.1', schemaRequired: 9 }, config,
+    library: { kind: 'old', folder: '/Users/me/Sermons', problem: null, inboxRecreated: false },
   });
   Object.assign(indexer, { running: false, status: 'idle', mode: 'normal', summary: null, failure: null, lines: [] });
 });
@@ -82,5 +83,15 @@ describe('Indexing', () => {
     render(Indexing);
     expect(advanced().getAttribute('aria-expanded')).toBe('true');
     expect((radio(/Re-apply the library layout/) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('a managed library has no layout to re-apply, even when that was the last run', async () => {
+    app.library = { kind: 'managed', folder: '/Users/me/Sermons', problem: null, inboxRecreated: false } as never;
+    indexer.mode = 'reapply-layout';
+    render(Indexing);
+    await waitFor(() => expect((radio(/^Normal/) as HTMLInputElement).checked).toBe(true));
+    if (advanced().getAttribute('aria-expanded') !== 'true') await fireEvent.click(advanced());
+    expect(radio(/Full re-index/)).toBeTruthy();
+    expect(radio(/Re-apply the library layout/)).toBeNull();
   });
 });

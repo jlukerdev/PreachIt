@@ -608,7 +608,7 @@ def test_a_year_alone_from_claude_is_only_the_year(tmp_path):
 
 
 def test_reapply_layout_does_not_convert_absolute_paths(lys_library):
-    # layout:diff shows what reapply changes: converting paths would change more (the next run does it)
+    # reapply changes what the layout says and nothing else: the next run converts the paths
     docs, db_path = lys_library
     run(docs, db_path, layout=LYS)
     old = f"/old/machine/{docs.name}/Grace Church/2019/Easter.docx"

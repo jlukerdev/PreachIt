@@ -44,22 +44,29 @@ function checkCountsMatchClicks(Q, svc, { filters = {}, queries = [] } = {}) {
     }
   }
 
+  if (filters.planned === undefined) expect('preached and planned', listed({}), listed({ planned: false }) + listed({ planned: true }));
+
   // Series cards vs their members; locations vs the location filter
   for (const series of Q.listSeries(svc, { filters })) {
     expect(`series ${series.name}`, series.sermonCount, listed({ seriesId: series.id }));
+    expect(`series ${series.name} planned`, series.plannedCount, filters.planned === false ? 0 : listed({ seriesId: series.id, planned: true }));
   }
   for (const location of Q.listLocations(svc, { filters })) {
     expect(`location ${location.name}`, location.count, listed({ location: location.name }));
+    expect(`location ${location.name} planned`, location.plannedCount, filters.planned === false ? 0 : listed({ location: location.name, planned: true }));
   }
 
-  // Overview (its own filter is includeArchived only)
+  // Overview (its own filter is includeArchived only; it counts preached sermons)
   if (Object.keys(filters).every((k) => k === 'includeArchived')) {
     const overview = Q.overviewStats(svc, { includeArchived: filters.includeArchived });
-    for (const { year, count } of overview.perYear) expect(`year ${year}`, count, listed({ year }));
+    for (const { year, count } of overview.perYear) expect(`year ${year}`, count, listed({ year, planned: false }));
     expect('undated', overview.undated, listed({ undated: true }));
-    expect('total sermons', overview.totals.sermons, listed({}));
-    expect('total series', overview.totals.series, Q.listSeries(svc, { filters }).length);
-    expect('total locations', overview.totals.locations, Q.listLocations(svc, { filters }).length);
+    expect('total sermons', overview.totals.sermons, listed({ planned: false }));
+    expect('planned sermons', overview.planned.sermons, listed({ planned: true }));
+    // Those with only planned sermons are told apart, so the two make the whole list
+    expect('total series', overview.totals.series + overview.planned.series, Q.listSeries(svc, { filters }).length);
+    expect('total locations', overview.totals.locations + overview.planned.locations, Q.listLocations(svc, { filters }).length);
+    for (const b of overview.bookCoverage) expect(`coverage ${b.name}`, b.sermonCount, listed({ bookId: b.id, planned: false }));
   }
 
   // Topics page: every topic and group count vs the topic filter

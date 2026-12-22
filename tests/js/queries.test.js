@@ -100,7 +100,7 @@ test('listSermons rows: effective values, grouped tags, edited flag', { skip }, 
     seriesId: rows.get(1).seriesId,
     seriesName: 'Romans Road',
     seriesOrder: 1,
-    archived: false,
+    archived: false, planned: false,
     edited: false,
     editedFields: [],
     mainTexts: ['Romans 8:28-30'],
@@ -266,7 +266,7 @@ test('searchUnified: passage at the start, narrowed by the rest of the query', {
   assert.deepEqual([r.passage.total, r.passage.passageTotal, r.passage.textFilter], [1, 5, 'grace']);
   assert.deepEqual(ids(r.text.hits).sort(), [7, 9]);
   assert.deepEqual([r.text.total, r.text.mode], [2, 'all']);
-  assert.deepEqual(r.entities.topics, [{ name: 'Grace', count: 2 }]);
+  assert.deepEqual(r.entities.topics, [{ name: 'Grace', count: 2, plannedCount: 0 }]);
   assert.equal(r.facets.source, 'text');
   assert.deepEqual(r.facets.years, [{ value: 2025, count: 1 }, { value: 2019, count: 1 }]);
   assert.deepEqual(r.facets.locations, [{ value: 'OGBC', count: 1 }]);
@@ -288,7 +288,7 @@ test('searchUnified: bare passage, plain text, empty and no-match queries', { sk
   assert.deepEqual(ids(text.text.hits), [2]);
   assert.deepEqual(ids(Q.searchUnified(db, { q: 'prodigal', filters: { includeArchived: true } }).text.hits).sort(), [2, 4]);
   // Chips use the search terms only, not exclusions
-  assert.deepEqual(Q.searchUnified(db, { q: 'hope -grace' }).entities.topics, [{ name: 'Hope', count: 2 }]);
+  assert.deepEqual(Q.searchUnified(db, { q: 'hope -grace' }).entities.topics, [{ name: 'Hope', count: 2, plannedCount: 0 }]);
   // "job loss" is not the book of Job
   assert.equal(Q.searchUnified(db, { q: 'job loss' }).passage, null);
 
@@ -296,7 +296,7 @@ test('searchUnified: bare passage, plain text, empty and no-match queries', { sk
   assert.deepEqual(empty, {
     query: { q: '   ', passage: null, text: '' },
     passage: null,
-    text: { hits: [], total: 0, mode: null, suggestion: null },
+    text: { hits: [], total: 0, plannedCount: 0, mode: null, suggestion: null },
     entities: { topics: [], series: [] },
     facets: null,
   });
@@ -425,10 +425,10 @@ test('listSeries: counts without archived, date range, main-text books, group', 
 
 test('listLocations: effective locations, most used first, none for NULL or empty', { skip }, () => {
   assert.deepEqual(Q.listLocations(db), [
-    { name: 'OGBC', count: 4, lastPreached: '2025-06-01' },
-    { name: 'OGBC (online)', count: 1, lastPreached: '2022-03-01' },
-    { name: 'Rising Star', count: 1, lastPreached: '2018-01-01' },
-    { name: 'WBC', count: 1, lastPreached: '2021-06-01' },
+    { name: 'OGBC', count: 4, plannedCount: 0, lastPreached: '2025-06-01' },
+    { name: 'OGBC (online)', count: 1, plannedCount: 0, lastPreached: '2022-03-01' },
+    { name: 'Rising Star', count: 1, plannedCount: 0, lastPreached: '2018-01-01' },
+    { name: 'WBC', count: 1, plannedCount: 0, lastPreached: '2021-06-01' },
   ]);
   assert.equal(Q.listLocations(db, { filters: { includeArchived: true } })[0].count, 5);
 });
@@ -484,12 +484,12 @@ test('no N+1: statement executions do not grow with the number of rows', { skip 
 
 const CHANNELS = ['search:query', 'scripture:passage', 'scripture:books', 'scripture:chapters', 'scripture:verses', 'scripture:parse',
   'sermons:list', 'sermons:detail', 'series:list', 'locations:list', 'locations:vocabulary', 'stats:overview',
-  'topics:list', 'topics:browse', 'topics:suggestions', 'layout:get', 'layout:suggest', 'layout:preview', 'layout:diff'];
+  'topics:list', 'topics:browse', 'topics:suggestions', 'layout:suggest', 'layout:preview'];
 const WRITE_CHANNELS = ['sermons:update', 'sermons:revert', 'sermons:setArchived', 'sermons:delete', 'sermons:setTopics', 'sermons:revertTopics',
   'topics:create', 'topics:update', 'topics:merge', 'topics:delete', 'topics:addAlias', 'topics:removeAlias',
   'groups:create', 'groups:update', 'groups:reorder', 'groups:delete',
   'suggestions:approve', 'suggestions:map', 'suggestions:reject', 'suggestions:unreject',
-  'locations:merge', 'locations:separate', 'locations:dismiss', 'layout:save'];
+  'locations:merge', 'locations:separate', 'locations:dismiss'];
 
 test('IPC: every channel has a handler, a preload v2 method, and main.js registers them', { skip }, () => {
   assert.deepEqual(Object.keys(Q.IPC_HANDLERS).sort(), [...CHANNELS].sort());

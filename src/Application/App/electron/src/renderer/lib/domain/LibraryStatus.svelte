@@ -74,6 +74,14 @@
     if (changes.missingCount) parts.push(`${plural(changes.missingCount, 'sermon')} whose document is missing`);
     return parts.join(', ');
   });
+  // What a managed library holds that no run reads until it is sorted out
+  const leftOut = $derived.by(() => {
+    const parts = [];
+    if (changes?.needsChoiceCount) parts.push(`${plural(changes.needsChoiceCount, 'folder')} where it isn’t clear which document is the sermon`);
+    if (changes?.outsideCount) parts.push(`${plural(changes.outsideCount, 'document')} outside the library’s folders`);
+    if (changes?.replacedCount) parts.push(`${plural(changes.replacedCount, 'sermon')} replaced by another in the same folder`);
+    return parts.length ? `Needs sorting out: ${parts.join(', ')}.` : '';
+  });
   const unanalyzed = $derived(changes?.unanalyzedCount ? `${plural(changes.unanalyzedCount, 'document')} indexed without Claude: the next run analyzes ${changes.unanalyzedCount === 1 ? 'it' : 'them'}.` : '');
 </script>
 
@@ -94,7 +102,7 @@
     <p class="line subtle"><Spinner size={14} label="Checking the sermon folder" /> Checking the sermon folder…</p>
   {:else if !changes}
     <p class="line subtle">Choose your sermon folder in <a href={href('/settings/library')}>Settings</a> to see what’s new in it.</p>
-  {:else if !summary && !unanalyzed}
+  {:else if !summary && !unanalyzed && !leftOut}
     <p class="line ok">
       <CircleCheck size={16} aria-hidden="true" />
       Up to date: all {plural(changes.documents, 'document')} in the sermon folder are indexed.
@@ -103,6 +111,7 @@
   {:else}
     {#if summary}<p class="line">{summary} since the last run.</p>{/if}
     {#if unanalyzed}<p class="line">{unanalyzed}</p>{/if}
+    {#if leftOut}<p class="line">{leftOut}</p>{/if}
     <div class="actions">
       {#if pending}
         <Button variant="primary" size="sm" icon={Play} onclick={() => startIndexing('normal')}>Index now</Button>
@@ -111,7 +120,7 @@
     </div>
     <Disclosure label="Which documents" bind:open={detailsOpen} level={3}>
       <div class="files">
-        {#each [{ title: 'New', files: changes.newFiles, count: changes.newCount }, { title: 'Changed', files: changes.changedFiles, count: changes.changedCount }, { title: 'Not analyzed by Claude yet', files: changes.unanalyzedFiles ?? [], count: changes.unanalyzedCount ?? 0 }, { title: 'Missing', files: changes.missingFiles, count: changes.missingCount }] as group (group.title)}
+        {#each [{ title: 'New', files: changes.newFiles, count: changes.newCount }, { title: 'Changed', files: changes.changedFiles, count: changes.changedCount }, { title: 'Not analyzed by Claude yet', files: changes.unanalyzedFiles ?? [], count: changes.unanalyzedCount ?? 0 }, { title: 'Missing', files: changes.missingFiles, count: changes.missingCount }, { title: 'Which document is the sermon?', files: changes.needsChoiceFolders ?? [], count: changes.needsChoiceCount ?? 0 }, { title: 'Outside the library’s folders', files: changes.outsideFiles ?? [], count: changes.outsideCount ?? 0 }, { title: 'Replaced by another sermon in the folder', files: changes.replacedFiles ?? [], count: changes.replacedCount ?? 0 }] as group (group.title)}
           {#if group.count}
             <p class="group-title">{group.title}</p>
             <ul>
@@ -120,6 +129,12 @@
             </ul>
           {/if}
         {/each}
+        {#if changes.needsChoiceCount}
+          <p class="subtle small">Give the sermon the same name as its folder. The folder’s other files are then kept with it.</p>
+        {/if}
+        {#if changes.replacedCount}
+          <p class="subtle small">Another document has the folder’s name, so it is the sermon now. Delete the old sermon from the library if you don’t need it; its file stays.</p>
+        {/if}
         {#if changes.missingCount}
           <p class="subtle small">A renamed or moved document keeps its sermon at the next run when its contents haven’t changed. Otherwise the old sermon stays until you delete it.</p>
         {/if}

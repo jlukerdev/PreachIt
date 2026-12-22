@@ -7,7 +7,7 @@
 
 const {
   FILTER_SQL, ROLE_WEIGHT, filterParams, sortOption, fetchSermonRows, rowComparator, uniqueNames,
-  localToday,
+  localToday, isPlanned, PLANNED_SQL, SERIES_NAME_SQL, SERIES_YEAR_SQL,
 } = require('./common');
 const fs = require('node:fs');
 const { bookStats } = require('./passage');
@@ -37,7 +37,7 @@ function listSermons(svc, { filters, sort } = {}) {
 // ----- detail
 
 const DETAIL_SQL = `
-SELECT s.*, ser.name AS series_name, ser.folder_path AS series_folder_path
+SELECT s.*, ${SERIES_NAME_SQL} AS series_name, ser.folder_path AS series_folder_path
 FROM v_sermons s
 LEFT JOIN series ser ON ser.id = s.series_id
 WHERE s.id = :id
@@ -173,6 +173,7 @@ function getSermonDetail(svc, sermonId) {
         preachedDate: m.preached_date ?? null,
         year: m.preached_year ?? null,
         archived: !!m.archived,
+        planned: isPlanned(m.preached_date, m.preached_year),
         current: m.id === id,
       }))
       .sort(rowComparator('series'))
@@ -213,6 +214,8 @@ function getSermonDetail(svc, sermonId) {
     edited: editedFields.length > 0,
     editedFields,
     archived: !!s.archived,
+    planned: isPlanned(s.preached_date, s.preached_year),
+    analyzed: !!s.file_hash,
     indexedAt: s.indexed_at ?? null,
     lastModified: s.last_modified ?? null,
     mainTexts: citations.filter((c) => c.role === 'main'),
@@ -232,12 +235,12 @@ function getSermonDetail(svc, sermonId) {
 
 const SERIES_SQL = `
 WITH members AS (
-    SELECT s.id, s.series_id, s.preached_date, s.preached_year
+    SELECT s.id, s.series_id, s.preached_date, s.preached_year, ${PLANNED_SQL} AS planned
     FROM v_sermons s
     WHERE s.series_id IS NOT NULL AND ${FILTER_SQL}
 ),
 counts AS (
-    SELECT series_id, COUNT(*) AS n, MIN(preached_date) AS first_date, MAX(preached_date) AS last_date,
+    SELECT series_id, COUNT(*) AS n, SUM(planned) AS planned, MIN(preached_date) AS first_date, MAX(preached_date) AS last_date,
            MIN(preached_year) AS first_year, MAX(preached_year) AS last_year
     FROM members GROUP BY series_id
 ),
@@ -253,12 +256,12 @@ books AS (
            json_group_array(json_object('id', id, 'name', book_name, 'sermonCount', n) ORDER BY id) AS books
     FROM book_counts GROUP BY series_id
 )
-SELECT ser.id, ser.name, ser.folder_path, ser.description,
-       counts.n, counts.first_date, counts.last_date, counts.first_year, counts.last_year, books.books
+SELECT ser.id, ${SERIES_NAME_SQL} AS name, ${SERIES_YEAR_SQL} AS year, ser.folder_path, ser.description,
+       counts.n, counts.planned, counts.first_date, counts.last_date, counts.first_year, counts.last_year, books.books
 FROM series ser
 JOIN counts ON counts.series_id = ser.id
 LEFT JOIN books ON books.series_id = ser.id
-ORDER BY ser.name COLLATE NOCASE, ser.id
+ORDER BY ser.name COLLATE NOCASE, ${SERIES_YEAR_SQL}, ser.id
 `;
 
 /**
@@ -271,11 +274,13 @@ function listSeries(svc, { filters } = {}) {
   return svc.statement(SERIES_SQL).all(filterParams(filters)).map((row) => ({
     id: row.id,
     name: row.name,
+    year: row.year ?? null,
     group: String(row.folder_path || '').split(/[\\/]/)[0] || row.name,
     folderPath: row.folder_path,
     absolutePath: svc.resolveDocumentPath(row.folder_path),
     description: row.description ?? null,
     sermonCount: row.n,
+    plannedCount: row.planned,
     firstDate: row.first_date ?? null,
     lastDate: row.last_date ?? null,
     firstYear: row.first_year ?? null,
@@ -285,7 +290,8 @@ function listSeries(svc, { filters } = {}) {
 }
 
 const LOCATIONS_SQL = `
-SELECT s.preached_location AS name, COUNT(*) AS count, MAX(s.preached_date) AS lastPreached
+SELECT s.preached_location AS name, COUNT(*) AS count, SUM(${PLANNED_SQL}) AS plannedCount,
+       MAX(CASE WHEN NOT ${PLANNED_SQL} THEN s.preached_date END) AS lastPreached
 FROM v_sermons s
 WHERE s.preached_location IS NOT NULL AND s.preached_location != '' AND ${FILTER_SQL}
 GROUP BY s.preached_location
@@ -328,8 +334,15 @@ function yearsAgoThisWeek(date, today) {
 
 const ARCHIVED_COUNT_SQL = 'SELECT COUNT(*) AS n FROM sermons WHERE IFNULL(archived, 0) != 0';
 
+/** How many different values `key` has in the rows, over those it has in `others` (null isn't one) */
+const onlyIn = (rows, others, key) => {
+  const known = new Set(others.map((r) => r[key]));
+  return new Set(rows.map((r) => r[key]).filter((v) => v !== null && v !== '' && !known.has(v))).size;
+};
+
 /**
- * Dashboard numbers (stats:overview).
+ * Dashboard numbers (stats:overview). Everything counts preached sermons;
+ * the planned ones are in `upcoming` and `planned`.
  * @param {*} svc DatabaseService
  * @param {{today?: string, includeArchived?: boolean}} [options]
  * @returns {import('./types').OverviewStats}
@@ -337,8 +350,10 @@ const ARCHIVED_COUNT_SQL = 'SELECT COUNT(*) AS n FROM sermons WHERE IFNULL(archi
 function overviewStats(svc, { today, includeArchived = false } = {}) {
   const day = today ?? localToday();
   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error('today must be YYYY-MM-DD');
-  const filters = { includeArchived: !!includeArchived };
-  const rows = listSermons(svc, { filters, sort: 'newest' });
+  const every = listSermons(svc, { filters: { includeArchived: !!includeArchived, today: day }, sort: 'newest' });
+  const rows = every.filter((r) => !r.planned);
+  const planned = every.filter((r) => r.planned).sort(rowComparator('oldest'));
+  const filters = { includeArchived: !!includeArchived, today: day, planned: false };
   const dated = rows.filter((r) => r.preachedDate && /^\d{4}-\d{2}-\d{2}$/.test(r.preachedDate));
 
   const thisWeek = [];
@@ -354,6 +369,12 @@ function overviewStats(svc, { today, includeArchived = false } = {}) {
   const books = bookStats(svc, { filters });
   return {
     recent: dated.slice(0, RECENT_COUNT),
+    upcoming: planned.slice(0, RECENT_COUNT),
+    planned: {
+      sermons: planned.length,
+      series: onlyIn(planned, rows, 'seriesId'),
+      locations: onlyIn(planned, rows, 'preachedLocation'),
+    },
     thisWeek,
     perYear: [...years].sort((a, b) => a[0] - b[0]).map(([year, count]) => ({ year, count })),
     undated: rows.filter((r) => r.preachedDate === null && r.year === null).length,

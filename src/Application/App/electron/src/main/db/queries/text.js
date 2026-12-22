@@ -9,7 +9,7 @@
  */
 
 const fts = require('../fts');
-const { FILTER_SQL, filterParams, intOption } = require('./common');
+const { FILTER_SQL, filterParams, intOption, isPlanned, PLANNED_SQL } = require('./common');
 
 /** @typedef {import('./types').SermonTextPage} SermonTextPage */
 /** @typedef {import('./types').SnippetParams} SnippetParams */
@@ -87,6 +87,7 @@ function sermonText(svc, id, options = {}) {
     date: row.preached_date ?? null,
     year: row.preached_year ?? null,
     archived: !!row.archived,
+    planned: isPlanned(row.preached_date, row.preached_year),
     hasText,
     text: body.slice(offset, end),
     offset,
@@ -120,7 +121,7 @@ function readableSnippet(text) {
 
 // Every matching sermon, with its score (ranked in JS, as search:query does)
 const MATCH_SQL = `
-SELECT sermons_fts.rowid AS id, ${fts.BM25_SQL} AS score
+SELECT sermons_fts.rowid AS id, ${fts.BM25_SQL} AS score, ${PLANNED_SQL} AS planned
 FROM sermons_fts
 JOIN v_sermons s ON s.id = sermons_fts.rowid
 WHERE sermons_fts MATCH :match AND ${FILTER_SQL}
@@ -160,7 +161,7 @@ function searchSnippets(svc, params = {}) {
   const q = typeof params.q === 'string' ? params.q : '';
   const limit = intOption(params.limit, 1, MAX_SNIPPETS, 10);
   const ids = idList(params.sermonIds);
-  const empty = { query: q, mode: null, total: 0, truncated: false, hits: [] };
+  const empty = { query: q, mode: null, total: 0, plannedCount: 0, truncated: false, hits: [] };
   if (!q.trim() || (ids && ids.length === 0) || !svc.hasSearchIndex()) return empty;
   const { all, any } = fts.buildMatchQueries(q);
   if (!all) return empty;
@@ -195,11 +196,12 @@ function searchSnippets(svc, params = {}) {
       date: r.preached_date ?? null,
       year: r.preached_year ?? null,
       archived: !!r.archived,
+      planned: isPlanned(r.preached_date, r.preached_year, filters.f_today),
       inBody,
       snippet: readableSnippet(inBody ? r.s_body : r.s_best),
     });
   }
-  return { query: q, mode, total: rows.length, truncated: rows.length > page.length, hits };
+  return { query: q, mode, total: rows.length, plannedCount: rows.filter((r) => r.planned).length, truncated: rows.length > page.length, hits };
 }
 
 const SUMMARIES_SQL = `

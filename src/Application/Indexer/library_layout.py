@@ -9,8 +9,14 @@ A *layout* describes the folder structure:
 - ``levels`` mode gives each folder level below the sermon folder a role
   (``location``, ``year``, ``series`` or ``group``), so series, location and
   year come from the folders; every Word document is indexed.
+- ``managed`` mode is the structure the app itself keeps (``managed_place``):
+  ``[year]/[sermon]`` and ``[year]/Series/[name]/[sermon]``, where a sermon
+  with extra files has a folder of its own, and ``Inbox`` holds what isn't
+  filed yet. It has no options.
 
-Either mode can also read a date and a title from the file name.
+The first two can also read a date and a title from the file name. In managed
+mode the file name is the title when nothing else gives one, and dates are
+only in the database.
 
 ``resolve(relative_path, layout)`` works out one document; ``collect(root,
 layout)`` lists the documents a run indexes. The app has the same rules in
@@ -23,15 +29,18 @@ import calendar
 import json
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Set, Tuple
+
+from sermon_files import EXTENSIONS, document_extension, document_stem, is_document_name
 
 # index_metadata key the layout is stored under
 METADATA_KEY = "library_layout"
 
 VERSION = 1
-MODES = ("markers", "levels")
+MODES = ("markers", "levels", "managed")
 ROLES = ("location", "year", "series", "group")
 UNIQUE_ROLES = ("location", "year", "series")
 SERIES_NAMES = ("folder", "folderWithYear", "folderWithLocation")
@@ -53,6 +62,18 @@ YEAR_FOLDER_UNMATCHED = "yearFolderUnmatched"  # a year-level folder with no yea
 
 # Two-digit years: below the pivot are 20xx, the rest 19xx
 TWO_DIGIT_YEAR_PIVOT = 70
+
+
+# Managed mode's own folders (matched in any case)
+INBOX_FOLDER = "Inbox"      # in the library's root
+ASIDE_FOLDER = "Set Aside"  # beside it: files the user keeps there, never read
+SERIES_FOLDER = "Series"    # in a year folder
+
+# Why scan() left something out of a managed library
+CHOOSE_SERMON = "chooseSermon"            # a sermon folder where several documents could be the sermon
+OUTSIDE_STRUCTURE = "outsideStructure"    # a document where the structure has no place for one
+# ...and a sermon in the index that another document has replaced (the indexer's own check)
+REPLACED_SERMON = "replacedSermon"
 
 
 class LayoutError(ValueError):
@@ -111,7 +132,7 @@ def validate(layout) -> Dict:
     if not isinstance(title, bool):
         raise LayoutError("filename.title must be true or false")
 
-    return {
+    valid = {
         "version": VERSION,
         "mode": mode,
         "levels": list(levels),
@@ -119,6 +140,9 @@ def validate(layout) -> Dict:
         "seriesName": series_name,
         "filename": {"date": date, "title": title},
     }
+    if mode == "managed" and valid != dict(DEFAULT_LAYOUT, mode="managed"):
+        raise LayoutError("A managed library's structure is fixed: it takes no other layout settings")
+    return valid
 
 
 def _clean_folder(path: str) -> str:
@@ -323,36 +347,139 @@ def order_from_name(stem: str) -> Optional[int]:
     return None
 
 
+# ---------------------------------------------------------------- the managed structure
+
+# No series has more parts: a larger number in a name is a year or a date
+_MAX_PART = 999
+_NAMED_PART = re.compile("(?:part|week|session|message)" + _WS + "*[0-9]+", re.IGNORECASE | re.ASCII)
+
+_YEAR_FOLDER = re.compile(r"19[0-9]{2}|20[0-9]{2}|2100")
+
+# Where managed_place() says a document is
+IN_LIBRARY = "loose"            # [year]/x or [year]/Series/[name]/x: a sermon
+IN_SERMON_FOLDER = "folder"     # one folder further down: the sermon or one of its extras
+EXTRA = "extra"                 # deeper in a sermon folder
+INBOX = "inbox"
+ASIDE = "aside"
+OUTSIDE = "outside"
+HIDDEN = "hidden"
+
+
+def managed_place(folders: List[str]) -> Tuple[str, Optional[int], Optional[str]]:
+    """
+    What a folder (its path as parts, from the library's root) is for in a
+    managed library, as (place, year, series folder path or None).
+    """
+    if any(f.startswith(".") for f in folders):
+        return HIDDEN, None, None
+    if folders and folders[0].lower() == INBOX_FOLDER.lower():
+        return INBOX, None, None
+    if folders and folders[0].lower() == ASIDE_FOLDER.lower():
+        return ASIDE, None, None
+    if not folders or not _YEAR_FOLDER.fullmatch(folders[0]):
+        return OUTSIDE, None, None
+    year, rest, series = int(folders[0]), folders[1:], None
+    if rest and rest[0].lower() == SERIES_FOLDER.lower():
+        if len(rest) == 1:
+            return OUTSIDE, None, None
+        series, rest = "/".join(folders[:3]), rest[2:]
+    return (IN_LIBRARY, IN_SERMON_FOLDER, EXTRA)[min(len(rest), 2)], year, series
+
+
+def in_inbox(stored_path: str) -> bool:
+    """Whether a stored document path is in a managed library's inbox."""
+    return stored_path.lower().startswith(INBOX_FOLDER.lower() + "/")
+
+
+def inbox_documents(root) -> List[Path]:
+    """Every sermon document in a managed library's inbox, its folders included."""
+    root = Path(root)
+    found = []
+    for inbox in sorted(d for d in root.iterdir() if d.is_dir() and d.name.lower() == INBOX_FOLDER.lower()):
+        for folder, dirs, files in os.walk(inbox):
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            found += [Path(folder) / name for name in sorted(_regular_files(Path(folder), files))
+                      if is_document_name(name)]
+    return found
+
+
+def every_document(root) -> List[Path]:
+    """
+    Every sermon document under a managed library's folders that aren't
+    hidden, whether or not a run reads it. Not what the user set aside: that
+    isn't a sermon any more, even one a sermon's document is a copy of.
+    """
+    root = Path(root)
+    found = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".")
+                         and not (Path(folder) == root and d.lower() == ASIDE_FOLDER.lower()))
+        found += [Path(folder) / name for name in sorted(_regular_files(Path(folder), files)) if is_document_name(name)]
+    return found
+
+
+def same_name(text: str) -> str:
+    """
+    A name or path as compared: in any case, and with accents composed or
+    decomposed (macOS and OneDrive differ).
+    """
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())
+
+
+def part_number(stem: str) -> Optional[int]:
+    """
+    order_from_name for a managed library's names, where a full date isn't
+    read as a number: "2025-03-04 Hope" and "2024 Focus" have none. A number
+    called a part, week, session or message is it whatever else is there
+    ("Part 3 - December 7"), and a date with no year isn't looked for
+    ("3 - December").
+    """
+    named = _NAMED_PART.search(stem)
+    if named:
+        number = order_from_name(named.group(0))
+    else:
+        dates = (find_date(stem, order) for order in ("YMD", "MDY", "DMY"))
+        match = next((d for d in dates if d is not None and d.year is not None), None)
+        number = order_from_name(_without_date(stem, match, " "))
+    return number if number is not None and number <= _MAX_PART else None
+
+
+def sermon_in_folder(folder_name: str, names: Iterable[str]) -> Optional[str]:
+    """
+    Which of a sermon folder's documents is the sermon: the one with the
+    folder's name (of two types, the preferred one), else the only one. None
+    when that doesn't settle it.
+    """
+    names = list(names)
+    named = [n for n in names if same_name(document_stem(n)) == same_name(folder_name)]
+    if named:
+        ranks = [EXTENSIONS.index(document_extension(n)) for n in named]
+        best = [n for n, rank in zip(named, ranks) if rank == min(ranks)]
+        return best[0] if len(best) == 1 else None
+    return names[0] if len(names) == 1 else None
+
+
 # ---------------------------------------------------------------- one document
 
 def _split(relative_path: str) -> List[str]:
     return [part for part in relative_path.replace("\\", "/").split("/") if part]
 
 
-def is_document_name(name: str) -> bool:
-    """
-    A Word document an index run reads: .docx (any case on Windows, as
-    glob("*.docx")), not a "~$" lock file, and not a hidden file: unlike
-    glob, "._x.docx" (macOS resource forks on some drives) is skipped, as it
-    never holds text.
-    """
-    if name.startswith(("~$", ".")):
-        return False
-    return name.lower().endswith(".docx") if os.name == "nt" else name.endswith(".docx")
-
-
 def _empty(indexed: bool) -> Dict:
-    return {"indexed": indexed, "series": None, "location": None, "year": None, "date": None,
-            "title": None, "order": None, "warnings": []}
+    return {"indexed": indexed, "series": None, "location": None, "year": None, "seriesYear": False,
+            "date": None, "title": None, "order": None, "warnings": []}
 
 
 def resolve(relative_path: str, layout: Dict, marked: Optional[Iterable[str]] = None) -> Dict:
     """
     What the file system says about one document (path relative to the
-    sermon folder; either separator):
+    sermon folder; either separator). In managed mode, a document in a sermon
+    folder resolves as that sermon: which of several it is takes the folder's
+    contents (scan).
 
     {"indexed": bool, "series": {"folder", "name"} | None, "location",
-     "year", "date" ("YYYY-MM-DD"), "title", "order", "warnings": [...]}
+     "year", "seriesYear" (bool: the year is only when its series started),
+     "date" ("YYYY-MM-DD"), "title", "order", "warnings": [...]}
 
     marked: in markers mode, the folders (relative, "/") holding a .library
     file. The layout must already be validated.
@@ -380,8 +507,20 @@ def _resolve_parts(parts: List[str], layout: Dict, marked: Optional[Iterable[str
     if not parts or not is_document_name(parts[-1]):
         return _empty(False)
     folders, name = parts[:-1], parts[-1]
-    stem = name[: -len(".docx")]
+    stem = document_stem(name)
     result = _empty(True)
+    if layout["mode"] == "managed":
+        place, year, series_folder = managed_place(folders)
+        if place not in (IN_LIBRARY, IN_SERMON_FOLDER):
+            return _empty(False)
+        result.update(
+            series={"folder": series_folder, "name": _trim(folders[2])} if series_folder else None,
+            year=year,
+            seriesYear=series_folder is not None,
+            title=title_from_name(stem, None),
+            order=part_number(stem) if series_folder else None,
+        )
+        return result
 
     series = None
     location = None
@@ -460,7 +599,9 @@ def merge(resolution: Dict, document: Dict) -> Dict:
     """
     A sermon's indexed values from what the file system says (resolve()) and
     what the document says (Claude's analysis: {"date", "location", "title"},
-    any of them None). The file system wins; the document fills the gaps.
+    any of them None). The file system wins; the document fills the gaps. But
+    a year that is only when the series started (seriesYear) gives way to one
+    the document says.
     User edits (sermon_overrides) are applied on top by v_sermons, as before.
 
     Returns {"preached_date", "preached_location", "preached_year", "title",
@@ -489,7 +630,7 @@ def merge(resolution: Dict, document: Dict) -> Dict:
     year = year_of(date)
     if year is not None:
         source["year"] = source["date"]
-    elif resolution.get("year") is not None:
+    elif resolution.get("year") is not None and not (resolution.get("seriesYear") and year_of(document_date) is not None):
         year = resolution["year"]
         source["year"] = "folder"
     elif year_of(document_date) is not None:
@@ -564,6 +705,30 @@ def date_ordered(members: List[Tuple[int, Optional[str], Optional[int], str]]) -
     return {member[0]: i for i, member in enumerate(sorted(members, key=key), 1)}
 
 
+def managed_order(members: List[Tuple[int, Optional[str], Optional[int], str]]) -> Dict[int, int]:
+    """
+    Order for a managed library's series, whether or not its names are
+    numbered: by date, then by the number in the name, then by name. Undated
+    sermons come last: the year they have is only their series' folder's.
+    members as for date_ordered.
+
+    Returns sermon id -> the number in its name when every name has its own
+    and those of the dated sermons rise with their dates (so "Part 22" stays
+    22 with part 20 missing, and an undated part has its place by number),
+    else 1..n.
+    """
+    def key(member):
+        sermon_id, date, _, filename = member
+        number = part_number(document_stem(filename))
+        return (not date, str(date) if date else "", number is None, number or 0, filename.casefold(), sermon_id)
+    ordered = sorted(members, key=key)
+    numbers = {m[0]: part_number(document_stem(m[3])) for m in ordered}
+    dated = [numbers[m[0]] for m in ordered if m[1]]
+    if None not in numbers.values() and len(set(numbers.values())) == len(numbers) and dated == sorted(dated):
+        return numbers
+    return {m[0]: i for i, m in enumerate(ordered, 1)}
+
+
 # ---------------------------------------------------------------- every document
 
 @dataclass
@@ -579,14 +744,27 @@ def _regular_files(folder: Path, names) -> List[str]:
 
 
 def collect(root, layout: Dict) -> List[Document]:
+    """Every document an index run reads (scan without what it leaves out)."""
+    return scan(root, layout)[0]
+
+
+def scan(root, layout: Dict) -> Tuple[List[Document], List[Dict]]:
     """
     Every document an index run reads, in run order: folder by folder
     (the sermon folder first), files by name. Markers mode reads the sermon
     folder and the folders holding a .library file; levels mode reads every
-    folder that isn't hidden.
+    folder that isn't hidden; managed mode reads one sermon from each sermon
+    folder.
+
+    And, in managed mode, what the user has to sort out for it to be read:
+    [{"path", "reason"}], with a folder's path for CHOOSE_SERMON and a
+    document's for OUTSIDE_STRUCTURE. Extra files, the inbox and
+    what was set aside aren't listed.
     """
     root = Path(root)
     documents = []
+    not_indexed = []
+    sermon_folders = set()  # managed mode: those with a document of their own
     markers = layout["mode"] == "markers"
     folders: List[Tuple[Path, List[str]]] = []
     marked: Set[str] = set()
@@ -604,14 +782,30 @@ def collect(root, layout: Dict) -> List[Document]:
         relative_folder = folder.relative_to(root).as_posix() if folder != root else ""
         if markers and relative_folder and relative_folder not in marked:
             continue
-        for name in sorted((f for f in files if is_document_name(f)), key=str.casefold):
+        names = sorted((f for f in files if is_document_name(f)), key=str.casefold)
+        if layout["mode"] == "managed" and names:
+            parts = relative_folder.split("/") if relative_folder else []
+            place, _, series_folder = managed_place(parts)
+            if place == IN_SERMON_FOLDER:
+                sermon_folders.add(relative_folder)
+                sermon = sermon_in_folder(folder.name, names)
+                if sermon is None:
+                    not_indexed.append({"path": relative_folder, "reason": CHOOSE_SERMON})
+                names = [sermon] if sermon is not None else []
+            # Deeper documents are a sermon's extras, unless there is no sermon
+            # above them (folders come before their subfolders)
+            elif place == OUTSIDE or (place == EXTRA
+                                      and "/".join(parts[:4 if series_folder else 2]) not in sermon_folders):
+                not_indexed += [{"path": f"{relative_folder}/{name}" if relative_folder else name,
+                                 "reason": OUTSIDE_STRUCTURE} for name in names]
+        for name in names:
             relative = f"{relative_folder}/{name}" if relative_folder else name
             # Split here, not by resolve(): on macOS and Linux a backslash is part of a name
             parts = (relative_folder.split("/") if relative_folder else []) + [name]
             resolution = _resolve_parts(parts, layout, marked)
             if resolution["indexed"]:
                 documents.append(Document(folder / name, relative, folder, resolution))
-    return documents
+    return documents, not_indexed
 
 
 # ---------------------------------------------------------------- storage

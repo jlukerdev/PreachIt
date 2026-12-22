@@ -28,6 +28,7 @@
     title: string;
     year: number | null;
     archived: boolean;
+    planned: boolean;
   }
 
   const cache = new Map<number, Promise<SermonLabel | null>>();
@@ -44,7 +45,7 @@
       // (through then: a bridge that isn't there rejects instead of throwing here)
       pending = Promise.resolve()
         .then(() => db.sermonDetail(id))
-        .then((d) => (d ? { title: d.title || d.filename, year: d.year ?? null, archived: !!d.archived } : null))
+        .then((d) => (d ? { title: d.title || d.filename, year: d.year ?? null, archived: !!d.archived, planned: !!d.planned } : null))
         .catch((e: unknown) => {
           // Not cached, so the next look tries again
           cache.delete(id);
@@ -94,7 +95,7 @@
   <span class="unknown" title={`Sermon ${id} isn’t in the library`}>Unknown sermon</span>
 {:else}
   <a class="sermon" class:current href={link} aria-current={current ? 'true' : undefined}>
-    {#if label}<cite>{label.title}</cite>{#if label.year}<span class="year"> ({label.year})</span>{/if}{#if label.archived}<span class="year"> · archived</span>{/if}{:else}<span class="loading">Sermon {id}</span>{/if}
+    {#if label}<cite>{label.title}</cite>{#if label.year}<span class="year"> ({label.year})</span>{/if}{#if label.planned}<span class="year"> · planned</span>{/if}{#if label.archived}<span class="year"> · archived</span>{/if}{:else}<span class="loading">Sermon {id}</span>{/if}
   </a>
 {/if}
 

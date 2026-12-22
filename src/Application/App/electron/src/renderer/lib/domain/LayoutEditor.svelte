@@ -2,9 +2,9 @@
   Describe how the sermon folder is organized:
   a preset, or a role for each folder level shown on a real example path,
   the date order in the file names, the series name and whether titles come
-  from file names. "I mark series folders myself" is today's behaviour and
-  shows the series-folder checklist (SeriesFolders), unchanged. Choices the
-  suggestion wasn't sure of are marked to check. An ambiguous date order is
+  from file names. The folder is only read: series marked with .library files
+  are offered when there are some, never made. Choices the suggestion wasn't
+  sure of are marked to check. An ambiguous date order is
   asked as a question (`needsAnswer` until it is answered).
 -->
 <script lang="ts">
@@ -19,7 +19,6 @@
   import Select from '../components/Select.svelte';
   import Switch from '../components/Switch.svelte';
   import FolderTreeChecklist from './FolderTreeChecklist.svelte';
-  import SeriesFolders from './SeriesFolders.svelte';
   import {
     applyPreset,
     DATE_OPTIONS,
@@ -39,33 +38,28 @@
 
   interface Props {
     layout: LibraryLayout;
-    /** the sermon folder (for the series-folder checklist) */
-    folder: string | undefined;
     /** layout:suggest's answer: what to mark as uncertain, examples, the date question */
     suggestion?: LayoutSuggestion | null;
     /** the latest preview: its series-level folders feed the "not series" checklist */
     preview?: LayoutPreview | null;
     /** an ambiguous date order still waits for the user's answer (bindable, read-only) */
     needsAnswer?: boolean;
-    /** series folders ticked or unticked and not written yet (bindable, read-only) */
-    markersChanged?: boolean;
     disabled?: boolean;
   }
 
   let {
     layout = $bindable(),
-    folder,
     suggestion = null,
     preview = null,
     needsAnswer = $bindable(false),
-    markersChanged = $bindable(false),
     disabled = false,
   }: Props = $props();
 
   // ---- Preset
   const preset = $derived(presetOf(layout));
   const presetOptions = $derived([
-    ...PRESETS.map((p) => ({ value: p.id as PresetId, label: p.label, description: p.description })),
+    ...PRESETS.filter((p) => p.id !== 'markers' || preset === 'markers' || suggestion?.layout.mode === 'markers')
+      .map((p) => ({ value: p.id as PresetId, label: p.label, description: p.description })),
     ...(preset === 'custom' ? [{ value: 'custom' as PresetId, label: 'Custom', description: 'The folder roles chosen below.' }] : []),
   ]);
   function choosePreset(id: PresetId) {
@@ -151,13 +145,6 @@
     const unticked = (preview?.series ?? []).map((s) => s.folder).filter((f) => !next.has(f));
     layout = { ...layout, notSeries: [...kept, ...unticked] };
   }
-
-  // ---- Markers mode: the checklist writes .library files
-  let markers = $state<{ apply: () => Promise<boolean> } | null>(null);
-  /** Writes ticked series folders (markers mode); false if that failed. */
-  export async function applyMarkers(): Promise<boolean> {
-    return layout.mode !== 'markers' || !markers || markers.apply();
-  }
 </script>
 
 <div class="editor">
@@ -178,10 +165,6 @@
   {/if}
 
   <RadioGroup legend="How is your library organized?" options={presetOptions} value={preset} onchange={choosePreset} {disabled} />
-
-  {#if layout.mode === 'markers'}
-    <SeriesFolders bind:this={markers} bind:changed={markersChanged} {folder} appliedMessage="Series folders saved" />
-  {/if}
 
   {#if segments}
     <div class="example">

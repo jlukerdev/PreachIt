@@ -49,14 +49,11 @@ export type {
   LayoutDateOrder,
   LayoutSeriesName,
   LibraryLayout,
-  LayoutInfo,
   LayoutSuggestion,
   LayoutPreviewRow,
   LayoutFieldCount,
   LayoutPreview,
   LayoutField,
-  LayoutChange,
-  LayoutDiff,
 } from '../../main/db/queries/types.js';
 
 import type { ProposalPreview as Preview, LibraryLayout as Layout } from '../../main/db/queries/types.js';
@@ -68,6 +65,19 @@ export interface ProposalFile {
   modifiedAt?: string;
   preview?: Preview | null;
   error?: string | null;
+}
+
+/** library-backups: the database backups of a library whose files the app manages, newest first */
+export interface LibraryBackups {
+  /** false: not such a library, so it has none */
+  available: boolean;
+  backups: Array<{
+    id: string;
+    createdAt: string;
+    /** what it was made for: 'update' is a run that changes every sermon, 'files' moves many */
+    reason: 'daily' | 'reindex' | 'update' | 'files' | 'restore';
+    size: number;
+  }>;
 }
 
 export type Theme = 'dark' | 'light' | 'system';
@@ -85,13 +95,14 @@ export interface AppConfig {
   apiKeyStorage: 'keychain' | 'file';
   /** saved encrypted but unreadable here (keychain access refused) */
   apiKeyUnreadable: boolean;
+  /** the library folder ('': none chosen) */
   sermonFolder: string;
+  /** in the library folder, except for a library from before the managed structure */
   databaseLocation: string;
   lastIndexTime: string | null;
   version: string;
   enableClaudeIntegration: boolean;
   claudeModel: string;
-  libraryFolders: string[];
   theme: Theme;
   /** the first-run setup is done (or a library was already open) */
   setupComplete: boolean;
@@ -110,10 +121,8 @@ export type ConfigChanges = { apiKey?: string } & Partial<
     AppConfig,
     | 'setupComplete'
     | 'sermonFolder'
-    | 'databaseLocation'
     | 'enableClaudeIntegration'
     | 'claudeModel'
-    | 'libraryFolders'
     | 'theme'
     | 'enableChat'
     | 'chatModel'
@@ -143,8 +152,6 @@ export interface FolderEntry {
   path: string;
   relativePath: string;
   depth: number;
-  /** has a .library marker on disk (a series folder) */
-  isLibrary?: boolean;
 }
 
 export interface ClaudeModel {
@@ -168,8 +175,8 @@ export interface IndexerOptions {
   applyTopics?: boolean;
   /** apply the library layout again to every sermon (no Claude, no documents read) */
   reapplyLayout?: boolean;
-  /** the layout for this run instead of the stored one; stored when it succeeds */
-  libraryLayout?: Layout;
+  /** read only these documents (their paths in the library): the ones just filed */
+  onlyDocuments?: string[];
 }
 
 export interface IndexerComplete {
@@ -193,34 +200,315 @@ export interface LibraryChanges {
   changedFiles: string[];
   missingFiles: string[];
   unanalyzedFiles: string[];
+  /** a managed library's folders where several documents could be the sermon */
+  needsChoiceCount: number;
+  needsChoiceFolders: string[];
+  /** documents outside a managed library's structure */
+  outsideCount: number;
+  outsideFiles: string[];
+  /** indexed sermons that are now an extra file of another sermon in their folder */
+  replacedCount: number;
+  replacedFiles: string[];
   checkedAt: string;
 }
 
-/** inspect-sermon-folder */
-export interface SermonFolderInfo {
-  exists: boolean;
-  /** every .docx under it */
-  documents: number;
-  /** those a run indexes under the layout given (default: the series markers) */
-  indexable: number;
-  folders: number;
-  /** the series a run under that layout makes */
-  series: number;
-  /** folders marked with a .library file */
-  seriesFolders: number;
-  /** a sermon_index.db in the folder, if there is one */
-  databaseFile: string | null;
+/** library-status: the open library's folder (src/main/library/index.js status()) */
+export interface LibraryInfo {
+  /** 'managed': Preach It keeps its files; 'old': one from before that; 'none': none chosen */
+  kind: 'managed' | 'old' | 'none';
+  folder: string | null;
+  /** what isn't there; it may only not have synced yet */
+  problem: 'folder-missing' | 'database-missing' | null;
+  /** its Inbox was gone and has been made again (said once) */
+  inboxRecreated: boolean;
 }
 
-/** inspect-database */
-export interface DatabaseInfo {
-  exists: boolean;
-  valid: boolean;
-  schemaVersion?: number;
+/** inspect-library-folder (src/main/library/folder.js) */
+export interface LibraryFolderInfo {
+  kind: 'library' | 'empty' | 'old-library' | 'unusable' | 'incomplete' | 'inside' | 'other' | 'missing' | 'unreadable';
+  folder: string;
   sermons?: number;
-  needsUpgrade?: boolean;
-  newerThanApp?: boolean;
+  /** the library it is inside */
+  parent?: string;
   error?: string;
+}
+
+// ----- Reorganizing an older library (src/main/migration)
+
+/** migration:status, migration-changed; null when there is none */
+export interface MigrationStatus {
+  step: 'layout' | 'prepare' | 'review' | 'copy' | 'done';
+  /** the old library */
+  folder: string;
+  /** it has a database; else it is a folder of documents */
+  indexed: boolean;
+  layout: Layout | null;
+  /** toRead: documents not in the database yet, or not as they are now; toAnalyze: those and the ones read without Claude, a call each */
+  counts: { sermons: number; toRead: number; toAnalyze: number } | null;
+  /** what the last reading did; errors: documents it couldn't read */
+  prepared: { read: number; errors: number; claude: boolean } | null;
+  target: string | null;
+  report: MigrationReport | null;
+  /** the old library was changed since it was read, and reading it again loses this many analyses */
+  changed: number | null;
+  /** at 'copy': the new library is whole, and only has to be opened */
+  finished: boolean;
+  running: 'index' | 'copy' | null;
+  stopping: boolean;
+  progress: { phase: 'index' | 'copy' | 'check'; done: number; total: number; file: string | null } | null;
+  /** why the last step ended early ('Stopped' when the user stopped it) */
+  failure: string | null;
+}
+
+export interface MigrationTotals {
+  sermons: number;
+  series: number;
+  /** what goes to the Inbox */
+  inbox: number;
+  extras: number;
+  left: number;
+  files: number;
+  bytes: number;
+  /** files that are only in the cloud, to be downloaded */
+  online: number;
+}
+
+/** A sermon left in the old library */
+export interface MigrationLeftSermon {
+  id: number;
+  path: string;
+  title: string | null;
+  reason: 'duplicate' | 'missing' | 'notSupported';
+}
+
+export interface MigrationReport {
+  totals: MigrationTotals;
+  source: string;
+  target: string;
+  leftFiles: string[];
+  leftSermons: MigrationLeftSermon[];
+  unreadable: string[];
+  arriving: string[];
+}
+
+export interface MigrationSermon {
+  id: number;
+  path: string;
+  to: string;
+  reason: 'series' | 'year' | 'noYear';
+  title: string | null;
+  date: string | null;
+  year: number | null;
+  archived: boolean;
+  /** its series' folder in the old library, when it stays in it */
+  series: string | null;
+  renamed: boolean;
+}
+
+export interface MigrationSeries {
+  /** in the old library */
+  folder: string;
+  name: string;
+  year: number | null;
+  sermons: number;
+  /** only one sermon: standalone unless the user says otherwise */
+  single: boolean;
+  standalone: boolean;
+  to: string | null;
+  renamed: boolean;
+}
+
+export type MigrationFileChoice =
+  | { to: 'sermon'; sermon: string }
+  | { to: 'series'; series: string }
+  | { to: 'inbox' }
+  | { to: 'none' };
+
+export interface MigrationFile {
+  path: string;
+  size: number;
+  /** a sermon document that was never indexed */
+  document: boolean;
+  to: string | null;
+  state: 'sermon' | 'series' | 'inbox' | 'left';
+  reason?: 'chosen' | 'sameName';
+  with: string | null;
+  suggestion: MigrationFileChoice | null;
+  /** the sermon whose document has the same contents */
+  sameAs: string | null;
+}
+
+export interface MigrationDecisions {
+  sermons: Record<string, { year?: number | null; leave?: boolean }>;
+  series: Record<string, { year?: number | null; name?: string | null; standalone?: boolean | null }>;
+  files: Record<string, MigrationFileChoice>;
+}
+/** What to decide, or (null) no longer: by path in the old library */
+export type MigrationChanges = { [K in keyof MigrationDecisions]?: Record<string, MigrationDecisions[K][string] | null> };
+
+/** migration:plan, migration:decide */
+export interface MigrationPlan {
+  sermons: MigrationSermon[];
+  series: MigrationSeries[];
+  files: MigrationFile[];
+  /** groups of sermons whose documents are identical */
+  duplicates: Array<Array<{ id: number; path: string; title: string | null; series: string | null; archived: boolean; left: boolean }>>;
+  missing: MigrationLeftSermon[];
+  leftSermons: MigrationLeftSermon[];
+  totals: MigrationTotals;
+  signature: string;
+  decisions: MigrationDecisions;
+  /** folders that couldn't be read, and files still being downloaded */
+  unreadable: string[];
+  arriving: string[];
+}
+
+// ----- The inbox (src/main/library/inbox.js)
+
+/** One thing waiting in the Inbox: a loose file or a folder */
+export interface InboxEntry {
+  /** its path in the library */
+  id: string;
+  name: string;
+  folder: boolean;
+  /** the sermon documents in it (paths in the folder; its own name for a loose one) */
+  documents: string[];
+  /** which of them is the sermon; null when the user has to say */
+  sermon: string | null;
+  /** every file in it, documents included */
+  files: string[];
+  /** why it can't be filed now */
+  problem: 'not-a-sermon' | 'no-document' | 'syncing' | 'open' | 'unreadable' | null;
+}
+
+/** inbox:list; available is false for a library without an inbox */
+export interface InboxList {
+  available: boolean;
+  entries: InboxEntry[];
+  /** there is a Set Aside folder */
+  aside: boolean;
+}
+
+export interface InboxSeries {
+  id: number;
+  name: string;
+  /** its folder's year, the one it started in */
+  year: number;
+  /** it numbers its files */
+  numbered: boolean;
+  /** the next part (for a sermon that is in it already, the one it has, if any) */
+  nextPart: number | null;
+}
+
+/** inbox:suggest: what to fill the form in with */
+export interface InboxSuggestion {
+  document: string;
+  /** it is a sermon in the library already, and these are its details */
+  known: boolean;
+  /** and it is archived: filing it takes it out of the archive */
+  archived: boolean;
+  /** the sermon it is taken for by its text, when it isn't quite the document that sermon had */
+  editedFrom: { title: string | null; document: string } | null;
+  title: string;
+  date: string | null;
+  location: string | null;
+  seriesId: number | null;
+  /** the series it can go in, newest first */
+  series: InboxSeries[];
+}
+
+/** The filled-in form (inbox:destination, inbox:file) */
+export interface InboxRequest {
+  id: string;
+  document: string;
+  title: string;
+  date: string;
+  location: string;
+  /** null: standalone; id: one that is there; name: a new one */
+  series: { id: number } | { name: string } | null;
+  /** for a series that numbers its files */
+  part: number | null;
+}
+
+export interface InboxDestination {
+  /** the document's path in the library */
+  document: string;
+  /** how many files go with it */
+  extras: number;
+  /** the name was taken, so it got a number */
+  renamed: boolean;
+  /** the part number is in the file name (not when the title starts with a number itself) */
+  numbered: boolean;
+}
+
+/** inbox:aside */
+export interface InboxSetAside {
+  undoId: string;
+  /** what it is called in the Set Aside folder */
+  name: string;
+}
+
+export interface InboxFiled {
+  undoId: string;
+  sermonId: number;
+  title: string;
+  document: string;
+}
+
+// ----- Filed sermons of a managed library (src/main/library/refile.js)
+
+/** What extra files are kept with */
+export type ExtrasOf = 'sermon' | 'series';
+
+export interface ExtraFile {
+  /** its path in the sermon's or series' folder */
+  name: string;
+  /** its extension, lower case; '' for none */
+  type: string;
+  size: number | null;
+}
+
+/** sermons:files, series:files; available is false where the app doesn't keep the files */
+export interface ExtraFiles {
+  available: boolean;
+  canAdd: boolean;
+  files: ExtraFile[];
+}
+
+/** sermons:moveForm: what to fill the move dialog in with */
+export interface MoveForm {
+  document: string;
+  title: string;
+  date: string | null;
+  seriesId: number | null;
+  extras: number;
+  series: InboxSeries[];
+}
+
+/** The filled-in move dialog (sermons:moveDestination, sermons:move) */
+export interface MoveRequest {
+  id: number;
+  title: string;
+  /** '' for none: it stays in its year */
+  date: string;
+  series: InboxRequest['series'];
+  part: number | null;
+}
+
+export interface MoveDestination extends InboxDestination {
+  /** where the document is now */
+  from: string;
+  /** false when only the title or date changes, not where the document is */
+  moves: boolean;
+}
+
+export interface SeriesRename {
+  from: string;
+  to: string;
+  /** the name as a folder can have it */
+  name: string;
+  moves: boolean;
+  sermons: number;
 }
 
 // ----- Ask your library (src/main/chat): conversations and chat-event

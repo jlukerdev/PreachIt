@@ -10,7 +10,7 @@ import {
   sortSermons,
   dateSortKey,
 } from '../../src/Application/App/electron/src/renderer/lib/sermon-filter';
-import { toggleFolder, markerChanges } from '../../src/Application/App/electron/src/renderer/lib/folders';
+import { toggleFolder } from '../../src/Application/App/electron/src/renderer/lib/folders';
 import { LineBuffer, parseLine, describeSummary } from '../../src/Application/App/electron/src/renderer/lib/indexer-output';
 import { highlightSegments, decodeEntities } from '../../src/Application/App/electron/src/renderer/lib/highlight';
 import {
@@ -19,8 +19,6 @@ import {
   formatRange,
   formatPreached,
   formatSeriesRange,
-  joinPath,
-  pathPlaceholders,
   plural,
   revealLabel,
   shortcutLabel,
@@ -58,6 +56,7 @@ function row(partial: Partial<SermonRow> & { id: number }): SermonRow {
     seriesName: null,
     seriesOrder: null,
     archived: false,
+    planned: false,
     edited: false,
     editedFields: [],
     mainTexts: [],
@@ -81,6 +80,15 @@ describe('sermon filtering', () => {
   it('hides archived sermons unless asked', () => {
     expect(ids(filterSermons(ROWS, EMPTY_FILTER))).toEqual([1, 2, 3, 5]);
     expect(ids(filterSermons(ROWS, { ...EMPTY_FILTER, includeArchived: true }))).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('shows preached or planned sermons only, in the menus too', () => {
+    const rows = [...ROWS, row({ id: 6, preachedDate: '2099-01-04', year: 2099, planned: true })];
+    expect(ids(filterSermons(rows, EMPTY_FILTER))).toEqual([1, 2, 3, 5, 6]);
+    expect(ids(filterSermons(rows, { ...EMPTY_FILTER, when: 'planned' }))).toEqual([6]);
+    expect(ids(filterSermons(rows, { ...EMPTY_FILTER, when: 'preached' }))).toEqual([1, 2, 3, 5]);
+    expect(filterOptions(rows, false, 'preached').years.map((y) => y.value)).toEqual([2024, 2023, 2022, 2021]);
+    expect(activeFilterCount({ ...EMPTY_FILTER, when: 'planned' })).toBe(1);
   });
 
   it('matches every word across title, passage, series, topics; accents and case folded', () => {
@@ -149,10 +157,6 @@ describe('series folders', () => {
     const next = toggleFolder(folders, all, 2);
     expect([...next].sort()).toEqual(['/lib/Holidays-2', '/lib/Series']);
   });
-
-  it('works out the markers to write and remove', () => {
-    expect(markerChanges(['/a', '/b'], new Set(['/b', '/c']))).toEqual({ toAdd: ['/c'], toRemove: ['/a'] });
-  });
 });
 
 describe('indexer output', () => {
@@ -190,6 +194,8 @@ describe('indexer output', () => {
   it('describes a run summary', () => {
     expect(describeSummary({ new: 2, updated: 1, skipped: 250, errors: 1 })).toBe('2 new, 1 updated, 250 skipped, 1 error');
     expect(describeSummary({ updated: 3, skipped: 0, errors: 0, calls: 3 })).toBe('3 updated, 0 skipped, 0 errors, 3 Claude calls');
+    expect(describeSummary({ new: 1, needsChoice: 1, outside: 2, replaced: 1 })).toBe(
+      '1 new, 0 updated, 0 skipped, 0 errors, 1 folder where the sermon isn’t clear, 2 documents outside the library’s folders, 1 sermon replaced by another in the same folder');
   });
 
   it('reads and describes --reapply-layout\'s summary', () => {
@@ -249,10 +255,6 @@ describe('format', () => {
     expect(shortcutLabel('K', 'win32')).toBe('Ctrl+K');
     expect(revealLabel('darwin')).toBe('Reveal in Finder');
     expect(revealLabel('win32')).toBe('Show in Explorer');
-    expect(pathPlaceholders('win32', 'C:\\Users\\pat').folder).toBe('C:\\Users\\pat\\Documents\\Sermons');
-    expect(pathPlaceholders('darwin', '/Users/pat').database).toBe('/Users/pat/.sermon-index/sermon_index.db');
-    expect(joinPath('C:\\Data\\', 'x.db')).toBe('C:\\Data\\x.db');
-    expect(joinPath('/data/', 'x.db')).toBe('/data/x.db');
     expect(plural(1, 'sermon')).toBe('1 sermon');
     expect(plural(1200, 'series', 'series')).toBe('1,200 series');
   });
