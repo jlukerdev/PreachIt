@@ -60,8 +60,6 @@ class ConfigManager {
       // Only a library from before the managed structure has its own database
       // location: openLibrary() drops it
       databaseLocation: null,
-      // The older library left for a managed one, to go back to: {sermonFolder, databaseLocation}
-      olderLibrary: null,
       lastIndexTime: null,
       version: '1.0.0',
       enableClaudeIntegration: false,
@@ -226,7 +224,6 @@ class ConfigManager {
   toDisk(config) {
     const out = { ...config };
     if (!out.databaseLocation) delete out.databaseLocation;
-    if (!out.olderLibrary) delete out.olderLibrary;
     if (out.apiKey) {
       const cached = this.secretCache && this.secretCache.plain === out.apiKey ? this.secretCache.encrypted : null;
       if (this.canEncrypt() && cached) {
@@ -339,18 +336,9 @@ class ConfigManager {
   openLibrary(folder) {
     if (!isAbsolutePath(folder)) throw new Error('The library folder must be a full path');
     const config = this.load();
-    const { sermonFolder, databaseLocation } = config;
-    const olderLibrary = databaseLocation ? { sermonFolder, databaseLocation } : config.olderLibrary;
-    if (!this.save({ ...config, sermonFolder: path.resolve(folder), databaseLocation: null, olderLibrary })) {
+    if (!this.save({ ...config, sermonFolder: path.resolve(folder), databaseLocation: null })) {
       throw new Error('Could not save settings');
     }
-  }
-
-  /** Go back to the older library openLibrary() left */
-  reopenOlderLibrary() {
-    const config = this.load();
-    if (!config.olderLibrary) throw new Error('There is no older library to go back to');
-    if (!this.save({ ...config, ...config.olderLibrary, olderLibrary: null })) throw new Error('Could not save settings');
   }
 
   getPromptTemplate() {

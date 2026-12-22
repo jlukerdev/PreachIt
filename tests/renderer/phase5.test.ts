@@ -144,7 +144,7 @@ describe('YearBars', () => {
 });
 
 describe('Overview', () => {
-  it('shows the dashboard: totals, per-year bars, coverage and what changed in the folder', async () => {
+  it('shows the dashboard: per-year bars, coverage and what changed in the folder', async () => {
     render(Overview, { active: true });
     await screen.findByText('Sermons per year');
     expect(screen.getByRole('link', { name: '2022: 0 sermons' })).toBeTruthy();
@@ -180,7 +180,6 @@ describe('Overview', () => {
     expect(screen.getByRole('link', { name: /Sermon 8.*Jan 3, 2027/ }).getAttribute('href')).toBe('#/sermons?id=8');
     expect(screen.getByRole('link', { name: 'All 9 planned' }).getAttribute('href')).toBe('#/sermons?when=planned');
     expect(screen.getByRole('link', { name: '2023: 7 sermons' }).getAttribute('href')).toBe('#/sermons?year=2023&when=preached');
-    expect(screen.getByText('9 planned · 1 archived').closest('a')?.getAttribute('href')).toBe('#/sermons?when=preached');
   });
 
   it('has no Upcoming list, and plain links, with nothing planned', async () => {

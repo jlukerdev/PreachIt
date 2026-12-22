@@ -33,8 +33,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   inspectLibraryFolder: (folder) => ipcRenderer.invoke('inspect-library-folder', folder),
   openLibrary: (folder) => ipcRenderer.invoke('open-library', folder),
   createLibrary: (folder) => ipcRenderer.invoke('create-library', folder),
-  // Back to the older library that was left for a managed one
-  reopenOlderLibrary: () => ipcRenderer.invoke('reopen-older-library'),
 
   // Reorganizing an older library, or a folder of sermons, by copying it into
   // a new folder ({success, data|error}). prepare and copy resolve once

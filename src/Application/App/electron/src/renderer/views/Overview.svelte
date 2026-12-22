@@ -1,6 +1,5 @@
 <!--
-  Overview, the dashboard (§5.4): a quick search, library totals, what is
-  planned, recently preached, this week in past years, sermons per year, Bible coverage, and
+  Overview, the dashboard: a quick search, what is planned, recently preached, this week in past years, sermons per year, Bible coverage, and
   the index status (what changed in the sermon folder since the last run).
   Every number counts preached sermons and links to the list it counts.
 -->
@@ -8,7 +7,6 @@
   import BookOpen from '@lucide/svelte/icons/book-open';
   import FolderSearch from '@lucide/svelte/icons/folder-search';
   import TopBar from '../lib/shell/TopBar.svelte';
-  import StatTile from '../lib/components/StatTile.svelte';
   import Card from '../lib/components/Card.svelte';
   import ListRow from '../lib/components/ListRow.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
@@ -64,7 +62,6 @@
 
   // The lists the counts link to leave planned sermons out too, when there are any
   const preached = $derived(stats?.planned.sermons ? { when: 'preached' } : {});
-  const hint = (...parts: Array<[number, string]>) => parts.filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(' · ') || undefined;
   const empty = $derived(!!stats && stats.totals.sermons === 0 && stats.planned.sermons === 0 && stats.totals.archived === 0);
 </script>
 
@@ -76,7 +73,6 @@
         <LoadError title="Couldn’t load the overview" message={error} stale={!!stats} />
       {/if}
       {#if !stats && !error}
-        <div class="tiles"><Skeleton lines={1} height="88px" /><Skeleton lines={1} height="88px" /><Skeleton lines={1} height="88px" /><Skeleton lines={1} height="88px" /></div>
         <Skeleton lines={6} height="20px" />
       {:else if stats && empty}
         <EmptyState icon={FolderSearch} title="Your library is empty">
@@ -97,13 +93,6 @@
       {:else if stats}
         <div class="search">
           <SearchField label="Search sermons" placeholder="Search by passage, topic or words, then press Enter" bind:value={query} onkeydown={search} />
-        </div>
-
-        <div class="tiles">
-          <StatTile label="Sermons" value={stats.totals.sermons} hint={hint([stats.planned.sermons, 'planned'], [stats.totals.archived, 'archived'])} href={href('/sermons', preached)} />
-          <StatTile label="Series" value={stats.totals.series} hint={hint([stats.planned.series, 'planned'])} href={href('/series')} />
-          <StatTile label="Books preached from" value={stats.totals.booksWithMainText} hint="{stats.totals.booksPreached} cited" href={href('/scriptures')} />
-          <StatTile label="Locations" value={stats.totals.locations} hint={hint([stats.planned.locations, 'planned'])} href={href('/settings/locations')} />
         </div>
 
         <div class="columns">
@@ -202,11 +191,6 @@
   }
   .search {
     max-width: 640px;
-  }
-  .tiles {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: var(--space-3);
   }
   .columns {
     display: grid;

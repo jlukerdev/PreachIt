@@ -35,7 +35,6 @@ const api = {
   selectFolder: vi.fn(async () => '/Users/me/Other'),
   inspectLibraryFolder: vi.fn(async (folder: string): Promise<unknown> => ({ success: true, data: { kind: 'library', folder, sermons: 3 } })),
   openLibrary: vi.fn(async (folder: string) => ({ success: true, data: { ...app.config, sermonFolder: folder, databaseLocation: `${folder}/sermon_index.db` } })),
-  reopenOlderLibrary: vi.fn(async () => ({ success: true, data: { ...app.config, sermonFolder: '/Users/me/Sermons', olderLibrary: null } })),
   libraryStatus: vi.fn(async () => ({ success: true, data: { kind: 'managed', folder: '/Users/me/Other', problem: null, inboxRecreated: false } })),
   database: {
     isConnected: vi.fn(async () => true),
@@ -150,18 +149,6 @@ describe('Settings tabs', () => {
     expect(screen.queryByText(/Its database is/)).toBeNull();
     expect(screen.queryByRole('link', { name: /layout/i })).toBeNull();
     expect(api.updateConfig).not.toHaveBeenCalled();
-  });
-
-  it('an older library that was left can be opened again', async () => {
-    Object.assign(app, {
-      library: { kind: 'managed', folder: '/new', problem: null, inboxRecreated: false },
-      config: config({ sermonFolder: '/new', olderLibrary: { sermonFolder: '/Users/me/Sermons', databaseLocation: '/x.db' } }),
-    });
-    await goTo('#/settings/library');
-    render(Settings, { active: true });
-    await fireEvent.click(screen.getByRole('button', { name: 'Open it again' }));
-    await waitFor(() => expect(app.config!.sermonFolder).toBe('/Users/me/Sermons'));
-    expect(screen.queryByText('Your older library')).toBeNull();
   });
 
   it('arrow keys move through the tabs without adding history; a click adds it', async () => {

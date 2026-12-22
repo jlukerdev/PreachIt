@@ -80,7 +80,6 @@ interface ElectronAPI {
   inspectLibraryFolder(folder: string): Promise<IpcResult<LibraryFolderInfo>>;
   openLibrary(folder: string): Promise<IpcResult<AppConfig>>;
   createLibrary(folder: string): Promise<IpcResult<AppConfig>>;
-  reopenOlderLibrary(): Promise<IpcResult<AppConfig>>;
   migration: {
     status(): Promise<IpcResult<MigrationStatus | null>>;
     /** with a folder the user chose, or (none) the open older library */
@@ -348,7 +347,6 @@ export const db = {
   inspectLibraryFolder: (folder: string) => unwrap(bridge().inspectLibraryFolder(folder)),
   openLibrary: (folder: string) => unwrap(bridge().openLibrary(folder)),
   createLibrary: (folder: string) => unwrap(bridge().createLibrary(folder)),
-  reopenOlderLibrary: () => unwrap(bridge().reopenOlderLibrary()),
   overviewStats: (options?: { today?: string; includeArchived?: boolean }) =>
     unwrap(bridge().v2.overviewStats(options)),
   updateSermon: (id: number, changes: SermonChanges) => unwrap(bridge().v2.updateSermon(id, changes)),

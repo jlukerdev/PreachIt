@@ -99,8 +99,6 @@ export interface AppConfig {
   sermonFolder: string;
   /** in the library folder, except for a library from before the managed structure */
   databaseLocation: string;
-  /** the older library left for a managed one, which can be opened again */
-  olderLibrary?: { sermonFolder: string; databaseLocation: string } | null;
   lastIndexTime: string | null;
   version: string;
   enableClaudeIntegration: boolean;

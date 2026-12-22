@@ -836,10 +836,10 @@ ipcMain.handle('inspect-library-folder', async (event, folder) => {
 // Change which library the settings name, and open it. If it can't be opened,
 // the settings and the open library stay as they were.
 async function switchLibrary(change) {
-  const { sermonFolder, databaseLocation, olderLibrary } = configManager.load();
+  const { sermonFolder, databaseLocation } = configManager.load();
   change();
   if (await openConfiguredDatabase()) return;
-  configManager.save({ ...configManager.load(), sermonFolder, databaseLocation, olderLibrary });
+  configManager.save({ ...configManager.load(), sermonFolder, databaseLocation });
   await openConfiguredDatabase();
   throw new Error('The library database couldn’t be opened. If the folder is synced, it may still be syncing');
 }
@@ -852,19 +852,6 @@ ipcMain.handle('open-library', async (event, folder) => {
     if (kind !== 'library') throw new Error('There is no library Preach It can open in this folder');
     if (libraryLock.busy()) throw new Error(libraryLock.busy());
     await switchLibrary(() => configManager.openLibrary(folder));
-    await settleLibrary();
-    notifyDatabaseChanged('config');
-    return { success: true, data: configManager.publicConfig() };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
-});
-
-// Back to the older library the user left for a managed one
-ipcMain.handle('reopen-older-library', async () => {
-  try {
-    if (libraryLock.busy()) throw new Error(libraryLock.busy());
-    await switchLibrary(() => configManager.reopenOlderLibrary());
     await settleLibrary();
     notifyDatabaseChanged('config');
     return { success: true, data: configManager.publicConfig() };

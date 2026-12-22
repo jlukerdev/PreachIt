@@ -100,19 +100,6 @@
     }
   }
 
-  async function reopenOlder() {
-    choosing = true;
-    refused = null;
-    try {
-      await adoptConfig(await db.reopenOlderLibrary());
-      toast.success('Library opened');
-    } catch (e) {
-      toast.error(`Couldn’t open the library: ${(e as Error).message}`);
-    } finally {
-      choosing = false;
-    }
-  }
-
   // An older library's documents have moved: its database is kept apart from them
   async function chooseSermonFolder() {
     const folder = await bridge().selectFolder('Choose your sermon folder');
@@ -384,15 +371,6 @@
         {/snippet}
       </TextField>
       <p class="setting-hint">Choose another library, or an empty folder to start a new one. In a synced folder such as OneDrive, another computer can open the same library: use it on one computer at a time.</p>
-      {#if config!.olderLibrary}
-        <div class="setting divided">
-          <div>
-            <p class="setting-label">Your older library</p>
-            <p class="setting-hint">{config!.olderLibrary.sermonFolder}</p>
-          </div>
-          <Button disabled={busy || choosing} title={busy ? BUSY : undefined} onclick={reopenOlder}>Open it again</Button>
-        </div>
-      {/if}
     {/if}
     {#if app.library?.problem}
       <InlineAlert kind="warning" title={app.library.problem === 'folder-missing' ? 'This folder isn’t there' : 'The library database isn’t there'}>

@@ -239,12 +239,6 @@ test('the library is one folder with its database in it; an older one keeps its 
     await assert.rejects(config.update({ sermonFolder: path.resolve('/other') }), /opening another library/);
     assert.throws(() => config.openLibrary('Library'), /full path/);
 
-    // The older library can be gone back to, also after opening a second managed one
-    config.openLibrary(path.resolve('/Second'));
-    config.reopenOlderLibrary();
-    assert.deepEqual([config.load().sermonFolder, config.databasePath()], [path.resolve('/moved'), database]);
-    assert.throws(() => config.reopenOlderLibrary(), /no older library/);
-
     // Paths an earlier version saved without a library ever being made: nothing is chosen
     const never = path.join(path.dirname(file), 'sermon_index.db');
     fs.writeFileSync(file, JSON.stringify({ sermonFolder: path.resolve('/Documents/Sermons'), databaseLocation: never }));
