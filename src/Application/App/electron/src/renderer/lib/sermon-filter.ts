@@ -10,6 +10,8 @@ export interface SermonFilter {
   seriesId: number | null;
   bookId: number | null;
   topic: string | null;
+  /** preached already, or planned for a later date (null: both) */
+  when: 'preached' | 'planned' | null;
   includeArchived: boolean;
 }
 
@@ -20,6 +22,7 @@ export const EMPTY_FILTER: SermonFilter = {
   seriesId: null,
   bookId: null,
   topic: null,
+  when: null,
   includeArchived: false,
 };
 
@@ -39,7 +42,7 @@ function matchesText(row: SermonRow, words: string[]): boolean {
 }
 
 export function activeFilterCount(filter: SermonFilter): number {
-  return [filter.year, filter.location, filter.seriesId, filter.bookId, filter.topic].filter((v) => v !== null).length
+  return [filter.year, filter.location, filter.seriesId, filter.bookId, filter.topic, filter.when].filter((v) => v !== null).length
     + (filter.text.trim() ? 1 : 0)
     + (filter.includeArchived ? 1 : 0);
 }
@@ -50,6 +53,7 @@ export function filterSermons(rows: SermonRow[], filter: SermonFilter): SermonRo
   return rows.filter(
     (row) =>
       (filter.includeArchived || !row.archived) &&
+      (filter.when === null || row.planned === (filter.when === 'planned')) &&
       (filter.year === null || row.year === filter.year) &&
       (filter.location === null || row.preachedLocation === filter.location) &&
       (filter.seriesId === null || row.seriesId === filter.seriesId) &&
@@ -106,8 +110,8 @@ export function sortSermons(rows: SermonRow[], key: SortKey, dir: SortDir): Serm
 }
 
 /** Values present in the rows, for the filter menus, with counts */
-export function filterOptions(rows: SermonRow[], includeArchived: boolean) {
-  const visible = includeArchived ? rows : rows.filter((r) => !r.archived);
+export function filterOptions(rows: SermonRow[], includeArchived: boolean, when: SermonFilter['when'] = null) {
+  const visible = filterSermons(rows, { ...EMPTY_FILTER, includeArchived, when });
   const count = <K>(values: K[]) => {
     const map = new Map<K, number>();
     for (const v of values) map.set(v, (map.get(v) ?? 0) + 1);

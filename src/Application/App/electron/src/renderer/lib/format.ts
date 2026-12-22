@@ -81,6 +81,12 @@ export function formatSeriesRange(s: {
   return firstYear === last ? String(firstYear) : `${firstYear} – ${last}`;
 }
 
+/** Today's date here, as 'YYYY-MM-DD' */
+export function localToday(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
 }

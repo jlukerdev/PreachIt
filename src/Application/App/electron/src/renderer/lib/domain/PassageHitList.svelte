@@ -18,13 +18,15 @@
     selectedId?: number | null;
     onselect: (id: number) => void;
     grouped?: boolean;
+    /** a heading for the list, when it isn't grouped */
+    heading?: string;
     /** what the passage is called in group headings ("this passage", "Romans 8") */
     subject?: string;
     /** show this many per list until "Show all" (0: all) */
     limit?: number;
   }
 
-  let { hits, selectedId = null, onselect, grouped = false, subject = 'this passage', limit = 0 }: Props = $props();
+  let { hits, selectedId = null, onselect, grouped = false, heading = '', subject = 'this passage', limit = 0 }: Props = $props();
 
   const preached = (role: Role) => role === 'main' || role === 'reading';
   const groups = $derived(
@@ -34,7 +36,7 @@
             empty: `No sermon has ${subject} as its main text or reading.` },
           { key: 'cited', title: 'Also cited in', hits: hits.filter((h) => !preached(h.role)), empty: '' },
         ]
-      : [{ key: 'all', title: '', hits, empty: '' }],
+      : [{ key: 'all', title: heading, hits, empty: '' }],
   );
   let expanded = $state<Record<string, boolean>>({});
   // A new set of hits (another query) starts collapsed again

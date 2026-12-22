@@ -2,7 +2,7 @@
 
 Preach It currently reads a sermon folder and never changes it. This plan makes the app the manager of that folder: sermons arrive in an inbox, the app files them into one common structure, and setup copies an existing library into that structure.
 
-Status: phases 1 to 5 built, not released. Written 2026-12-22 against 2.5.2.
+Status: phases 1 to 6 built, not released. Written 2026-12-22 against 2.5.2.
 
 ## 1. What we are building
 
@@ -249,7 +249,7 @@ Migration starts from Welcome, or from **Reorganize library** in Library setting
 
 Filing without a click, watching the inbox while the app is closed, readers for sermon formats other than `.docx` (the design leaves room for them), and transcripts or video links.
 
-## 5. To confirm before phase 6
+## 5. Confirmed before phase 6
 
-- **Planned sermons in totals.** This plan leaves them out of preaching counts but keeps them in Sermons and Search.
-- **Series order.** This plan orders by date even when files are numbered, so a series preached out of order shows in the order it was preached.
+- **Planned sermons in totals.** The app leaves them out of preaching counts but keeps them in Sermons and Search.
+- **Series order.** Series are ordered by date even when files are numbered, so a series preached out of order shows in the order it was preached.

@@ -15,6 +15,10 @@
  * - Archived sermons are left out everywhere unless `filters.includeArchived`
  *   is true. Every count a query returns equals the number of rows its click
  *   returns under the same filters (see each count's doc for "its click").
+ * - A sermon is `planned` while its date is after today (with only a year:
+ *   while the year is). It is worked out at every read, never stored. Planned
+ *   sermons are in every list and count unless `filters.planned` is false,
+ *   except in stats:overview, which counts preached ones.
  * - Scripture positions: `startIdx`/`endIdx` = bookId*1e6 + chapter*1e3 + verse
  *   (inclusive). Book ids are canonical 1..66 (Genesis = 1, Psalms one book).
  * - Only parsed scripture references take part in passage search and in
@@ -67,6 +71,8 @@
  * `topic`, where a sermon must have every listed topic.
  * @typedef {Object} Filters
  * @property {boolean} [includeArchived]  default false
+ * @property {boolean} [planned]           true: only planned sermons; false: only preached ones (every one not planned, undated included)
+ * @property {string} [today]              the date `planned` goes by, 'YYYY-MM-DD'; default the local date
  * @property {number|number[]} [year]      preached in this year (any of these years)
  * @property {boolean} [undated]           only sermons with no preached date and no year
  * @property {string} [dateFrom]           'YYYY', 'YYYY-MM' or 'YYYY-MM-DD', inclusive
@@ -99,6 +105,7 @@
  * @property {string|null} seriesName
  * @property {number|null} seriesOrder       part number within the series
  * @property {boolean} archived
+ * @property {boolean} planned               not preached yet: its date is after today
  * @property {boolean} edited                any field has a user edit
  * @property {string[]} editedFields         of 'title'|'summary'|'preached_date'|'preached_location'
  * @property {string[]} mainTexts            main-text citations ("Romans 8:28-30"; a list citation joined with "; ")
@@ -251,8 +258,8 @@
  * @property {(PassageResult & {passageTotal: number, textFilter: string|null})|null} passage
  *   null when q doesn't start with a reference. textFilter: the words that
  *   narrowed hits (null = none); passageTotal: hits before that narrowing.
- * @property {{hits: TextHit[], total: number, mode: 'all'|'any'|null, suggestion: string|null}} text
- *   total: all matches (hits is one page). mode 'all' = every word matched;
+ * @property {{hits: TextHit[], total: number, plannedCount: number, mode: 'all'|'any'|null, suggestion: string|null}} text
+ *   total: all matches (hits is one page), plannedCount of them planned. mode 'all' = every word matched;
  *   'any' = nothing matched them all, so any word counts; null = no text.
  *   suggestion: when no sermon has every word (mode 'any', or nothing at
  *   all), the whole query with each word found nowhere in the library
@@ -268,10 +275,10 @@
  * first, then most used; at most 8 topics and 5 series. count = listSermons({filters: {topic: name,
  * includeArchived}}).length: only `includeArchived` of the search's filters
  * applies, since a click opens Topics, not the filtered search.
- * @typedef {{name: string, count: number}} EntityTopic
+ * @typedef {{name: string, count: number, plannedCount: number}} EntityTopic  plannedCount: those of them that are planned
  */
 /** Same rule; count = listSermons({filters: {seriesId: id, includeArchived}}).length.
- * @typedef {{id: number, name: string, count: number}} EntitySeries */
+ * @typedef {{id: number, name: string, count: number, plannedCount: number}} EntitySeries */
 
 /**
  * Counts over the whole result set of one section (all pages, after the
@@ -308,6 +315,7 @@
  * @property {string|null} preachedDate
  * @property {number|null} year
  * @property {boolean} archived
+ * @property {boolean} planned
  * @property {boolean} current       the sermon this detail is for
  */
 
@@ -332,6 +340,7 @@
  * @property {boolean} edited
  * @property {string[]} editedFields  'title'|'summary'|'preached_date'|'preached_location'
  * @property {boolean} archived
+ * @property {boolean} planned        not preached yet: its date is after today
  * @property {boolean} analyzed       Claude has read this sermon's document (perhaps before it last changed)
  * @property {string|null} indexedAt
  * @property {string|null} lastModified
@@ -469,6 +478,7 @@
  * @property {string|null} absolutePath
  * @property {string|null} description
  * @property {number} sermonCount    = listSermons({filters: {...filters, seriesId: id}}).length
+ * @property {number} plannedCount   those of them that are planned
  * @property {string|null} firstDate
  * @property {string|null} lastDate
  * @property {number|null} firstYear  the years its sermons were preached in, year-only sermons included
@@ -482,7 +492,8 @@
  * @typedef {Object} LocationCount
  * @property {string} name
  * @property {number} count          = listSermons({filters: {...filters, location: name}}).length
- * @property {string|null} lastPreached
+ * @property {number} plannedCount   those of them that are planned
+ * @property {string|null} lastPreached   planned sermons left out
  */
 
 /**
@@ -512,18 +523,23 @@
 
 /**
  * stats:overview. `today` ('YYYY-MM-DD', default the local date) anchors
- * "this week in past years".
+ * "this week in past years" and what is planned. Its counts are of preached
+ * sermons, so their clicks filter by `planned: false`.
  * @typedef {Object} OverviewStats
  * @property {SermonRow[]} recent        last 8 preached (dated), newest first
+ * @property {SermonRow[]} upcoming      next 8 planned, soonest first
+ * @property {{sermons: number, series: number, locations: number}} planned
+ *   sermons = listSermons({filters: {planned: true}}).length; series and
+ *   locations: those with only planned sermons, which `totals` leaves out
  * @property {Array<SermonRow & {yearsAgo: number}>} thisWeek
  *   preached in an earlier year within 3 days of today's month/day, newest first
- * @property {Array<{year: number, count: number}>} perYear   ascending; count = listSermons({filters: {year}}).length
+ * @property {Array<{year: number, count: number}>} perYear   ascending; count = listSermons({filters: {year, planned: false}}).length
  * @property {number} undated             = listSermons({filters: {undated: true}}).length
- * @property {BookStat[]} bookCoverage    scripture:books
+ * @property {BookStat[]} bookCoverage    scripture:books, preached sermons
  * @property {{sermons: number, archived: number, series: number, locations: number,
  *   booksPreached: number, booksWithMainText: number}} totals
- *   sermons = listSermons().length; series = series:list length; locations =
- *   locations:list length; archived = sermons hidden by the archive filter
+ *   with {planned: false}: sermons = listSermons().length; series = series:list
+ *   length; locations = locations:list length; archived = sermons hidden by the archive filter
  * @property {string|null} lastIndexed    ISO timestamp of the last indexer run
  */
 
@@ -643,6 +659,7 @@
  * @property {string|null} date
  * @property {number|null} year
  * @property {boolean} archived     readable by id, but flagged
+ * @property {boolean} planned
  * @property {boolean} hasText      false: no text was extracted for it
  * @property {string} text          this page, ending at a paragraph break near maxChars when it can
  * @property {number} offset
@@ -666,6 +683,7 @@
  * @property {string|null} date
  * @property {number|null} year
  * @property {boolean} archived
+ * @property {boolean} planned
  * @property {boolean} inBody   the snippet is from the body (else from the title, summary, topics…)
  * @property {string} snippet   plain text; matches between « and »
  */
@@ -675,6 +693,7 @@
  * @property {string} query
  * @property {'all'|'any'|null} mode   any: nothing had every word, so any word; null: no match
  * @property {number} total
+ * @property {number} plannedCount     those of them that are planned
  * @property {boolean} truncated       more matched than are listed
  * @property {SnippetHit[]} hits
  */

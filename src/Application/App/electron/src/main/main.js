@@ -6,6 +6,7 @@ const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
 const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries');
 const { refuseLeavingManaged } = require('./db/queries/layout');
+const { localToday } = require('./db/queries/common');
 const { compareWithIndex } = require('./library-scan');
 const { getStoredLayout } = require('./db/layout-store');
 const { validate: validateLayout } = require('./library-layout');
@@ -212,8 +213,10 @@ function handleDatabase(channel, handler) {
 }
 
 // ...and a quiet check, so the views show a file swapped in meanwhile
-// (or synced in at last, or a library folder that went away or came back)
+// (or synced in at last, or a library folder that went away or came back),
+// and after midnight, when a planned sermon may have become a preached one
 const DATABASE_FILE_CHECK_MS = 15000;
+let shownDay = localToday();
 setInterval(async () => {
   if (libraryLock.holder()) return;
   const before = shownProblem;
@@ -221,6 +224,9 @@ setInterval(async () => {
   if (await openIfThere()) changed = true;
   if (await ensureInbox()) changed = true;
   if (libraryStatus().problem !== before) changed = true;
+  const day = localToday();
+  if (day !== shownDay) changed = true;
+  shownDay = day;
   if (changed) notifyDatabaseChanged('replaced');
 }, DATABASE_FILE_CHECK_MS).unref();
 

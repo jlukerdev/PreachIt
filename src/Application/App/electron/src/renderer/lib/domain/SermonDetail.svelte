@@ -498,6 +498,7 @@
     <header class="head">
       <div class="toolbar">
         <div class="badges">
+          {#if detail.planned}<Badge kind="info" title="Its date is still to come, so it isn’t counted as preached">Planned</Badge>{/if}
           {#if detail.archived}<Badge kind="warning">Archived</Badge>{/if}
           {#if detail.analyzed === false}<Badge title="Claude hasn’t read this sermon, so it has no summary, topics or scriptures. The next indexing run with Claude on reads it.">Not analyzed yet</Badge>{/if}
           {#if detail.edited}
@@ -519,6 +520,11 @@
           <span class="subtle">part {detail.series.position} of {detail.series.count}</span>
         {/if}
       </p>
+      {#if detail.planned && !detail.archived}
+        <p class="field-note">
+          You can keep working on the document: the next indexing run after a change reads it again{app.config?.enableClaudeIntegration ? ' with Claude, which uses your API key' : ''}. What you edited here stays.
+        </p>
+      {/if}
       <div class="actions">
         <Button variant="primary" icon={FileText} onclick={openDocument} title="Open in Word ({shortcutLabel('O', platform)})">Open document</Button>
         <Button variant="secondary" icon={FolderOpen} onclick={revealDocument}>{revealLabel(platform)}</Button>

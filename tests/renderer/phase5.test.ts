@@ -38,6 +38,8 @@ const row = (id: number, date: string) => ({
 function stats(overrides: Partial<OverviewStats> = {}): OverviewStats {
   return {
     recent: [row(1, '2026-11-29')],
+    upcoming: [],
+    planned: { sermons: 0, series: 0, locations: 0 },
     thisWeek: [],
     perYear: [{ year: 2021, count: 3 }, { year: 2023, count: 7 }],
     undated: 2,
@@ -169,6 +171,25 @@ describe('Overview', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Which documents' }));
     expect(screen.getByText('2025/Two')).toBeTruthy();
     expect(screen.getByText(/Give the sermon the same name as its folder/)).toBeTruthy();
+  });
+
+  it('lists what is planned, and links its counts to preached sermons only', async () => {
+    overview = stats({
+      upcoming: [{ ...row(8, '2027-01-03'), planned: true }], planned: { sermons: 9, series: 1, locations: 0 },
+    } as Partial<OverviewStats>);
+    render(Overview, { active: true });
+    await screen.findByText('Upcoming');
+    expect(screen.getByRole('link', { name: /Sermon 8.*Jan 3, 2027/ }).getAttribute('href')).toBe('#/sermons?id=8');
+    expect(screen.getByRole('link', { name: 'All 9 planned' }).getAttribute('href')).toBe('#/sermons?when=planned');
+    expect(screen.getByRole('link', { name: '2023: 7 sermons' }).getAttribute('href')).toBe('#/sermons?year=2023&when=preached');
+    expect(screen.getByText('9 planned · 1 archived').closest('a')?.getAttribute('href')).toBe('#/sermons?when=preached');
+  });
+
+  it('has no Upcoming list, and plain links, with nothing planned', async () => {
+    render(Overview, { active: true });
+    await screen.findByText('Sermons per year');
+    expect(screen.queryByText('Upcoming')).toBeNull();
+    expect(screen.getByRole('link', { name: '2023: 7 sermons' }).getAttribute('href')).toBe('#/sermons?year=2023');
   });
 
   it('an empty library points to indexing', async () => {

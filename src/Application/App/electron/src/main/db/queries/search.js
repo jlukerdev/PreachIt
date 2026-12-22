@@ -9,7 +9,7 @@
 
 const fts = require('../fts');
 const {
-  FILTER_SQL, DATE_KEY_SQL, filterParams, intOption, sortOption, sermonRowsById, asciiLower, byDate, uniqueNames,
+  FILTER_SQL, PLANNED_SQL, DATE_KEY_SQL, filterParams, intOption, sortOption, sermonRowsById, asciiLower, byDate, uniqueNames,
   SERIES_NAME_SQL,
 } = require('./common');
 const { passageHits, countByRole, toPassageRef, overlapMatches } = require('./passage');
@@ -25,7 +25,8 @@ const MAX_SERIES_ENTITIES = 5;
 // Every sermon matching, with its bm25 score (ranked and paged in JS: the
 // library is a few hundred sermons, and facets need the whole set anyway)
 const TEXT_MATCH_SQL = `
-SELECT sermons_fts.rowid AS id, ${fts.BM25_SQL} AS score, ${DATE_KEY_SQL} AS date_key, s.title
+SELECT sermons_fts.rowid AS id, ${fts.BM25_SQL} AS score, ${DATE_KEY_SQL} AS date_key, s.title,
+       ${PLANNED_SQL} AS planned
 FROM sermons_fts
 JOIN v_sermons s ON s.id = sermons_fts.rowid
 WHERE sermons_fts MATCH :match AND ${FILTER_SQL}
@@ -64,7 +65,7 @@ GROUP BY b.id
 
 // Topic and series names with their sermon counts
 const TOPIC_NAMES_SQL = `
-SELECT t.name, COUNT(*) AS count,
+SELECT t.name, COUNT(*) AS count, SUM(${PLANNED_SQL}) AS plannedCount,
        (SELECT group_concat(a.alias, char(1)) FROM topic_aliases a WHERE a.topic_id = t.id) AS aliases
 FROM topics t
 JOIN sermon_topics st ON st.topic_id = t.id
@@ -72,17 +73,17 @@ JOIN v_sermons s ON s.id = st.sermon_id AND ${FILTER_SQL}
 GROUP BY t.id
 `;
 const SERIES_NAMES_SQL = `
-SELECT ser.id, ${SERIES_NAME_SQL} AS name, ser.name AS plain_name, COUNT(*) AS count
+SELECT ser.id, ${SERIES_NAME_SQL} AS name, ser.name AS plain_name, COUNT(*) AS count, SUM(${PLANNED_SQL}) AS plannedCount
 FROM series ser JOIN v_sermons s ON s.series_id = ser.id AND ${FILTER_SQL}
 GROUP BY ser.id
 `;
 
 /**
  * Full-text hits for `text` under the filters.
- * @returns {{hits: import('./types').TextHit[], total: number, mode: 'all'|'any'|null, ids: number[]}}
+ * @returns {{hits: import('./types').TextHit[], total: number, plannedCount: number, mode: 'all'|'any'|null, ids: number[]}}
  */
 function textSearch(svc, text, { params, sort, limit, offset, keep = null }) {
-  const none = { hits: [], total: 0, mode: null, ids: [], matchedIds: [] };
+  const none = { hits: [], total: 0, plannedCount: 0, mode: null, ids: [], matchedIds: [] };
   if (!text || !svc.hasSearchIndex()) return none;
   const { all, any } = fts.buildMatchQueries(text);
   if (!all) return none;
@@ -112,7 +113,7 @@ function textSearch(svc, text, { params, sort, limit, offset, keep = null }) {
   const marked = new Map(ids.length
     ? svc.statement(SNIPPET_SQL).all({ match, ids: JSON.stringify(ids) }).map((r) => [r.id, r])
     : []);
-  const sermons = sermonRowsById(svc, ids);
+  const sermons = sermonRowsById(svc, ids, params.f_today);
   const hits = page.map(({ id, score }) => {
     const m = marked.get(id) || {};
     return {
@@ -123,7 +124,7 @@ function textSearch(svc, text, { params, sort, limit, offset, keep = null }) {
       score,
     };
   });
-  return { hits, total: rows.length, mode, ids: rows.map((r) => r.id), matchedIds };
+  return { hits, total: rows.length, plannedCount: rows.filter((r) => r.planned).length, mode, ids: rows.map((r) => r.id), matchedIds };
 }
 
 /**
@@ -176,11 +177,11 @@ function findEntities(svc, text, includeArchived) {
   // A topic is found by its name or by an old term merged into it (an alias)
   const topics = svc.statement(TOPIC_NAMES_SQL).all(params)
     .filter((t) => matches(t.name) || (t.aliases ? t.aliases.split('\u0001').some(matches) : false))
-    .map(({ name, count }) => ({ name, count }))
+    .map(({ name, count, plannedCount }) => ({ name, count, plannedCount }))
     .sort(rank).slice(0, MAX_TOPIC_ENTITIES);
   const series = svc.statement(SERIES_NAMES_SQL).all(params)
     .filter((s) => matches(s.name)).sort(rank).slice(0, MAX_SERIES_ENTITIES)
-    .map(({ id, name, count }) => ({ id, name, count }));
+    .map(({ id, name, count, plannedCount }) => ({ id, name, count, plannedCount }));
   return { topics, series };
 }
 
@@ -245,7 +246,7 @@ function searchUnified(svc, params = {}) {
   return {
     query: { q, passage: passage ? passage.display : null, text },
     passage,
-    text: { hits: found.hits, total: found.total, mode: found.mode, suggestion },
+    text: { hits: found.hits, total: found.total, plannedCount: found.plannedCount, mode: found.mode, suggestion },
     entities,
     facets,
   };

@@ -19,7 +19,7 @@
   import { indexer, EDIT_BLOCKED_REASON } from '../stores/indexer.svelte';
   import { fileSermon, inbox } from '../stores/inbox.svelte';
   import { toast } from '../stores/toasts.svelte';
-  import { plural } from '../format';
+  import { plural, localToday } from '../format';
   import { placeIn, placeMissing, placeRequest, withSeries } from '../place';
   import type { InboxDestination, InboxEntry, InboxRequest, InboxSeries, InboxSuggestion } from '../types';
 
@@ -200,6 +200,7 @@
       <TextField label="Date" type="date" bind:value={date} bind:input={dateInput} required hint="When it is, or was, preached" />
       <Combobox label="Location" options={locations} bind:value={location} allowCustom placeholder="None" />
     </div>
+    {#if date > localToday()}<p class="note">This date is still to come: the sermon shows as planned, and counts as preached from that day.</p>{/if}
     <PlacePicker bind:choice {series} {date} />
 
     <div class="destination" aria-live="polite">

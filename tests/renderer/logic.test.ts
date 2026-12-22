@@ -56,6 +56,7 @@ function row(partial: Partial<SermonRow> & { id: number }): SermonRow {
     seriesName: null,
     seriesOrder: null,
     archived: false,
+    planned: false,
     edited: false,
     editedFields: [],
     mainTexts: [],
@@ -79,6 +80,15 @@ describe('sermon filtering', () => {
   it('hides archived sermons unless asked', () => {
     expect(ids(filterSermons(ROWS, EMPTY_FILTER))).toEqual([1, 2, 3, 5]);
     expect(ids(filterSermons(ROWS, { ...EMPTY_FILTER, includeArchived: true }))).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('shows preached or planned sermons only, in the menus too', () => {
+    const rows = [...ROWS, row({ id: 6, preachedDate: '2099-01-04', year: 2099, planned: true })];
+    expect(ids(filterSermons(rows, EMPTY_FILTER))).toEqual([1, 2, 3, 5, 6]);
+    expect(ids(filterSermons(rows, { ...EMPTY_FILTER, when: 'planned' }))).toEqual([6]);
+    expect(ids(filterSermons(rows, { ...EMPTY_FILTER, when: 'preached' }))).toEqual([1, 2, 3, 5]);
+    expect(filterOptions(rows, false, 'preached').years.map((y) => y.value)).toEqual([2024, 2023, 2022, 2021]);
+    expect(activeFilterCount({ ...EMPTY_FILTER, when: 'planned' })).toBe(1);
   });
 
   it('matches every word across title, passage, series, topics; accents and case folded', () => {

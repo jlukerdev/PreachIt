@@ -114,6 +114,13 @@ const mount = (props: Record<string, unknown> = {}) =>
   render(SermonDetail, { sermonId: 1, active: true, onclose: vi.fn(), onopen: vi.fn(), ...props });
 
 describe('SermonDetail', () => {
+  it('says a planned sermon is one, and that changing its document is fine', async () => {
+    current = detail({ planned: true, preachedDate: '2099-01-04', year: 2099 });
+    mount();
+    expect(await screen.findByText('Planned')).toBeTruthy();
+    expect(screen.getByText(/the next indexing run after a change reads it again/)).toBeTruthy();
+  });
+
   it('shows the sermon, main text, points and other scripture', async () => {
     mount();
     expect(await screen.findByRole('heading', { name: 'Hope in Suffering' })).toBeTruthy();

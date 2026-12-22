@@ -140,7 +140,7 @@ async function examineSermons(svc, input, ctx = {}) {
   const results = ids.map((id) => {
     const page = id > 0 ? Q.sermonText(svc, id, { maxChars: EXAMINE_TEXT_CHARS }) : null;
     if (!page) return { result: { id, relevant: 'unknown', note: `There is no sermon with id ${id}` } };
-    const base = { id, title: page.title, date: when(page.date, page.year), ...(page.archived ? { archived: true } : {}) };
+    const base = { id, title: page.title, date: when(page.date, page.year), ...(page.archived ? { archived: true } : {}), ...(page.planned ? { planned: true } : {}) };
     if (!page.hasText) return { result: { ...base, relevant: 'unknown', note: 'No text was extracted from this sermon’s document' } };
     return { base, page };
   });
@@ -153,7 +153,7 @@ async function examineSermons(svc, input, ctx = {}) {
   await pool(toCheck, EXAMINE_CONCURRENCY, ctx.signal, async (entry) => {
     const { base, page } = entry;
     const partial = page.nextOffset !== null;
-    const header = `Sermon: “${page.title}”${base.date ? ` (${base.date})` : ''}${partial ? ` — the first ${page.text.length} of ${page.totalChars} characters` : ''}`;
+    const header = `Sermon: “${page.title}”${base.date ? ` (${page.planned ? 'planned for ' : ''}${base.date})` : ''}${partial ? ` — the first ${page.text.length} of ${page.totalChars} characters` : ''}`;
     const params = {
       model,
       max_tokens: thinkingOptional(model) ? EXAMINE_MAX_TOKENS : EXAMINE_MAX_TOKENS_THINKING,

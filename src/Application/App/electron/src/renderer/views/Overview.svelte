@@ -1,8 +1,8 @@
 <!--
-  Overview, the dashboard (§5.4): a quick search, library totals, recently
-  preached, this week in past years, sermons per year, Bible coverage, and
+  Overview, the dashboard (§5.4): a quick search, library totals, what is
+  planned, recently preached, this week in past years, sermons per year, Bible coverage, and
   the index status (what changed in the sermon folder since the last run).
-  Every number links to the list it counts.
+  Every number counts preached sermons and links to the list it counts.
 -->
 <script lang="ts">
   import BookOpen from '@lucide/svelte/icons/book-open';
@@ -24,7 +24,7 @@
   import { app, canQuery } from '../lib/stores/app.svelte';
   import { indexer } from '../lib/stores/indexer.svelte';
   import { href, navigate } from '../lib/router.svelte';
-  import { formatDate, plural } from '../lib/format';
+  import { formatDate, formatPreached, plural } from '../lib/format';
   import { hasInbox } from '../lib/nav';
   import type { OverviewStats } from '../lib/types';
 
@@ -62,7 +62,10 @@
     void navigate('/search', { query: { q: query.trim() } });
   }
 
-  const empty = $derived(!!stats && stats.totals.sermons === 0 && stats.totals.archived === 0);
+  // The lists the counts link to leave planned sermons out too, when there are any
+  const preached = $derived(stats?.planned.sermons ? { when: 'preached' } : {});
+  const hint = (...parts: Array<[number, string]>) => parts.filter(([n]) => n).map(([n, word]) => `${n} ${word}`).join(' · ') || undefined;
+  const empty = $derived(!!stats && stats.totals.sermons === 0 && stats.planned.sermons === 0 && stats.totals.archived === 0);
 </script>
 
 <div class="view">
@@ -97,13 +100,28 @@
         </div>
 
         <div class="tiles">
-          <StatTile label="Sermons" value={stats.totals.sermons} hint={stats.totals.archived ? `${stats.totals.archived} archived` : undefined} href={href('/sermons')} />
-          <StatTile label="Series" value={stats.totals.series} href={href('/series')} />
+          <StatTile label="Sermons" value={stats.totals.sermons} hint={hint([stats.planned.sermons, 'planned'], [stats.totals.archived, 'archived'])} href={href('/sermons', preached)} />
+          <StatTile label="Series" value={stats.totals.series} hint={hint([stats.planned.series, 'planned'])} href={href('/series')} />
           <StatTile label="Books preached from" value={stats.totals.booksWithMainText} hint="{stats.totals.booksPreached} cited" href={href('/scriptures')} />
-          <StatTile label="Locations" value={stats.totals.locations} href={href('/settings/locations')} />
+          <StatTile label="Locations" value={stats.totals.locations} hint={hint([stats.planned.locations, 'planned'])} href={href('/settings/locations')} />
         </div>
 
         <div class="columns">
+          {#if stats.upcoming.length}
+            <Card title="Upcoming">
+              {#snippet actions()}{#if stats && stats.planned.sermons > stats.upcoming.length}<Button href={href('/sermons', { when: 'planned' })} variant="ghost" size="sm">All {stats.planned.sermons} planned</Button>{/if}{/snippet}
+              <ul class="list">
+                {#each stats.upcoming as sermon (sermon.id)}
+                  <li>
+                    <ListRow href={href('/sermons', { id: sermon.id })} title={sermon.title || sermon.filename}>
+                      {#snippet meta()}{sermon.mainTexts[0] ?? sermon.seriesName ?? ''}{/snippet}
+                      {#snippet trailing()}<span class="tabular">{formatPreached(sermon.preachedDate, sermon.year)}</span>{/snippet}
+                    </ListRow>
+                  </li>
+                {/each}
+              </ul>
+            </Card>
+          {/if}
           <Card title="Recently preached">
             {#if stats.recent.length}
               <ul class="list">
@@ -142,7 +160,7 @@
         <div class="columns">
           <Card title="Sermons per year">
             {#if stats.perYear.length}
-              <YearBars years={stats.perYear} hrefFor={(year) => href('/sermons', { year })} />
+              <YearBars years={stats.perYear} hrefFor={(year) => href('/sermons', { year, ...preached })} />
             {:else}
               <EmptyState title="No dated sermons yet" compact />
             {/if}

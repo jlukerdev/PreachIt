@@ -273,7 +273,7 @@ const toRange = (ref) => ({
  */
 function passageHits(svc, refs, { params, match = null, sort = 'relevance' }) {
   const ranked = overlapMatches(svc, refs.map(toRange), { params, match, sort });
-  const rows = sermonRowsById(svc, ranked.map((r) => r.id));
+  const rows = sermonRowsById(svc, ranked.map((r) => r.id), params.f_today);
   return ranked.map((r) => ({
     ...rows.get(r.id),
     role: r.role,

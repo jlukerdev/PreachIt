@@ -70,6 +70,7 @@
       });
   });
 
+  const sermonCount = (s: SeriesSummary) => `${plural(s.sermonCount, 'sermon')}${s.plannedCount ? ` (${s.plannedCount} planned)` : ''}`;
   const fold = (s: string) => s.toLowerCase();
   const groups = $derived.by(() => {
     const words = fold(query).split(/\s+/).filter(Boolean);
@@ -207,7 +208,7 @@
                   <li>
                     <a class="card" href={href(`/series/${s.id}`)}>
                       <span class="name">{s.name}</span>
-                      <span class="meta tabular">{plural(s.sermonCount, 'sermon')}{#if formatSeriesRange(s)}{' · '}{formatSeriesRange(s)}{/if}</span>
+                      <span class="meta tabular">{sermonCount(s)}{#if formatSeriesRange(s)}{' · '}{formatSeriesRange(s)}{/if}</span>
                       {#if s.books.length}
                         <span class="books">
                           {#each s.books.slice(0, 4) as book (book.id)}<Chip label={book.name} hue="scripture" />{/each}
@@ -224,7 +225,7 @@
       </div>
     </LibraryState>
   {:else}
-    <TopBar title={current?.name ?? 'Series'} subtitle={current ? `${plural(current.sermonCount, 'sermon')}${formatSeriesRange(current) ? ` · ${formatSeriesRange(current)}` : ''}` : undefined}>
+    <TopBar title={current?.name ?? 'Series'} subtitle={current ? `${sermonCount(current)}${formatSeriesRange(current) ? ` · ${formatSeriesRange(current)}` : ''}` : undefined}>
       {#snippet above()}
         <Breadcrumbs items={[{ label: 'Series', href: href('/series') }, { label: current?.group ?? '' }, { label: current?.name ?? '…' }]} />
       {/snippet}
@@ -276,6 +277,7 @@
                     {:else if column.key === 'title'}
                       <span class="title-cell">
                         <span class="title">{row.title || row.filename}</span>
+                        {#if row.planned}<Badge kind="info" title="Its date is still to come">Planned</Badge>{/if}
                         {#if row.archived}<Badge kind="warning">Archived</Badge>{/if}
                       </span>
                     {:else if column.key === 'mainText'}

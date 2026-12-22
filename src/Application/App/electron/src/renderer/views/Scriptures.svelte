@@ -7,7 +7,8 @@
   Sermons are grouped "Preached from" (main text or reading) and "Also
   cited in", each with the matching references and their context sentences;
   ?sermon=12 opens one in the detail pane. Counts leave out archived
-  sermons, so a count is always what clicking it shows.
+  and planned sermons, so a count is always what clicking it shows; planned
+  ones citing the passage are listed apart, below.
 -->
 <script lang="ts">
   import BookOpen from '@lucide/svelte/icons/book-open';
@@ -68,13 +69,15 @@
   });
 
   // ---- data
+  /** What the counts are of */
+  const PREACHED = { planned: false };
   let books = $state<BookStat[]>([]);
   let booksError = $state<string | null>(null);
   let booksLoaded = $state(false);
   $effect(() => {
     void app.dataVersion;
     if (!canQuery()) return;
-    db.scriptureBooks()
+    db.scriptureBooks(PREACHED)
       .then((list) => {
         books = list;
         booksError = null;
@@ -114,8 +117,8 @@
         const chapter = p.kind === 'chapter' ? p.chapter
           : p.kind === 'passage' && one && one.chapterStart === one.chapterEnd ? one.chapterStart : null;
         const [c, v] = await Promise.all([
-          bookId !== null ? db.scriptureChapters(bookId) : Promise.resolve(null),
-          bookId !== null && chapter !== null ? db.scriptureVerses(bookId, chapter) : Promise.resolve(null),
+          bookId !== null ? db.scriptureChapters(bookId, PREACHED) : Promise.resolve(null),
+          bookId !== null && chapter !== null ? db.scriptureVerses(bookId, chapter, PREACHED) : Promise.resolve(null),
         ]);
         if (mine !== request) return;
         passage = result;
@@ -136,6 +139,9 @@
   });
 
   let pageLoading = $state(false);
+  const preached = $derived(passage?.hits.filter((h) => !h.planned) ?? []);
+  const planned = $derived(passage?.hits.filter((h) => h.planned) ?? []);
+  const mains = $derived(preached.filter((h) => h.role === 'main').length);
   let view = $state<HTMLElement | null>(null);
 
   /** A page change that removed the focused element (book grid → book): the heading takes focus */
@@ -199,7 +205,7 @@
       if (!booksLoaded || booksError) return undefined;
       return `${books.filter((b) => b.sermonCount).length} of 66 books cited`;
     }
-    return passage && !pageError && !passage.error && !pageLoading ? plural(passage.total, 'sermon') : undefined;
+    return passage && !pageError && !passage.error && !pageLoading ? plural(preached.length, 'sermon') : undefined;
   });
 
   // ---- selection and the pane
@@ -337,10 +343,10 @@
                   {/if}
                   <div class="results-head">
                     <p class="summary tabular">
-                      {#if passage.total}
-                        {plural(passage.total, 'sermon')} cite {page.kind === 'passage' ? passage.display : title}{passage.byRole.main ? `; ${passage.byRole.main} as a main text` : ''}.
+                      {#if preached.length}
+                        {plural(preached.length, 'sermon')} {preached.length === 1 ? 'cites' : 'cite'} {page.kind === 'passage' ? passage.display : title}{mains ? `; ${mains} as a main text` : ''}.
                       {:else}
-                        No sermon cites {page.kind === 'passage' ? passage.display : title} yet.
+                        No {planned.length ? 'preached sermon' : 'sermon'} cites {page.kind === 'passage' ? passage.display : title} yet.
                       {/if}
                     </p>
                     {#if passage.total > 1}
@@ -358,7 +364,8 @@
                   </div>
                   {#if passage.total}
                     <div class="results" bind:this={results} use:resultKeys={{ onopen: openDocument }}>
-                      <PassageHitList hits={passage.hits} {selectedId} onselect={select} grouped {subject} />
+                      {#if preached.length}<PassageHitList hits={preached} {selectedId} onselect={select} grouped {subject} />{/if}
+                      {#if planned.length}<PassageHitList hits={planned} {selectedId} onselect={select} heading="Planned" />{/if}
                     </div>
                   {/if}
                 {/if}

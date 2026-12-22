@@ -31,7 +31,7 @@ function htmlSnippetToText(html) {
     .replace(/&(amp|lt|gt|quot|#39);/g, (m) => ENTITIES[m]);
 }
 
-/** When a sermon was preached: its date, else its year, else null */
+/** When a sermon was (or, planned, will be) preached: its date, else its year, else null */
 const when = (date, year) => date ?? (year === null || year === undefined ? null : String(year));
 
 /**
@@ -53,6 +53,7 @@ function sermonRow(row, summaries) {
   if (row.mainTexts && row.mainTexts.length) out.main_texts = row.mainTexts;
   if (row.topics && row.topics.length) out.topics = row.topics.slice(0, 6);
   if (row.archived) out.archived = true;
+  if (row.planned) out.planned = true;
   const extra = summaries && summaries.get(row.id);
   if (extra) {
     if (extra.summary) out.summary = truncate(extra.summary);

@@ -21,6 +21,7 @@
 const Q = require('../db/queries');
 const { validate } = require('./validate');
 const { sermonRow, capped, scrub, truncate, htmlSnippetToText, when } = require('./shape');
+const { countByRole } = require('../db/queries/passage');
 const { EXAMINE_TOOL } = require('./examine');
 
 // ----- shared schema pieces
@@ -37,9 +38,12 @@ const FILTER_PROPERTIES = {
   location: { type: 'string', description: 'Where it was preached, exactly as list_locations names it' },
   series_id: { type: 'integer', description: 'Only this series (ids from list_series)' },
   include_archived: { type: 'boolean', description: 'Include archived sermons (left out by default)' },
+  when: { type: 'string', enum: ['preached', 'planned'], description: 'Only sermons preached already, or only those planned for a later date (default both)' },
 };
 
 const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+
+const PREACHED = { planned: false };
 
 function filtersFrom(input) {
   const filters = {};
@@ -48,8 +52,14 @@ function filtersFrom(input) {
   if (input.location) filters.location = input.location;
   if (input.series_id !== undefined) filters.seriesId = input.series_id;
   if (input.include_archived) filters.includeArchived = true;
+  if (input.when) filters.planned = input.when === 'planned';
   return filters;
 }
+
+/** {planned: n} beside a count, when any of what it counts is planned (without it, Claude takes them all for preached) */
+const plannedCount = (planned) => (planned ? { planned } : {});
+/** The same for a whole result's rows */
+const plannedIn = (rows) => plannedCount(rows.filter((r) => r.planned).length);
 
 const clamp = (value, min, max, fallback) =>
   (Number.isInteger(value) ? Math.min(max, Math.max(min, value)) : fallback);
@@ -122,6 +132,7 @@ const TOOLS = [
         out.passage = {
           display: result.passage.display,
           total: result.passage.total,
+          ...plannedIn(result.passage.hits),
           truncated: passageHits.truncated,
           narrowed_by_words: result.passage.textFilter,
           sermons: passageHits.items.map((h) => ({
@@ -134,6 +145,7 @@ const TOOLS = [
       if (result.query.text) {
         out.text = {
           total: result.text.total,
+          ...plannedCount(result.text.plannedCount),
           truncated: result.text.total > result.text.hits.length,
           mode: result.text.mode,
           did_you_mean: result.text.suggestion,
@@ -144,8 +156,8 @@ const TOOLS = [
           })),
         };
       }
-      if (result.entities.topics.length) out.matching_topics = result.entities.topics.map((t) => ({ name: t.name, sermons: t.count }));
-      if (result.entities.series.length) out.matching_series = result.entities.series.map((s) => ({ id: s.id, name: s.name, sermons: s.count }));
+      if (result.entities.topics.length) out.matching_topics = result.entities.topics.map((t) => ({ name: t.name, sermons: t.count, ...plannedCount(t.plannedCount) }));
+      if (result.entities.series.length) out.matching_series = result.entities.series.map((s) => ({ id: s.id, name: s.name, sermons: s.count, ...plannedCount(s.plannedCount) }));
       return out;
     },
   },
@@ -167,10 +179,11 @@ const TOOLS = [
       });
       return {
         total: result.total,
+        ...plannedCount(result.plannedCount),
         truncated: result.truncated,
         mode: result.mode,
         snippets: result.hits.map((h) => ({
-          id: h.id, title: h.title, date: when(h.date, h.year), ...(h.archived ? { archived: true } : {}),
+          id: h.id, title: h.title, date: when(h.date, h.year), ...(h.archived ? { archived: true } : {}), ...(h.planned ? { planned: true } : {}),
           ...(h.inBody ? {} : { from: 'title, summary or topics' }), snippet: h.snippet,
         })),
       };
@@ -199,7 +212,9 @@ const TOOLS = [
         passage: result.display,
         total: list.total,
         truncated: list.truncated,
+        ...plannedIn(hits),
         by_role: result.byRole,
+        ...(result.hits.some((h) => h.planned) ? { planned_by_role: countByRole(result.hits.filter((h) => h.planned)) } : {}),
         sermons: list.items.map((h) => ({
           ...sermonRow(h, summaries),
           role: h.role,
@@ -217,7 +232,9 @@ const TOOLS = [
     inputSchema: object({}),
     handler(svc) {
       const vocabulary = Q.listTopics(svc);
-      const topic = (t) => ({ name: t.name, sermons: t.count });
+      const every = (v) => [...v.groups.flatMap((g) => g.topics), ...v.ungrouped];
+      const planned = new Map(every(Q.listTopics(svc, { filters: { planned: true } })).map((t) => [t.id, t.count]));
+      const topic = (t) => ({ name: t.name, sermons: t.count, ...plannedCount(planned.get(t.id)) });
       const used = (list) => list.filter((t) => t.count > 0);
       const all = [...vocabulary.groups.flatMap((g) => used(g.topics)), ...used(vocabulary.ungrouped)];
       const cap = 400;
@@ -263,6 +280,7 @@ const TOOLS = [
         not_topics: result.missing,
         match: result.match,
         total: result.total,
+        ...plannedIn(result.hits),
         truncated: list.truncated,
         sermons: list.items.map((r) => sermonRow(r, summaries)),
       };
@@ -291,7 +309,7 @@ const TOOLS = [
       const rows = Q.listSermons(svc, { filters, sort: input.sort });
       const list = capped(rows, clamp(input.limit, 1, 200, 50));
       const summaries = summariesFor(svc, list.items);
-      return { total: list.total, truncated: list.truncated, sermons: list.items.map((r) => sermonRow(r, summaries)) };
+      return { total: list.total, ...plannedIn(rows), truncated: list.truncated, sermons: list.items.map((r) => sermonRow(r, summaries)) };
     },
   },
   {
@@ -299,7 +317,7 @@ const TOOLS = [
     description:
       'What has and hasn’t been preached. No book: every book of the Bible with how many sermons cite it and how '
       + 'many preach from it (main). A book: the same per chapter, with the chapters never cited. A book and a '
-      + 'chapter: per verse.',
+      + 'chapter: per verse. Planned sermons aren’t counted.',
     strict: true,
     inputSchema: object({
       book: { type: 'string', description: 'A book name or abbreviation' },
@@ -309,12 +327,12 @@ const TOOLS = [
       if (!input.book) {
         if (input.chapter !== undefined) throw new Error('Give a book with the chapter');
         return {
-          books: Q.bookStats(svc).map((b) => ({ book: b.name, testament: b.testament, chapters: b.chapterCount, sermons: b.sermonCount, preached_from: b.mainCount })),
+          books: Q.bookStats(svc, { filters: PREACHED }).map((b) => ({ book: b.name, testament: b.testament, chapters: b.chapterCount, sermons: b.sermonCount, preached_from: b.mainCount })),
         };
       }
       const book = bookId(svc, input.book);
       if (input.chapter === undefined) {
-        const stats = Q.chapterStats(svc, book.id);
+        const stats = Q.chapterStats(svc, book.id, { filters: PREACHED });
         return {
           book: stats.book.name,
           sermons: stats.book.sermonCount,
@@ -323,7 +341,7 @@ const TOOLS = [
           never_cited: stats.chapters.filter((c) => c.sermonCount === 0).map((c) => c.chapter),
         };
       }
-      const stats = Q.verseStats(svc, book.id, input.chapter);
+      const stats = Q.verseStats(svc, book.id, input.chapter, { filters: PREACHED });
       return {
         book: stats.book.name,
         chapter: stats.chapter,
@@ -344,7 +362,7 @@ const TOOLS = [
         total: list.total,
         truncated: list.truncated,
         series: list.items.map((s) => ({
-          id: s.id, name: s.name, sermons: s.sermonCount,
+          id: s.id, name: s.name, sermons: s.sermonCount, ...plannedCount(s.plannedCount),
           years: s.firstYear ? (s.firstYear === s.lastYear ? String(s.firstYear) : `${s.firstYear}–${s.lastYear}`) : null,
           ...(s.description ? { description: truncate(s.description, 200) } : {}),
         })),
@@ -361,13 +379,13 @@ const TOOLS = [
       return {
         total: list.total,
         truncated: list.truncated,
-        locations: list.items.map((l) => ({ name: l.name, sermons: l.count, last_preached: l.lastPreached })),
+        locations: list.items.map((l) => ({ name: l.name, sermons: l.count, ...plannedCount(l.plannedCount), last_preached: l.lastPreached })),
       };
     },
   },
   {
     name: 'library_overview',
-    description: 'The library in numbers: sermons, series, places, sermons per year, the most recent sermons.',
+    description: 'The library in numbers, counting preached sermons: sermons, series, places, sermons per year, the most recent sermons; and what is planned next.',
     strict: true,
     inputSchema: object({}),
     handler(svc) {
@@ -384,6 +402,7 @@ const TOOLS = [
         per_year: stats.perYear,
         undated: stats.undated,
         recent: stats.recent.map((r) => sermonRow(r)),
+        ...(stats.planned.sermons ? { planned: stats.planned.sermons, upcoming: stats.upcoming.map((r) => sermonRow(r)) } : {}),
         last_indexed: stats.lastIndexed ?? null,
       };
     },
@@ -407,6 +426,7 @@ const TOOLS = [
         date: when(d.preachedDate, d.year),
         location: d.preachedLocation,
         ...(d.archived ? { archived: true } : {}),
+        ...(d.planned ? { planned: true } : {}),
         summary: d.summary,
         main_texts: d.mainTexts.map((c) => c.reference),
         citations: citations.items.map((c) => ({ reference: c.reference, role: c.role, ...(c.context ? { context: c.context } : {}) })),
@@ -421,7 +441,7 @@ const TOOLS = [
           of: d.series.count,
           sermons: d.series.sermons.slice(0, 40).map((s) => ({
             id: s.id, title: s.title, date: when(s.preachedDate, s.year),
-            ...(s.archived ? { archived: true } : {}), ...(s.current ? { this: true } : {}),
+            ...(s.archived ? { archived: true } : {}), ...(s.planned ? { planned: true } : {}), ...(s.current ? { this: true } : {}),
           })),
         } : null,
         text_chars: Q.sermonTextLength(svc, input.id),
@@ -447,6 +467,7 @@ const TOOLS = [
         title: page.title,
         date: when(page.date, page.year),
         ...(page.archived ? { archived: true } : {}),
+        ...(page.planned ? { planned: true } : {}),
         ...(page.hasText ? {} : { note: 'No text was extracted from this sermon’s document.' }),
         offset: page.offset,
         next_offset: page.nextOffset,

@@ -247,7 +247,7 @@ export async function initIndexer() {
 async function sermonCount(): Promise<number | null> {
   try {
     const stats = await db.overviewStats();
-    return stats.totals.sermons;
+    return stats.totals.sermons + stats.planned.sermons;
   } catch {
     return null;
   }

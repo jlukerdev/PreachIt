@@ -170,7 +170,7 @@ test('searchSnippets: sermons named by id are searched even when archived', { sk
 });
 
 test('searchSnippets: nothing found has no mode', { skip }, () => {
-  assert.deepEqual(Q.searchSnippets(db, { q: 'zebra quokka' }), { query: 'zebra quokka', mode: null, total: 0, truncated: false, hits: [] });
+  assert.deepEqual(Q.searchSnippets(db, { q: 'zebra quokka' }), { query: 'zebra quokka', mode: null, total: 0, plannedCount: 0, truncated: false, hits: [] });
 });
 
 test('searchSnippets: the sermon\'s own « » never pass for a match', { skip }, () => {
