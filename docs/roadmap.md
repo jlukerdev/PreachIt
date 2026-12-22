@@ -1,8 +1,12 @@
 # Roadmap
 
-What is planned after 2.5.1. This page captures intent only: what we want and why. Implementation planning happens per item when work starts.
+What is planned after 3.0.0. This page captures intent only: what we want and why. Implementation planning happens per item when work starts.
 
-## v-next (done: 2.5.0 and 2.5.1)
+## Library management (done: 3.0.0)
+
+Preach It manages the sermon folder: an Inbox, filing, extra files, moving and renaming, planned sermons, and copying an older library into the new structure. See `release-notes-3.md`.
+
+## Done in 2.5.0 and 2.5.1
 
 Ask your library shipped in 2.5.0 and the rest of this section in 2.5.1.
 
@@ -38,7 +42,12 @@ The example searches on the Search screen are useful, but there is no way to get
 - Make group names more prominent in the list.
 - Make groups collapsible, with expand all / collapse all buttons.
 
-## v-next-next
+## Next
+
+### Drop the older library structure
+
+- Stop opening a library that hasn't been reorganized, except to copy it into the new structure.
+- This removes the `markers` and `levels` layouts everywhere but in the import, along with **Re-apply the library layout**.
 
 ### Overview widgets
 

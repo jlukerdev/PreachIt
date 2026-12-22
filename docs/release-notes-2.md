@@ -2,7 +2,7 @@
 
 Version 2 rebuilds Preach It around a new interface and a new database format. This page covers what the move from 1.x does to your library: which database changes happen, where the backups go, and which optional passes cost Claude calls.
 
-**Current release: 2.5.2, database format (schema) v9.**
+**Last 2.x release: 2.5.2, database format (schema) v9.** For 3.0, which removes the Layout page these notes mention, see [release-notes-3.md](release-notes-3.md).
 
 ## Your data, from 1.x to 2.4
 

@@ -225,7 +225,7 @@
 
     <section>
       <h3>Library layout</h3>
-      <LayoutEditor bind:layout folder={undefined} {suggestion} preview={layoutPreview} />
+      <LayoutEditor bind:layout {suggestion} preview={layoutPreview} />
       <LayoutPreview folder={undefined} {layout} data={layoutPreview} />
     </section>
   </div>

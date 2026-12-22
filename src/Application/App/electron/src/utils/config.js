@@ -15,7 +15,6 @@ const UPDATABLE_KEYS = {
   sermonFolder: isAbsolutePath,
   enableClaudeIntegration: isBoolean,
   claudeModel: isString,
-  libraryFolders: (v) => Array.isArray(v) && v.every(isString),
   theme: (v) => ['dark', 'light', 'system'].includes(v),
   setupComplete: isBoolean,
   // Ask your library (src/main/chat): on only when the user turns it on
@@ -29,9 +28,10 @@ const UPDATABLE_KEYS = {
 // encrypted form on disk
 const SECRET_KEYS = ['apiKey', 'apiKeyEncrypted'];
 
-// Settings of the classic interface (removed in 2.3): dropped when the
-// config is read, so the next save leaves them out
-const RETIRED_KEYS = ['uiVersion', 'uiVersionChosen'];
+// Settings that are gone (the classic interface's in 2.3, the ticked series
+// folders in 3.0): dropped when the config is read, so the next save leaves
+// them out
+const RETIRED_KEYS = ['uiVersion', 'uiVersionChosen', 'libraryFolders'];
 
 class ConfigManager {
   constructor() {
@@ -66,7 +66,6 @@ class ConfigManager {
       version: '1.0.0',
       enableClaudeIntegration: false,
       claudeModel: 'claude-haiku-4-5',
-      libraryFolders: [],
       // 'dark' | 'light' | 'system'
       theme: 'dark',
       // Set once the first-run setup is done (or a library was already open)

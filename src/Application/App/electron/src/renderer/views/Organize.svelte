@@ -222,7 +222,7 @@
       {#if layoutError}<LoadError title="Couldn’t read the folder" message={layoutError} retry={loadLayout} />
       {:else if !layout}<div aria-busy="true"><Skeleton lines={6} height="24px" /></div>
       {:else}
-        <Card title="Now"><LayoutEditor bind:layout bind:needsAnswer folder={status.folder} {suggestion} {preview} readOnly disabled={working} /></Card>
+        <Card title="Now"><LayoutEditor bind:layout bind:needsAnswer {suggestion} {preview} disabled={working} /></Card>
         <Card title="Preview" description="What is read from a sample of your documents.">
           {#if needsAnswer}<p class="hint">Answer the question about dates above to see the preview.</p>
           {:else}<LayoutPreview folder={status.folder} {layout} onpreview={(p) => (preview = p)} />{/if}

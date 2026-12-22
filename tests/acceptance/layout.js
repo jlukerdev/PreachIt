@@ -6,7 +6,7 @@
 //   node tests/acceptance/layout.js <copy of sermon_index.db at v9> <sermon folder>
 //
 // 1. The real library, in markers mode: applying the stored layout again
-//    (layout:diff, then --reapply-layout on the COPY) changes no sermon's
+//    (--reapply-layout on the COPY) changes no sermon's
 //    series, order, date, location, year or title. Never point it at the
 //    original database: --reapply-layout writes to it.
 // 2. A synthetic library (tests/fixtures/make_layout_library.py, in a
@@ -27,6 +27,7 @@ const APP = path.join(ROOT, 'src/Application/App/electron');
 const INDEXER = path.join(ROOT, 'src/Application/Indexer/sermon_indexer.py');
 const DatabaseService = require(path.join(APP, 'src/utils/databaseService.js'));
 const Q = require(path.join(APP, 'src/main/db/queries'));
+const { getStoredLayout } = require(path.join(APP, 'src/main/db/layout-store.js'));
 const { findPython } = require(path.join(ROOT, 'tests/js/helpers/python_db.js'));
 
 let failed = 0;
@@ -79,17 +80,12 @@ async function realLibrary(dbPath, folder) {
     svc.close();
     return;
   }
-  const stored = Q.IPC_HANDLERS['layout:get'](svc);
-  item('No layout chosen yet: markers mode, as before', !stored.error && (stored.layout?.mode ?? 'markers') === 'markers',
-    stored.error ?? `saved: ${stored.saved}, mode ${stored.layout?.mode}`);
+  const stored = getStoredLayout(svc);
+  item('No layout chosen yet: markers mode, as before', stored.layout.mode === 'markers', `saved: ${stored.saved}, mode ${stored.layout.mode}`);
   const years = svc.queryOne("SELECT COUNT(*) AS n FROM sermons WHERE preached_date <> '' AND preached_year IS NULL").n;
   item('Every dated sermon has its year (m0009 backfill)', years === 0, years ? `${years} dated sermons without a year` : '');
 
   const before = snapshot(svc);
-  const diff = await Q.IPC_HANDLERS['layout:diff'](svc);
-  item('layout:diff with the stored layout changes nothing', diff.changed === 0 && diff.seriesCreated + diff.seriesRenamed + diff.seriesRemoved === 0,
-    `${diff.changed} of ${diff.sermons} change; series +${diff.seriesCreated} ~${diff.seriesRenamed} -${diff.seriesRemoved}; ${diff.notInLayout} not in the layout`
-      + (diff.changes.length ? `; e.g. ${diff.changes.slice(0, 3).map((c) => `${c.filepath} ${JSON.stringify(c.fields)}`).join('; ')}` : ''));
   svc.close();
 
   const run = indexer([folder, '-d', dbPath, '--reapply-layout']);
@@ -193,23 +189,17 @@ async function syntheticLibrary() {
     if (run.ok) {
       const svc = await openQuietly(fresh, docs);
       check('Claude off: series, order, date, location, year and title from the path', snapshot(svc), {});
-      const stored = Q.IPC_HANDLERS['layout:get'](svc);
+      const stored = getStoredLayout(svc);
       item('The run stored the layout', stored.saved && JSON.stringify(stored.layout) === JSON.stringify(LYS));
       svc.close();
     }
 
     // Indexed in markers mode with Claude's values, then the layout applied
-    let svc = await openQuietly(dbPath, docs);
-    const diff = await Q.IPC_HANDLERS['layout:diff'](svc, LYS);
-    svc.close();
     const reapply = indexer([docs, '-d', dbPath, '--reapply-layout', '--layout', layoutFile]);
     item('--reapply-layout with the layout', reapply.ok, reapply.ok ? '' : reapply.output.split('\n').slice(-5).join('\n      '));
     if (!reapply.ok) return;
-    svc = await openQuietly(dbPath, docs);
+    const svc = await openQuietly(dbPath, docs);
     check('With Claude: the file system wins, Claude fills the gaps', snapshot(svc), WITH_CLAUDE, NOT_MARKED);
-    const again = await Q.IPC_HANDLERS['layout:diff'](svc, LYS);
-    item('layout:diff predicted it: nothing is left to change', again.changed === 0 && diff.changed > 0,
-      `${diff.changed} changes predicted, ${again.changed} left`);
     // Edits still show on top
     const edited = svc.queryOne("SELECT title FROM v_sermons WHERE filename = '2019-03-11 Romans 2.docx'");
     item('A title the user edited still shows', edited?.title === 'Mine', `shows ${JSON.stringify(edited?.title)}`);

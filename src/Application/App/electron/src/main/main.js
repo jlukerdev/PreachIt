@@ -5,7 +5,6 @@ const { spawn, execFile } = require('child_process');
 const configManager = require('../utils/config');
 const DatabaseService = require('../utils/databaseService');
 const { IPC_HANDLERS, WRITE_HANDLERS, proposalPreview } = require('./db/queries');
-const { refuseLeavingManaged } = require('./db/queries/layout');
 const { localToday } = require('./db/queries/common');
 const { compareWithIndex } = require('./library-scan');
 const { getStoredLayout } = require('./db/layout-store');
@@ -407,75 +406,6 @@ ipcMain.handle('select-folder', async (event, title) => {
   return result.filePaths[0] || null;
 });
 
-// Get subfolders in a directory (recursive)
-ipcMain.handle('get-subfolders', async (event, basePath) => {
-  
-  function getNestedFolders(dir, baseDir) {
-    try {
-      const items = fs.readdirSync(dir, { withFileTypes: true });
-      const folders = [];
-      
-      for (const item of items) {
-        if (item.isDirectory() && !item.name.startsWith('.')) {
-          const fullPath = path.join(dir, item.name);
-          const relativePath = path.relative(baseDir, fullPath);
-          
-          folders.push({
-            name: item.name,
-            path: fullPath,
-            relativePath: relativePath,
-            depth: relativePath.split(path.sep).length - 1,
-            // Marked as a series folder on disk
-            isLibrary: fs.existsSync(path.join(fullPath, '.library'))
-          });
-          
-          // Recursively get nested folders
-          const nestedFolders = getNestedFolders(fullPath, baseDir);
-          folders.push(...nestedFolders);
-        }
-      }
-      
-      return folders;
-    } catch (error) {
-      console.error('Error reading directory:', error);
-      return [];
-    }
-  }
-  
-  try {
-    const folders = getNestedFolders(basePath, basePath);
-    return folders.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
-  } catch (error) {
-    console.error('Error getting subfolders:', error);
-    return [];
-  }
-});
-
-// Update library markers (.library files)
-ipcMain.handle('update-library-markers', async (event, options) => {
-  
-  try {
-    // Add .library files
-    for (const folderPath of options.toAdd) {
-      const libraryFile = path.join(folderPath, '.library');
-      fs.writeFileSync(libraryFile, '', 'utf8');
-    }
-    
-    // Remove .library files
-    for (const folderPath of options.toRemove) {
-      const libraryFile = path.join(folderPath, '.library');
-      if (fs.existsSync(libraryFile)) {
-        fs.unlinkSync(libraryFile);
-      }
-    }
-    
-    return { success: true };
-  } catch (error) {
-    console.error('Error updating library markers:', error);
-    throw error;
-  }
-});
-
 // Get configuration. The renderer never receives the API key itself
 // (publicConfig: whether one is saved, its last characters)
 ipcMain.handle('get-config', async () => configManager.publicConfig());
@@ -694,12 +624,12 @@ ipcMain.handle('start-indexer', async (event, options) => {
   if (!fs.existsSync(databaseLocation)) {
     return { success: false, error: `The library database isn’t there: ${databaseLocation}. If it is in a synced folder, wait until it has synced` };
   }
-  try {
-    if (options.libraryLayout && databaseService.isConnected()) refuseLeavingManaged(databaseService, validateLayout(options.libraryLayout));
-  } catch (error) {
-    return { success: false, error: error.message };
+  if (options.reapplyLayout && library.managedRoot()) {
+    return { success: false, error: 'Preach It manages this library’s structure, so there is no layout to apply again' };
   }
-  return launchIndexer({ ...options, sermonFolder: config.sermonFolder, databaseLocation, migrateOnly: false });
+  // The layout is the library's own: a run never changes it
+  const { libraryLayout, ...run } = options;
+  return launchIndexer({ ...run, sermonFolder: config.sermonFolder, databaseLocation, migrateOnly: false });
 });
 
 // Upgrade the open database's schema (the indexer with migrateOnly). Always
@@ -774,7 +704,7 @@ for (const [channel, handler] of Object.entries(IPC_HANDLERS)) {
   });
 }
 
-// Writes (sermons:*, topics:*, groups:*, suggestions:*, locations:merge|separate|dismiss, layout:save):
+// Writes (sermons:*, topics:*, groups:*, suggestions:*, locations:merge|separate|dismiss):
 // blocked while the indexer runs, or files are being moved
 for (const [channel, handler] of Object.entries(WRITE_HANDLERS)) {
   handleDatabase(channel, async (event, ...args) => {

@@ -1,9 +1,9 @@
 // Settings' pages: #/settings/<tab> for the three tabs (#/settings alone is
 // General), #/settings/<subpage> for the library's own pages (topics,
-// locations, layout), which belong to the Library tab.
+// locations), which belong to the Library tab.
 
 export type SettingsTab = 'general' | 'library' | 'ai';
-export type SettingsSubpage = 'topics' | 'locations' | 'layout';
+export type SettingsSubpage = 'topics' | 'locations';
 
 export const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'general', label: 'General' },
@@ -11,7 +11,7 @@ export const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'ai', label: 'AI' },
 ];
 
-const SUBPAGES: SettingsSubpage[] = ['topics', 'locations', 'layout'];
+const SUBPAGES: SettingsSubpage[] = ['topics', 'locations'];
 
 /** What #/settings/<segment> shows; an unknown segment is the General tab */
 export function settingsPage(

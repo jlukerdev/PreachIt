@@ -223,13 +223,3 @@ test('status and the Inbox: what is missing is said, and only the Inbox is made 
   const none = createLibrary({ database: new DatabaseService(), lock, configDir: at('config') });
   assert.deepEqual(none.status({ ownDatabase: false }), { kind: 'none', folder: null, problem: null });
 });
-
-test('a managed library takes no other layout, even with no sermons', { skip }, async (t) => {
-  const { database, at } = folder(t);
-  const { saveLibraryLayout } = require(path.join(APP, 'src/main/db/queries/layout.js'));
-  const svc = new DatabaseService(database('Library', MANAGED), at('Library'));
-  t.after(() => svc.close());
-  await quiet(() => svc.open());
-  assert.throws(() => saveLibraryLayout(svc, { version: 1, mode: 'markers' }), /can’t be changed/);
-  assert.equal(saveLibraryLayout(svc, MANAGED).mode, 'managed');
-});

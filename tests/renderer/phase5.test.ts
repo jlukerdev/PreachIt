@@ -74,8 +74,6 @@ const api = {
     return { success: true, data: next };
   }),
   selectFolder: vi.fn(async () => '/Users/me/Sermons'),
-  getSubfolders: vi.fn(async () => []),
-  updateLibraryMarkers: vi.fn(async () => ({ success: true })),
   startIndexer: vi.fn(async () => ({ success: true })),
   listClaudeModels: vi.fn(async () => ({ success: true, models: [] })),
   libraryChanges: vi.fn(async () => ({

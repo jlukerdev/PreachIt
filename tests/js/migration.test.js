@@ -346,6 +346,78 @@ test('going back from a stopped copy removes what was copied, and nothing else',
   assert.deepEqual([failing.status(), fs.existsSync(path.join(lib.dir, 'config/migration'))], [null, false]);
 }));
 
+/** To a copy that failed at its third file */
+const cutShort = async (t, lib, plan) => {
+  const { copyFile } = fs.promises;
+  let copied = 0;
+  const mocked = t.mock.method(fs.promises, 'copyFile', async (...args) => {
+    copied += 1;
+    if (copied === 3) throw Object.assign(new Error('Cut short'), { code: 'EIO' });
+    return copyFile.call(fs.promises, ...args);
+  });
+  assert.match(await lib.finished(lib.migration.copy(plan.signature)), /Cut short/);
+  mocked.mock.restore();
+};
+
+test('an edit in the old library while the copy is stopped isn’t lost', { skip }, quietly(async (t) => {
+  const lib = await start(t);
+  await cutShort(t, lib, await lib.review());
+  await lib.using(lib.database, (svc) => svc.updateSermon(1, { summary: 'Later' }));
+  assert.match(await lib.finished(lib.migration.copy()), /was changed after the copying started/);
+  assert.deepEqual([lib.migration.status().step, lib.opened], ['copy', []]);
+  assert.equal((await lib.migration.back()).failure, null);
+  assert.deepEqual(lib.list(lib.target), []);
+  // The changes are noticed again, read, and copied
+  await lib.migration.setTarget(lib.target);
+  assert.match(await lib.finished(lib.migration.copy('any')), /has to be read again/);
+  assert.equal(await lib.finished(lib.migration.prepare()), null);
+  const plan = await lib.migration.plan();
+  await lib.migration.setTarget(lib.target);
+  assert.equal(await lib.finished(lib.migration.copy(plan.signature)), null);
+  await lib.using(path.join(lib.target, 'sermon_index.db'), (svc) => assert.equal(svc.queryOne('SELECT summary FROM v_sermons WHERE id = 1').summary, 'Later'));
+}));
+
+test('copies left because the new folder can’t be read are told of; without its mark they are removed', { skip }, quietly(async (t) => {
+  const lib = await start(t);
+  await cutShort(t, lib, await lib.review());
+  const kept = path.join(lib.dir, 'config/migration');
+  fs.cpSync(kept, `${kept}-kept`, { recursive: true });
+  const mark = path.join(lib.target, '.preachit/migration.json');
+  fs.rmSync(mark);
+  fs.mkdirSync(mark); // can't be read
+  const { left } = await lib.migration.discard();
+  assert.equal(left.length, 1);
+  assert.match(left[0], /couldn’t be removed/);
+  assert.ok(lib.list(lib.target).length);
+
+  fs.rmdirSync(mark);
+  fs.cpSync(`${kept}-kept`, kept, { recursive: true });
+  assert.deepEqual(await lib.createMigration(lib.deps).discard(), { left: [] });
+  assert.deepEqual(lib.list(lib.target), []);
+}));
+
+test('a library whose layout can’t be used is reorganized with the one its folders suggest', { skip }, quietly(async (t) => {
+  const lib = await start(t);
+  await lib.using(lib.database, (svc) => svc.db.prepare("UPDATE index_metadata SET value = '{' WHERE key = 'library_layout'").run());
+  const before = fs.readFileSync(lib.database);
+  const plan = await lib.review();
+  assert.equal(await lib.finished(lib.migration.copy(plan.signature)), null);
+  assert.equal(lib.migration.status().step, 'done');
+  assert.ok(lib.list(lib.target).includes('2024/Series/Romans/Called.docx'));
+  assert.deepEqual(fs.readFileSync(lib.database), before);
+}));
+
+test('a sermon with only a year keeps it in a series that started earlier', { skip }, quietly(async (t) => {
+  const lib = await start(t, { files: { 'Grace/Romans/2024-03-03 Called.docx': 'plain', 'Grace/Romans/Later.docx': 'heading' } });
+  const meta = JSON.stringify({ preached_document: { date: '2025', location: null }, preached_source: { date: null, location: 'folder', year: 'document', title: 'filename' } });
+  await lib.using(lib.database, (svc) => svc.db.prepare("UPDATE sermons SET preached_year = 2025, additional_metadata = ? WHERE filename = 'Later.docx'").run(meta));
+  const plan = await lib.review();
+  assert.equal(await lib.finished(lib.migration.copy(plan.signature)), null);
+  await lib.using(path.join(lib.target, 'sermon_index.db'), (svc) => assert.deepEqual(
+    svc.queryOne("SELECT filepath, preached_year AS year FROM v_sermons WHERE filename = 'Later.docx'"), { filepath: '2024/Series/Romans/Later.docx', year: 2025 },
+  ));
+}));
+
 test('nothing is copied after the library changed: read again, with what was decided kept', { skip }, quietly(async (t) => {
   const lib = await start(t);
   let plan = await lib.review();

@@ -376,7 +376,7 @@ function sermonInFolder(folderName, names) {
 const splitPath = (relativePath) => relativePath.replace(/\\/g, '/').split('/').filter(Boolean);
 
 const empty = (indexed) => ({
-  indexed, series: null, location: null, year: null, date: null, title: null, order: null, warnings: [],
+  indexed, series: null, location: null, year: null, seriesYear: false, date: null, title: null, order: null, warnings: [],
 });
 
 /**
@@ -420,6 +420,7 @@ function resolveParts(parts, layout, marked) {
       ...result,
       series: where.series ? { folder: where.series, name: folders[2].trim() } : null,
       year: where.year,
+      seriesYear: where.series !== null,
       title: titleFromName(stem, null),
       order: where.series ? partNumber(stem) : null,
     };
@@ -503,7 +504,9 @@ const NUMBER_LIKE = /^\s*[-+]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][-+]?[0-9]+)?\s*$
 /**
  * A sermon's indexed values from what the file system says (resolve()) and
  * what the document says (Claude's analysis: {date, location, title}, any of
- * them null). The file system wins; the document fills the gaps. As the
+ * them null). The file system wins; the document fills the gaps. But a year
+ * that is only when the series started (seriesYear) gives way to one the
+ * document says. As the
  * indexer's library_layout.merge.
  * @returns {{preached_date: string|null, preached_location: string|null, preached_year: number|null,
  *   title: string, source: {date: string|null, location: string|null, year: string|null, title: string|null}}}
@@ -525,7 +528,8 @@ function merge(resolution, document) {
   }
   let year = yearOf(date);
   if (year !== null) source.year = source.date;
-  else if (resolution.year !== null && resolution.year !== undefined) {
+  else if (resolution.year !== null && resolution.year !== undefined
+    && !(resolution.seriesYear && yearOf(documentDate) !== null)) {
     year = resolution.year;
     source.year = 'folder';
   } else if (yearOf(documentDate) !== null) {

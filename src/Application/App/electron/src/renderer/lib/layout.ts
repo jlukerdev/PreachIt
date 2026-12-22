@@ -3,7 +3,7 @@
 // themselves live in the main process (src/main/library-layout.js); this is
 // only what the editor needs to show and change a layout.
 
-import type { LayoutDateOrder, LayoutDiff, LayoutField, LayoutPreview, LayoutRole, LayoutSeriesName, LibraryLayout } from './types';
+import type { LayoutDateOrder, LayoutField, LayoutPreview, LayoutRole, LayoutSeriesName, LibraryLayout } from './types';
 
 export type PresetId = 'lys' | 'yls' | 'ys' | 's' | 'markers' | 'custom';
 
@@ -12,17 +12,8 @@ export const PRESETS: Array<{ id: Exclude<PresetId, 'custom'>; label: string; de
   { id: 'yls', label: 'Year › Location › Series', description: 'e.g. 2019 / Grace Church / Romans / …', levels: ['year', 'location', 'series'] },
   { id: 'ys', label: 'Year › Series', description: 'e.g. 2019 / Romans / …', levels: ['year', 'series'] },
   { id: 's', label: 'Series folders', description: 'e.g. Romans / …', levels: ['series'] },
-  { id: 'markers', label: 'I mark series folders myself', description: 'Tick the folders that are series; nothing is read from folder names.' },
+  { id: 'markers', label: 'Series folders are marked already', description: 'The folders with a .library file in them are series; nothing is read from folder names.' },
 ];
-
-export const DEFAULT_LAYOUT: LibraryLayout = {
-  version: 1,
-  mode: 'markers',
-  levels: [],
-  notSeries: [],
-  seriesName: 'folder',
-  filename: { date: null, title: false },
-};
 
 export const ROLE_OPTIONS: Array<{ value: LayoutRole; label: string }> = [
   { value: 'location', label: 'Location' },
@@ -52,13 +43,6 @@ const UNIQUE: LayoutRole[] = ['location', 'year', 'series'];
 /** A copy, so a $state proxy never leaks into a new layout */
 export function copyLayout(layout: LibraryLayout): LibraryLayout {
   return JSON.parse(JSON.stringify(layout)) as LibraryLayout;
-}
-
-/** A layout as text with its keys in one order, to tell whether two are the same (null: none) */
-export function layoutKey(layout: LibraryLayout | null | undefined): string | null {
-  if (!layout) return null;
-  const { version, mode, levels, notSeries, seriesName, filename } = layout;
-  return JSON.stringify([version, mode, levels, notSeries, seriesName, filename.date, filename.title]);
 }
 
 /** Which preset a layout is, or 'custom' */
@@ -256,51 +240,4 @@ export function previewSummary(preview: LayoutPreview): string[] {
   const mismatch = preview.warnings.yearMismatch?.count ?? 0;
   if (mismatch) lines.push(`${n(mismatch, 'name')} ${mismatch === 1 ? 'has' : 'have'} a year that isn’t its folder’s: the name’s date is used.`);
   return lines;
-}
-
-/**
- * What applying a layout would change (layout:diff), as short parts:
- * "Series: 14 sermons move, 3 new series, 2 removed", "Location: 120 change",
- * "Date: 87 gain a date, 3 change".
- */
-export function diffSummary(diff: LayoutDiff): string[] {
-  const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
-  const parts: string[] = [];
-  const series: string[] = [];
-  if (diff.fields.series) series.push(`${n(diff.fields.series, 'sermon')} move`);
-  if (diff.seriesCreated) series.push(`${diff.seriesCreated} new series`);
-  if (diff.seriesRenamed) series.push(`${diff.seriesRenamed} renamed`);
-  if (diff.seriesRemoved) series.push(`${diff.seriesRemoved} removed`);
-  if (series.length) parts.push(`Series: ${series.join(', ')}`);
-  // The full list is there unless it was cut short: then only totals
-  const complete = diff.changes.length === diff.changed;
-  const detail = (field: LayoutField, noun: string) => {
-    const total = diff.fields[field];
-    if (!total) return;
-    if (!complete) {
-      parts.push(`${FIELD_LABELS[field]}: ${total} change`);
-      return;
-    }
-    let gain = 0;
-    let lose = 0;
-    for (const change of diff.changes) {
-      const c = change.fields[field];
-      if (!c) continue;
-      if (c.from === null || c.from === '') gain += 1;
-      else if (c.to === null || c.to === '') lose += 1;
-    }
-    const other = total - gain - lose;
-    const bits = [
-      gain ? `${gain} gain ${noun}` : '',
-      lose ? `${lose} lose ${noun === 'an order' ? 'their order' : `their ${noun.replace(/^an? /, '')}`}` : '',
-      other ? `${other} change` : '',
-    ].filter(Boolean);
-    parts.push(`${FIELD_LABELS[field]}: ${bits.join(', ')}`);
-  };
-  detail('location', 'a location');
-  detail('date', 'a date');
-  detail('year', 'a year');
-  detail('title', 'a title');
-  detail('order', 'an order');
-  return parts;
 }

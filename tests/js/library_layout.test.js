@@ -16,7 +16,7 @@ const F = require(path.join(ROOT, 'src/Application/App/electron/src/main/sermon-
 const DATA = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/layout_cases.json'), 'utf8'));
 const LAYOUTS = Object.fromEntries(Object.entries(DATA.layouts).map(([name, l]) => [name, L.validate(l)]));
 const DEFAULTS = {
-  indexed: true, series: null, location: null, year: null, date: null, title: null, order: null, warnings: [],
+  indexed: true, series: null, location: null, year: null, seriesYear: false, date: null, title: null, order: null, warnings: [],
 };
 
 const expected = (c) => (c.expect.indexed === false ? { ...DEFAULTS, indexed: false } : { ...DEFAULTS, ...c.expect });

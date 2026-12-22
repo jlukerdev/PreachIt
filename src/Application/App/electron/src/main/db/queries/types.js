@@ -559,14 +559,6 @@
  */
 
 /**
- * layout:get. layout is null (and error says why) when the stored one can't be used.
- * @typedef {Object} LayoutInfo
- * @property {LibraryLayout|null} layout  the default (markers) when none is saved
- * @property {boolean} saved
- * @property {string|null} error
- */
-
-/**
  * layout:suggest
  * @typedef {Object} LayoutSuggestion
  * @property {LibraryLayout} layout
@@ -620,28 +612,6 @@
 
 /**
  * @typedef {'series'|'order'|'date'|'location'|'year'|'title'} LayoutField
- * @typedef {Object} LayoutChange
- * @property {number} id
- * @property {string} filepath
- * @property {Partial<Record<LayoutField, {from: string|number|null, to: string|number|null, edited: boolean}>>} fields
- *   edited: the user's edit still shows instead
- */
-
-/**
- * layout:diff(layout?): what --reapply-layout would change (default: the stored layout)
- * @typedef {Object} LayoutDiff
- * @property {LibraryLayout} layout
- * @property {number} sermons
- * @property {number} changed
- * @property {Record<LayoutField, number>} fields
- * @property {number} seriesCreated
- * @property {number} seriesRenamed
- * @property {number} seriesRemoved
- * @property {number} notInLayout
- * @property {LayoutChange[]} changes   first 500
- * @property {{created: Array<{folder: string, name: string}>, renamed: Array<{folder: string, from: string, to: string}>,
- *   removed: Array<{folder: string, name: string}>}} series
- * @property {string[]} notInLayoutFiles
  */
 
 /**

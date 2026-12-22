@@ -457,8 +457,8 @@ def _split(relative_path: str) -> List[str]:
 
 
 def _empty(indexed: bool) -> Dict:
-    return {"indexed": indexed, "series": None, "location": None, "year": None, "date": None,
-            "title": None, "order": None, "warnings": []}
+    return {"indexed": indexed, "series": None, "location": None, "year": None, "seriesYear": False,
+            "date": None, "title": None, "order": None, "warnings": []}
 
 
 def resolve(relative_path: str, layout: Dict, marked: Optional[Iterable[str]] = None) -> Dict:
@@ -469,7 +469,8 @@ def resolve(relative_path: str, layout: Dict, marked: Optional[Iterable[str]] = 
     contents (scan).
 
     {"indexed": bool, "series": {"folder", "name"} | None, "location",
-     "year", "date" ("YYYY-MM-DD"), "title", "order", "warnings": [...]}
+     "year", "seriesYear" (bool: the year is only when its series started),
+     "date" ("YYYY-MM-DD"), "title", "order", "warnings": [...]}
 
     marked: in markers mode, the folders (relative, "/") holding a .library
     file. The layout must already be validated.
@@ -506,6 +507,7 @@ def _resolve_parts(parts: List[str], layout: Dict, marked: Optional[Iterable[str
         result.update(
             series={"folder": series_folder, "name": _trim(folders[2])} if series_folder else None,
             year=year,
+            seriesYear=series_folder is not None,
             title=title_from_name(stem, None),
             order=part_number(stem) if series_folder else None,
         )
@@ -588,7 +590,9 @@ def merge(resolution: Dict, document: Dict) -> Dict:
     """
     A sermon's indexed values from what the file system says (resolve()) and
     what the document says (Claude's analysis: {"date", "location", "title"},
-    any of them None). The file system wins; the document fills the gaps.
+    any of them None). The file system wins; the document fills the gaps. But
+    a year that is only when the series started (seriesYear) gives way to one
+    the document says.
     User edits (sermon_overrides) are applied on top by v_sermons, as before.
 
     Returns {"preached_date", "preached_location", "preached_year", "title",
@@ -617,7 +621,7 @@ def merge(resolution: Dict, document: Dict) -> Dict:
     year = year_of(date)
     if year is not None:
         source["year"] = source["date"]
-    elif resolution.get("year") is not None:
+    elif resolution.get("year") is not None and not (resolution.get("seriesYear") and year_of(document_date) is not None):
         year = resolution["year"]
         source["year"] = "folder"
     elif year_of(document_date) is not None:

@@ -21,10 +21,15 @@
   import { href } from '../lib/router.svelte';
 
   const COMMON_MODES = INDEX_MODES.filter((m) => !m.advanced);
-  const ADVANCED_MODES = INDEX_MODES.filter((m) => m.advanced);
-  const isAdvanced = (value: IndexMode) => ADVANCED_MODES.some((m) => m.value === value);
+  // A managed library's layout is fixed: there is none to apply again
+  const advancedModes = $derived(INDEX_MODES.filter((m) => m.advanced && (!m.olderOnly || app.library?.kind === 'old')));
+  const isAdvanced = (value: IndexMode) => advancedModes.some((m) => m.value === value);
 
   let mode = $state<IndexMode>(indexer.mode);
+  // The last run's mode may not be there for the library that is open now
+  $effect(() => {
+    if (!COMMON_MODES.some((m) => m.value === mode) && !isAdvanced(mode)) mode = 'normal';
+  });
   let logOpen = $state(false);
   // Open from the start when the chosen mode is an advanced one (the last run's, say)
   let advancedOpen = $state(isAdvanced(indexer.mode));
@@ -105,7 +110,7 @@
       <RadioGroup legend="Mode" hideLegend options={COMMON_MODES} bind:value={mode} disabled={indexer.running} />
       <Disclosure label="Advanced" meta={!advancedOpen && isAdvanced(mode) ? `${selected?.label} chosen` : undefined} bind:open={advancedOpen}>
         <div class="advanced">
-          <RadioGroup legend="Advanced modes" hideLegend options={ADVANCED_MODES} bind:value={mode} disabled={indexer.running} />
+          <RadioGroup legend="Advanced modes" hideLegend options={advancedModes} bind:value={mode} disabled={indexer.running} />
         </div>
       </Disclosure>
       {#if callsClaude && !indexer.running}

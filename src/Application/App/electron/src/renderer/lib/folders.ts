@@ -1,7 +1,5 @@
-// Series folders checklist (Settings → Library). A checked folder is a
-// series: it gets a .library marker. Checking a folder checks its
-// descendants; unchecking it unchecks its descendants and its ancestors (a
-// series includes its subfolders). Relations come from the relative paths,
+// A checklist of folders. Checking a folder checks its descendants;
+// unchecking it unchecks its descendants and its ancestors. Relations come from the relative paths,
 // not the list order.
 
 import type { FolderEntry } from './types';
@@ -37,12 +35,4 @@ export function toggleFolder(folders: FolderEntry[], checked: ReadonlySet<string
     for (const i of ancestors(folders, index)) next.delete(folders[i].path);
   }
   return next;
-}
-
-/** Markers to write and remove to go from `saved` to `checked` */
-export function markerChanges(saved: readonly string[], checked: ReadonlySet<string>) {
-  return {
-    toAdd: [...checked].filter((p) => !saved.includes(p)),
-    toRemove: saved.filter((p) => !checked.has(p)),
-  };
 }

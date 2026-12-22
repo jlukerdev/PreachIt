@@ -2,10 +2,8 @@
   Settings: three tabs, saved as you go (each change is saved on its own and
   confirmed with a toast). The tab is in the address: #/settings/general
   (also #/settings), #/settings/library and #/settings/ai. The Library tab
-  summarises the library's own pages, #/settings/layout (LayoutSettings:
-  series folders, written to disk, are its "I mark series folders myself"
-  choice), #/settings/topics (TopicSettings) and #/settings/locations
-  (LocationSettings), whose breadcrumbs lead back to it.
+  summarises the library's own pages, #/settings/topics (TopicSettings) and
+  #/settings/locations (LocationSettings), whose breadcrumbs lead back to it.
 -->
 <script lang="ts">
   import Moon from '@lucide/svelte/icons/moon';
@@ -26,9 +24,7 @@
   import InlineAlert from '../lib/components/InlineAlert.svelte';
   import LoadError from '../lib/components/LoadError.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
-  import LayoutSettings from './LayoutSettings.svelte';
   import LibraryBackups from '../lib/domain/LibraryBackups.svelte';
-  import SeriesFolders from '../lib/domain/SeriesFolders.svelte';
   import ApiKeyField from '../lib/domain/ApiKeyField.svelte';
   import ShortcutsDialog from '../lib/shell/ShortcutsDialog.svelte';
   import TopicSettings from './TopicSettings.svelte';
@@ -42,10 +38,9 @@
   import { confirm } from '../lib/stores/dialogs.svelte';
   import { plural } from '../lib/format';
   import { chooseLibraryFolder, type ChosenLibrary } from '../lib/library-folder';
-  import { presetOf, PRESETS } from '../lib/layout';
   import { migration, organizeFolder } from '../lib/stores/migration.svelte';
-  import { settingsPage, SETTINGS_TABS, type SettingsTab } from '../lib/settings-tabs';
-  import type { ClaudeModel, ConfigChanges, LayoutInfo, LocationVocabulary, Theme, TopicVocabulary } from '../lib/types';
+  import { settingsPage, SETTINGS_TABS, type SettingsSubpage, type SettingsTab } from '../lib/settings-tabs';
+  import type { ClaudeModel, ConfigChanges, LocationVocabulary, Theme, TopicVocabulary } from '../lib/types';
 
   let { active }: { active: boolean } = $props();
 
@@ -54,7 +49,7 @@
   const BUSY = 'Unavailable while the indexer is running';
 
   // ---- Which page and tab: kept while another view shows, so Settings is as it was left
-  let subpage = $state<'topics' | 'locations' | 'layout' | null>(null);
+  let subpage = $state<SettingsSubpage | null>(null);
   let tab = $state<SettingsTab>('general');
   $effect(() => {
     if (route.name !== 'settings') return;
@@ -125,27 +120,8 @@
     await save({ sermonFolder: folder }, 'Sermon folder saved');
   }
 
-  // ---- Library: the summaries of layout, topics and locations (their pages are subpages)
+  // ---- Library: the summaries of topics and locations (their pages are subpages)
   const libraryShown = $derived(active && !subpage && tab === 'library');
-  let layoutSummary = $state<LayoutInfo | null>(null);
-  let layoutSummaryError = $state<string | null>(null);
-  $effect(() => {
-    void app.dataVersion;
-    if (!libraryShown || !canQuery()) return;
-    db.getLayout()
-      .then((v) => {
-        layoutSummary = v;
-        layoutSummaryError = null;
-      })
-      .catch((e: Error) => {
-        layoutSummary = null;
-        layoutSummaryError = e.message;
-      });
-  });
-  const layoutLabel = $derived(
-    layoutSummary?.layout ? (PRESETS.find((p) => p.id === presetOf(layoutSummary!.layout!))?.label ?? 'Custom') : null,
-  );
-
   let topicSummary = $state<TopicVocabulary | null>(null);
   let topicSummaryError = $state<string | null>(null);
   $effect(() => {
@@ -442,39 +418,8 @@
     {/if}
   </Card>
 
-  <Card title="Organize" id="organize" description={old ? 'How the library is arranged, and the names it uses for topics and places.' : 'The names the library uses for topics and places.'}>
-    {#if old}
-      <div class="setting">
-        <div>
-          <p class="setting-label">Layout{#if layoutLabel}: {layoutLabel}{/if}</p>
-          <p class="setting-hint">
-            {#if !canQuery()}
-              {app.connected ? 'The layout can be changed once the database is upgraded. Series are the folders you mark below.' : 'No database yet: series are the folders you mark below.'}
-            {:else if layoutSummaryError}
-              Couldn’t load the layout: {layoutSummaryError}
-            {:else if layoutSummary?.error}
-              The stored layout can’t be used: choose another.
-            {:else if layoutSummary?.layout?.mode === 'markers'}
-              Series are the folders you mark with a .library file.
-            {:else if layoutSummary}
-              Places, years and series come from your folders{layoutSummary.layout?.filename.date ? ', dates from the file names' : ''}.
-            {/if}
-          </p>
-        </div>
-        {#if canQuery()}
-          <Button href={href('/settings/layout')}>{layoutSummary?.layout?.mode === 'markers' ? 'Series folders and layout' : 'Change layout'}</Button>
-        {/if}
-      </div>
-      {#if !canQuery()}
-        <!-- With no database yet (or one to upgrade), series folders can still be marked: they are only files -->
-        <div class="subsection">
-          <p class="setting-label">Series folders</p>
-          <SeriesFolders folder={config!.sermonFolder} {active} />
-        </div>
-      {/if}
-    {/if}
-
-    <div class="setting" class:divided={old}>
+  <Card title="Organize" id="organize" description="The names the library uses for topics and places.">
+    <div class="setting">
       <div>
         <p class="setting-label">Topics</p>
         <p class="setting-hint">
@@ -614,8 +559,6 @@
   <TopicSettings {active} />
 {:else if subpage === 'locations'}
   <LocationSettings {active} />
-{:else if subpage === 'layout'}
-  <LayoutSettings {active} />
 {:else}
 <div class="view">
   <TopBar title="Settings" />
@@ -680,11 +623,6 @@
   .setting-hint {
     font-size: var(--text-12);
     color: var(--text-tertiary);
-  }
-  .subsection {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
   }
   .row-actions {
     display: flex;

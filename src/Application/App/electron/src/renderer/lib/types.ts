@@ -49,14 +49,11 @@ export type {
   LayoutDateOrder,
   LayoutSeriesName,
   LibraryLayout,
-  LayoutInfo,
   LayoutSuggestion,
   LayoutPreviewRow,
   LayoutFieldCount,
   LayoutPreview,
   LayoutField,
-  LayoutChange,
-  LayoutDiff,
 } from '../../main/db/queries/types.js';
 
 import type { ProposalPreview as Preview, LibraryLayout as Layout } from '../../main/db/queries/types.js';
@@ -108,7 +105,6 @@ export interface AppConfig {
   version: string;
   enableClaudeIntegration: boolean;
   claudeModel: string;
-  libraryFolders: string[];
   theme: Theme;
   /** the first-run setup is done (or a library was already open) */
   setupComplete: boolean;
@@ -129,7 +125,6 @@ export type ConfigChanges = { apiKey?: string } & Partial<
     | 'sermonFolder'
     | 'enableClaudeIntegration'
     | 'claudeModel'
-    | 'libraryFolders'
     | 'theme'
     | 'enableChat'
     | 'chatModel'
@@ -159,8 +154,6 @@ export interface FolderEntry {
   path: string;
   relativePath: string;
   depth: number;
-  /** has a .library marker on disk (a series folder) */
-  isLibrary?: boolean;
 }
 
 export interface ClaudeModel {
@@ -184,8 +177,6 @@ export interface IndexerOptions {
   applyTopics?: boolean;
   /** apply the library layout again to every sermon (no Claude, no documents read) */
   reapplyLayout?: boolean;
-  /** the layout for this run instead of the stored one; stored when it succeeds */
-  libraryLayout?: Layout;
   /** read only these documents (their paths in the library): the ones just filed */
   onlyDocuments?: string[];
 }

@@ -61,8 +61,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   restoreBackup: (id) => ipcRenderer.invoke('restore-backup', id),
 
   // Folder management
-  getSubfolders: (basePath) => ipcRenderer.invoke('get-subfolders', basePath),
-  updateLibraryMarkers: (options) => ipcRenderer.invoke('update-library-markers', options),
 
   // Sermon documents (by sermon id)
   openDocument: (sermonId) => ipcRenderer.invoke('open-document', sermonId),
@@ -181,13 +179,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     mergeLocations: (names, into) => ipcRenderer.invoke('locations:merge', names, into),
     separateLocation: (alias) => ipcRenderer.invoke('locations:separate', alias),
     dismissLocationSuggestion: (names) => ipcRenderer.invoke('locations:dismiss', names),
-    // The library layout: the stored one, a suggestion and a preview for a
-    // folder, what applying one would change (read-only); save (a write)
-    getLayout: () => ipcRenderer.invoke('layout:get'),
+    // How a folder to reorganize is laid out: a suggestion, and a preview of one (read-only)
     suggestLayout: (folder) => ipcRenderer.invoke('layout:suggest', folder),
-    previewLayout: (folder, layout, options) => ipcRenderer.invoke('layout:preview', folder, layout, options),
-    layoutDiff: (layout) => ipcRenderer.invoke('layout:diff', layout),
-    saveLayout: (layout) => ipcRenderer.invoke('layout:save', layout)
+    previewLayout: (folder, layout, options) => ipcRenderer.invoke('layout:preview', folder, layout, options)
   },
 
   // Topic consolidation proposal beside the open database ({success, data|error})

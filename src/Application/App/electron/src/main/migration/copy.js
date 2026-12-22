@@ -16,12 +16,13 @@ const { INBOX_FOLDER } = require('../library-layout');
 const MARK = 'migration.json';
 const markOf = (target) => path.join(target, APP_FOLDER, MARK);
 
-/** The id of the migration a folder is being filled by, or null */
+/** The id of the migration a folder is being filled by, or null when it isn't. Throws when that can't be read now */
 async function startedBy(target) {
   try {
     return JSON.parse(await fsp.readFile(markOf(target), 'utf8')).id ?? null;
-  } catch {
-    return null;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw new Error(`The new library’s folder can’t be read now: ${error.message}`);
   }
 }
 

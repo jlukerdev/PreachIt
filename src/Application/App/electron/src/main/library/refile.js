@@ -28,8 +28,8 @@ const sameText = (a, b) => (a ?? '') === (b ?? '');
 /** The same path but for how its accents are stored */
 const samePath = (a, b) => a.normalize('NFC') === b.normalize('NFC');
 
-// Types that are looked at or played, not run (so not Office's with macros, or SVG, which can hold a script). Anything else is asked about before it is opened
-const HARMLESS = new Set(('docx doc dotx rtf odt txt md pages pdf pptx ppt ppsx pps odp key xlsx xls ods csv numbers '
+// Types that are looked at or played, not run (so not Office's that can hold macros, which its old .doc, .xls and .ppt can, or SVG, which can hold a script). Anything else is asked about before it is opened
+const HARMLESS = new Set(('docx dotx rtf odt txt md pages pdf pptx ppsx odp key xlsx ods csv numbers '
   + 'png jpg jpeg gif bmp tif tiff webp heic mp3 m4a wav aac aif aiff flac ogg wma mp4 m4v mov avi mkv wmv webm '
   + 'srt vtt epub').split(' '));
 const typeOf = (name) => (/[^.]\.([^.\s]+)$/.exec(baseName(name))?.[1] ?? '').toLowerCase();

@@ -18,8 +18,8 @@ import sermon_files
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "layout_cases.json"
 DATA = json.loads(FIXTURE.read_text(encoding="utf-8"))
 LAYOUTS = {name: L.validate(layout) for name, layout in DATA["layouts"].items()}
-DEFAULTS = {"indexed": True, "series": None, "location": None, "year": None, "date": None,
-            "title": None, "order": None, "warnings": []}
+DEFAULTS = {"indexed": True, "series": None, "location": None, "year": None, "seriesYear": False,
+            "date": None, "title": None, "order": None, "warnings": []}
 
 
 def expected(case):

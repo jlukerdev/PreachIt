@@ -15,7 +15,6 @@ import type {
   ConfigChanges,
   EditableField,
   Filters,
-  FolderEntry,
   IndexerComplete,
   IndexerOptions,
   IpcResult,
@@ -37,8 +36,6 @@ import type {
   MigrationChanges,
   MigrationPlan,
   MigrationStatus,
-  LayoutDiff,
-  LayoutInfo,
   LayoutPreview,
   LayoutSuggestion,
   LibraryLayout,
@@ -77,7 +74,6 @@ interface ElectronAPI {
   getDefaultPromptTemplate(): Promise<string | null>;
   savePromptTemplate(text: string): Promise<boolean>;
   resetPromptTemplate(): Promise<boolean>;
-  getSubfolders(basePath: string): Promise<FolderEntry[]>;
   libraryChanges(): Promise<IpcResult<LibraryChanges | null>>;
   libraryStatus(): Promise<IpcResult<LibraryInfo>>;
   inspectLibraryFolder(folder: string): Promise<IpcResult<LibraryFolderInfo>>;
@@ -107,7 +103,6 @@ interface ElectronAPI {
   onMigrationChanged(callback: (status: MigrationStatus | null) => void): Unsubscribe;
   libraryBackups(): Promise<IpcResult<LibraryBackups>>;
   restoreBackup(id: string): Promise<IpcResult<{ problems: string[] }>>;
-  updateLibraryMarkers(options: { toAdd: string[]; toRemove: string[] }): Promise<Ok>;
   openDocument(sermonId: number): Promise<Ok>;
   revealDocument(sermonId: number): Promise<Ok>;
   startIndexer(options: IndexerOptions): Promise<Ok>;
@@ -184,11 +179,8 @@ interface ElectronAPI {
     mergeLocations(names: string[], into: string): Promise<IpcResult<{ into: string }>>;
     separateLocation(alias: string): Promise<IpcResult<null>>;
     dismissLocationSuggestion(names: string[]): Promise<IpcResult<null>>;
-    getLayout(): Promise<IpcResult<LayoutInfo>>;
     suggestLayout(folder: string): Promise<IpcResult<LayoutSuggestion>>;
     previewLayout(folder: string, layout: LibraryLayout, options?: { sample?: number }): Promise<IpcResult<LayoutPreview>>;
-    layoutDiff(layout?: LibraryLayout): Promise<IpcResult<LayoutDiff>>;
-    saveLayout(layout: LibraryLayout): Promise<IpcResult<LibraryLayout>>;
     overviewStats(options?: { today?: string; includeArchived?: boolean }): Promise<IpcResult<OverviewStats>>;
     updateSermon(sermonId: number, changes: SermonChanges): Promise<IpcResult<SermonDetail | null>>;
     revertSermonField(sermonId: number, field: EditableField): Promise<IpcResult<SermonDetail | null>>;
@@ -342,12 +334,9 @@ export const db = {
   separateLocation: (alias: string) => unwrap(bridge().v2.separateLocation(alias)),
   dismissLocationSuggestion: (names: string[]) => unwrap(bridge().v2.dismissLocationSuggestion([...names])),
   // The library layout (copies: IPC can't clone a $state proxy)
-  getLayout: () => unwrap(bridge().v2.getLayout()),
   suggestLayout: (folder: string) => unwrap(bridge().v2.suggestLayout(folder)),
   previewLayout: (folder: string, layout: LibraryLayout, options?: { sample?: number }) =>
     unwrap(bridge().v2.previewLayout(folder, plain(layout), options)),
-  layoutDiff: (layout?: LibraryLayout) => unwrap(bridge().v2.layoutDiff(layout ? plain(layout) : undefined)),
-  saveLayout: (layout: LibraryLayout) => unwrap(bridge().v2.saveLayout(plain(layout))),
   libraryChanges: () => unwrap(bridge().libraryChanges()),
   libraryBackups: () => unwrap(bridge().libraryBackups()),
   restoreBackup: (id: string) => unwrap(bridge().restoreBackup(id)),

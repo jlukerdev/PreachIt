@@ -278,7 +278,7 @@ class EnhancedSermonIndexer:
         # absolute paths; rewrite them relative to the documents root. Also
         # before a --reindex clear, so the edits and archived flags it saves
         # are keyed by the relative paths the re-created rows will have. Not
-        # before --reapply-layout, which changes what layout:diff showed and
+        # before --reapply-layout, which changes what the layout says and
         # nothing else (the next index run converts them).
         if not settings.reapply_layout:
             self._migrate_paths_to_relative()

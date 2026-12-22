@@ -10,7 +10,7 @@ import {
   sortSermons,
   dateSortKey,
 } from '../../src/Application/App/electron/src/renderer/lib/sermon-filter';
-import { toggleFolder, markerChanges } from '../../src/Application/App/electron/src/renderer/lib/folders';
+import { toggleFolder } from '../../src/Application/App/electron/src/renderer/lib/folders';
 import { LineBuffer, parseLine, describeSummary } from '../../src/Application/App/electron/src/renderer/lib/indexer-output';
 import { highlightSegments, decodeEntities } from '../../src/Application/App/electron/src/renderer/lib/highlight';
 import {
@@ -156,10 +156,6 @@ describe('series folders', () => {
     const all = new Set(folders.map((x) => x.path));
     const next = toggleFolder(folders, all, 2);
     expect([...next].sort()).toEqual(['/lib/Holidays-2', '/lib/Series']);
-  });
-
-  it('works out the markers to write and remove', () => {
-    expect(markerChanges(['/a', '/b'], new Set(['/b', '/c']))).toEqual({ toAdd: ['/c'], toRemove: ['/a'] });
   });
 });
 

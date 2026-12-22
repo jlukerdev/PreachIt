@@ -4,7 +4,7 @@
 
 import { bridge, check, db } from '../api';
 import { describeSummary, LineBuffer, parseLine, type IndexerSummary, type LogLine, type Progress } from '../indexer-output';
-import type { IndexerComplete, IndexerOptions, LibraryLayout } from '../types';
+import type { IndexerComplete, IndexerOptions } from '../types';
 import { plural } from '../format';
 import { app, invalidate, refreshDatabaseState } from './app.svelte';
 import { confirm } from './dialogs.svelte';
@@ -23,6 +23,8 @@ export const INDEX_MODES: Array<{
   description: string;
   claude: 'never' | 'when-on' | 'always';
   advanced: boolean;
+  /** only for a library in the older structure */
+  olderOnly?: boolean;
 }> = [
   {
     value: 'normal',
@@ -58,6 +60,7 @@ export const INDEX_MODES: Array<{
     description: 'Work out each sermon’s series, order, date, place and title again from its folder and file name; a backup is made first and your edits are kept. No documents read, no Claude calls.',
     claude: 'never',
     advanced: true,
+    olderOnly: true,
   },
   {
     value: 'reanalyze-roles',
@@ -256,15 +259,13 @@ async function sermonCount(): Promise<number | null> {
 /**
  * Start an indexing run in `mode`. Checks the settings first and asks before
  * a run that calls Claude for every sermon, or that re-applies the layout to
- * every sermon (unless `confirmed`: the caller has shown what changes).
- * `libraryLayout`: the layout for this run, stored when it succeeds (for
- * 'reapply-layout'). `onlyDocuments`: read just these (sermons that were
+ * every sermon. `onlyDocuments`: read just these (sermons that were
  * filed), with Claude if it can be used and without it otherwise: nobody
  * pressed Start, so there is nothing to refuse. Resolves false if not started.
  */
 export async function startIndexing(
   mode: IndexMode,
-  { libraryLayout, confirmed = false, onlyDocuments }: { libraryLayout?: LibraryLayout; confirmed?: boolean; onlyDocuments?: string[] } = {},
+  { onlyDocuments }: { onlyDocuments?: string[] } = {},
 ): Promise<boolean> {
   const config = app.config;
   if (indexer.running || !config) return false;
@@ -305,7 +306,7 @@ export async function startIndexing(
     });
     if (!ok) return false;
   }
-  if (mode === 'reapply-layout' && !confirmed) {
+  if (mode === 'reapply-layout') {
     const count = await sermonCount();
     const ok = await confirm({
       title: 'Re-apply the library layout?',
@@ -328,7 +329,6 @@ export async function startIndexing(
         ...MODE_OPTIONS[mode],
         // a copy: IPC can't clone a $state proxy
         ...(onlyDocuments ? { onlyDocuments: [...onlyDocuments] } : {}),
-        ...(libraryLayout ? { libraryLayout: JSON.parse(JSON.stringify(libraryLayout)) as LibraryLayout } : {}),
       }),
     );
     return true;

@@ -20,7 +20,7 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     hasApiKey: true, apiKeyHint: '1234', apiKeyStorage: 'keychain', apiKeyUnreadable: false,
     sermonFolder: '/Users/me/Sermons', databaseLocation: '/Users/me/.sermon-index/sermon_index.db',
     lastIndexTime: null, version: '1.0.0', enableClaudeIntegration: true, claudeModel: 'claude-haiku-4-5',
-    libraryFolders: [], theme: 'dark', setupComplete: true, enableChat: false, chatModel: 'claude-opus-5-5',
+    theme: 'dark', setupComplete: true, enableChat: false, chatModel: 'claude-opus-5-5',
     examineModel: 'claude-haiku-5-5',
     ...overrides,
   };
@@ -32,7 +32,6 @@ const api = {
   getPromptTemplate: vi.fn(async () => 'Analyze {text}'),
   getDefaultPromptTemplate: vi.fn(async () => 'Analyze {text}'),
   savePromptTemplate: vi.fn(async (_text: string) => true),
-  getSubfolders: vi.fn(async () => []),
   selectFolder: vi.fn(async () => '/Users/me/Other'),
   inspectLibraryFolder: vi.fn(async (folder: string): Promise<unknown> => ({ success: true, data: { kind: 'library', folder, sermons: 3 } })),
   openLibrary: vi.fn(async (folder: string) => ({ success: true, data: { ...app.config, sermonFolder: folder, databaseLocation: `${folder}/sermon_index.db` } })),
@@ -84,7 +83,7 @@ describe('settingsPage', () => {
     expect(settingsPage('library')).toEqual({ kind: 'tab', name: 'library' });
     expect(settingsPage('ai')).toEqual({ kind: 'tab', name: 'ai' });
     expect(settingsPage('topics')).toEqual({ kind: 'subpage', name: 'topics' });
-    expect(settingsPage('layout')).toEqual({ kind: 'subpage', name: 'layout' });
+    expect(settingsPage('locations')).toEqual({ kind: 'subpage', name: 'locations' });
     expect(settingsPage('nonsense')).toEqual({ kind: 'tab', name: 'general' });
   });
 });
@@ -120,7 +119,7 @@ describe('Settings tabs', () => {
     expect(screen.getByRole('textbox', { name: 'Sermon folder' })).toBeTruthy();
   });
 
-  it('Library holds an older library’s folder and database, and summarises layout, topics and locations with links to their pages', async () => {
+  it('Library holds an older library’s folder and database, and summarises topics and locations with links to their pages', async () => {
     await goTo('#/settings/library');
     render(Settings, { active: true });
     expect(screen.getByRole('textbox', { name: 'Sermon folder' })).toBeTruthy();
@@ -130,7 +129,7 @@ describe('Settings tabs', () => {
     expect(await screen.findByText(/2 locations/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Manage topics' }).getAttribute('href')).toBe('#/settings/topics');
     expect(screen.getByRole('link', { name: 'Manage locations' }).getAttribute('href')).toBe('#/settings/locations');
-    expect((await screen.findByRole('link', { name: 'Series folders and layout' })).getAttribute('href')).toBe('#/settings/layout');
+    expect(screen.queryByRole('link', { name: /layout/i })).toBeNull();
   });
 
   it('an older library’s moved documents are found again without touching its database', async () => {

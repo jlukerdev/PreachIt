@@ -290,5 +290,5 @@ test('a series can’t take a name that is taken or empty', { skip }, async (t) 
 test('what is opened without asking', { skip }, () => {
   const { mayRun } = require(path.join(APP, 'src/main/library/refile.js'));
   assert.deepEqual(['a.pdf', 'b.PPTX', 'x/c.png'].map(mayRun), [false, false, false]);
-  assert.deepEqual(['a.exe', 'b.pdf.js', 'c.lnk', 'd', '.pdf', 'e.pdf ', 'f.pptm', 'g.svg'].map(mayRun), Array(8).fill(true));
+  assert.deepEqual(['a.exe', 'b.pdf.js', 'c.lnk', 'd', '.pdf', 'e.pdf ', 'f.pptm', 'g.svg', 'h.doc', 'i.XLS', 'j.ppt', 'k.pps'].map(mayRun), Array(12).fill(true));
 });

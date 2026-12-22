@@ -1,11 +1,12 @@
-// The layout editor and its preview (LayoutEditor, LayoutPreview) in Settings ›
-// Library layout, against a fake main process: a library with no layout
-// saved, pre-filled from layout:suggest.
+// The layout editor and its preview (LayoutEditor, LayoutPreview) where they are
+// used, the first step of reorganizing a folder that was never indexed, against
+// a fake main process: pre-filled from layout:suggest.
 import { ipcLike } from './helpers';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/svelte';
-import LayoutSettings from '../../src/Application/App/electron/src/renderer/views/LayoutSettings.svelte';
+import Organize from '../../src/Application/App/electron/src/renderer/views/Organize.svelte';
 import { app } from '../../src/Application/App/electron/src/renderer/lib/stores/app.svelte';
+import { migration } from '../../src/Application/App/electron/src/renderer/lib/stores/migration.svelte';
 import { indexer } from '../../src/Application/App/electron/src/renderer/lib/stores/indexer.svelte';
 import { applyPreset, describeSources, presetOf, previewSummary, setRole } from '../../src/Application/App/electron/src/renderer/lib/layout';
 import type { LayoutPreview, LayoutSuggestion, LibraryLayout } from '../../src/Application/App/electron/src/renderer/lib/types';
@@ -41,10 +42,8 @@ function preview(layout: LibraryLayout): LayoutPreview {
 
 let suggested = suggestion();
 const api = {
-  getSubfolders: vi.fn(async () => []),
   v2: {
     suggestLayout: vi.fn(async () => ({ success: true, data: suggested })),
-    getLayout: vi.fn(async () => ({ success: true, data: { layout: null, saved: false, error: null } })),
     previewLayout: vi.fn(async (_folder: string, layout: LibraryLayout) => ({ success: true, data: preview(layout) })),
   },
 };
@@ -52,7 +51,7 @@ const api = {
 const lastPreviewed = () => api.v2.previewLayout.mock.calls.at(-1)?.[1] as LibraryLayout | undefined;
 
 async function openEditor() {
-  render(LayoutSettings, { active: true });
+  render(Organize);
   await screen.findByRole('radio', { name: /Location › Year › Series/ });
 }
 
@@ -60,6 +59,10 @@ beforeEach(() => {
   cleanup();
   vi.clearAllMocks();
   suggested = suggestion();
+  migration.status = {
+    step: 'layout', folder: '/Users/me/Sermons', indexed: false, layout: null, counts: null, prepared: null, target: null,
+    report: null, changed: null, finished: false, running: null, stopping: false, progress: null, failure: null,
+  };
   Object.assign(indexer, { running: false, status: 'idle' });
   (window as unknown as { electronAPI: unknown }).electronAPI = ipcLike(api);
   Object.assign(app, {
@@ -106,7 +109,7 @@ describe('the layout editor', () => {
     expect((screen.getByRole('radio', { name: /Custom/ }) as HTMLInputElement).checked).toBe(true);
   });
 
-  it('asks about the date order only when the names read both ways; Review waits for the answer', async () => {
+  it('asks about the date order only when the names read both ways; Continue waits for the answer', async () => {
     await openEditor();
     expect(screen.queryByText('How are dates written in your file names?')).toBeNull();
     cleanup();
@@ -119,11 +122,11 @@ describe('the layout editor', () => {
     await openEditor();
     await screen.findByText('How are dates written in your file names?');
     expect(screen.getByText(/Is “03-04-2019 Romans 1” from/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(true);
     expect(api.v2.previewLayout).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole('radio', { name: /Day first \(3 April 2019\)/ }));
     await waitFor(() => expect(lastPreviewed()?.filename.date).toBe('DMY'));
-    expect((screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('choosing the date order in the menu answers the question', async () => {
@@ -137,7 +140,7 @@ describe('the layout editor', () => {
     const menu = screen.getByRole('combobox', { name: 'Date in the file names' }) as HTMLSelectElement;
     menu.selectedIndex = [...menu.options].findIndex((o) => o.value === 'DMY');
     await fireEvent.change(menu);
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(false));
     expect(screen.getByRole('radio', { name: /Day first/ }).getAttribute('aria-checked')).toBe('true');
     // No date in the name: no question
     menu.selectedIndex = 0;
@@ -151,6 +154,19 @@ describe('the layout editor', () => {
     await fireEvent.click(await screen.findByRole('checkbox', { name: /Grace Church\/2019\/Misc/ }));
     await fireEvent.click(screen.getByRole('checkbox', { name: /Grace Church\/2019\/Romans/ }));
     await waitFor(() => expect(lastPreviewed()?.notSeries).toEqual(['Grace Church/2019/Misc', 'Grace Church/2019/Romans']));
+  });
+
+  it('series folders are offered as marked only when some are, and can’t be marked here', async () => {
+    await openEditor();
+    expect(screen.queryByRole('radio', { name: /Series folders are marked already/ })).toBeNull();
+    cleanup();
+    suggested = suggestion({ layout: { ...LYS, mode: 'markers' } });
+    await openEditor();
+    expect((screen.getByRole('radio', { name: /Series folders are marked already/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    // Still offered after another is tried
+    await fireEvent.click(screen.getByRole('radio', { name: /^Year › Series/ }));
+    expect(screen.getByRole('radio', { name: /Series folders are marked already/ })).toBeTruthy();
   });
 
   it('unticking a series-level folder makes it notSeries', async () => {

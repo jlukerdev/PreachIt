@@ -1,9 +1,8 @@
 'use strict';
 
-// The library layout channels (src/main/db/queries/layout.js). layout:diff
-// must say exactly what the indexer's --reapply-layout then does: each case
-// diffs a copy of a library the indexer built (tests/fixtures/
-// make_layout_library.py), runs --reapply-layout on the copy, and compares.
+// What the app reads of a library with a layout, on a copy of one the indexer
+// built (tests/fixtures/make_layout_library.py), and the layout channels that
+// read a folder (src/main/db/queries/layout.js).
 // Skipped when Python (with python-docx) or better-sqlite3 is unavailable.
 
 const test = require('node:test');
@@ -59,7 +58,7 @@ function copy() {
   return file;
 }
 
-/** The indexer's --reapply-layout on a database: its summary event's data. */
+/** The indexer's --reapply-layout on a database. */
 function reapply(file, layout) {
   const options = { sermonFolder: docs, databaseLocation: file, reapplyLayout: true };
   if (layout) options.libraryLayout = layout;
@@ -67,22 +66,7 @@ function reapply(file, layout) {
     cwd: INDEXER_DIR, encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', ANTHROPIC_API_KEY: '' },
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const events = result.stdout.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
-  return events.find((e) => e.type === 'reapply-layout').data;
 }
-
-const SUMMARY = ['sermons', 'changed', 'fields', 'seriesCreated', 'seriesRenamed', 'seriesRemoved', 'notInLayout'];
-const COLUMNS = { order: 'series_order', date: 'preached_date', location: 'preached_location', year: 'preached_year', title: 'title' };
-
-const CASES = [
-  ['levels: location > year > series, dates and titles from names', LYS],
-  ['levels: series names without the year', { ...LYS, seriesName: 'folder' }],
-  ['levels: no series level (every series removed)', { version: 1, mode: 'levels', levels: ['location', 'year'], filename: { date: 'YMD', title: true } }],
-  ['levels: Misc is a series too, no dates', { version: 1, mode: 'levels', levels: ['group', 'group', 'series'] }],
-  ['markers, the layout it was indexed under', null],
-  ['markers with dates from names', { version: 1, mode: 'markers', filename: { date: 'YMD', title: false } }],
-  ['managed, once the documents are in its structure', { version: 1, mode: 'managed' }, toManaged],
-];
 
 /** The stored paths as if the documents had been put in the managed structure (one is left outside it, one in the inbox). */
 function toManaged(svc) {
@@ -101,41 +85,6 @@ function toManaged(svc) {
     fs.mkdirSync(path.dirname(path.join(docs, filepath)), { recursive: true });
     fs.writeFileSync(path.join(docs, filepath), '');
   }
-}
-
-for (const [name, layout, prepare] of CASES) {
-  test(`layout:diff says what --reapply-layout does: ${name}`, { skip }, async (t) => {
-    // Only the managed case writes these year folders
-    t.after(() => ['2019', '2020'].forEach((year) => fs.rmSync(path.join(docs, year), { recursive: true, force: true })));
-    const file = copy();
-    let svc = await open(file);
-    if (prepare) prepare(svc);
-    const diff = await Q.IPC_HANDLERS['layout:diff'](svc, layout ?? undefined);
-    svc.close();
-
-    const summary = reapply(file, layout);
-    for (const key of SUMMARY) assert.deepEqual(diff[key], summary[key], key);
-
-    svc = await open(file);
-    try {
-      const rows = new Map(svc.queryAll(`
-        SELECT s.*, se.name AS series_name FROM sermons s LEFT JOIN series se ON se.id = s.series_id`).map((r) => [r.id, r]));
-      assert.ok(diff.changes.length > 0 || summary.changed === 0);
-      for (const change of diff.changes) {
-        const row = rows.get(change.id);
-        for (const [field, { to }] of Object.entries(change.fields)) {
-          const actual = field === 'series' ? row.series_name : row[COLUMNS[field]];
-          assert.deepEqual(actual === '' ? null : actual, to === '' ? null : to, `${change.filepath}: ${field}`);
-        }
-      }
-      // Applied: nothing left to change
-      const again = await Q.IPC_HANDLERS['layout:diff'](svc, layout ?? undefined);
-      assert.equal(again.changed, 0);
-      assert.equal(again.seriesRenamed + again.seriesCreated + again.seriesRemoved, 0);
-    } finally {
-      svc.close();
-    }
-  });
 }
 
 test('two series with one name in a managed library are told apart by year', { skip }, async () => {
@@ -235,26 +184,6 @@ test('an edited date puts a managed series back in order', { skip }, async () =>
   }
 });
 
-test('layout:diff agrees with --reapply-layout on a year-only date stored as a number, and absolute paths', { skip }, async () => {
-  const file = copy();
-  let svc = await open(file);
-  const [first, second] = svc.queryAll('SELECT id FROM sermons ORDER BY id LIMIT 2');
-  svc.run('UPDATE sermons SET preached_date = 2019, additional_metadata = NULL WHERE id = ?', [first.id]);
-  svc.run("UPDATE sermons SET filepath = '/old/machine/' || ? || '/' || filepath WHERE id = ?", [path.basename(docs), second.id]);
-  const diff = await Q.IPC_HANDLERS['layout:diff'](svc, LYS);
-  svc.close();
-  const summary = reapply(file, LYS);
-  for (const key of SUMMARY) assert.deepEqual(diff[key], summary[key], key);
-  svc = await open(file);
-  try {
-    const again = await Q.IPC_HANDLERS['layout:diff'](svc, LYS);
-    assert.equal(again.changed, 0);
-    assert.equal(again.notInLayout, diff.notInLayout);
-  } finally {
-    svc.close();
-  }
-});
-
 test('sermons:detail says where the date, location and title came from (preachedSource)', { skip }, async () => {
   const file = copy();
   let svc = await open(file);
@@ -271,52 +200,6 @@ test('sermons:detail says where the date, location and title came from (preached
   try {
     const detail = await Q.IPC_HANDLERS['sermons:detail'](svc, id);
     assert.deepEqual(detail.preachedSource, { date: 'filename', location: 'folder', year: 'filename', title: 'document' });
-  } finally {
-    svc.close();
-  }
-});
-
-test('layout:diff marks a change the user\'s edit hides, and gives series names', { skip }, async () => {
-  const svc = await open(built.dbPath);
-  try {
-    const diff = await Q.IPC_HANDLERS['layout:diff'](svc, LYS);
-    const romans2 = diff.changes.find((c) => c.filepath.endsWith('2019-03-11 Romans 2.docx'));
-    assert.deepEqual(romans2.fields.title, { from: '', to: 'Romans 2', edited: true });
-    // Its series is kept (same folder) and renamed
-    assert.equal(romans2.fields.series, undefined);
-    assert.deepEqual(diff.series.renamed.map((s) => s.to).sort(), ['Advent (2020)', 'Romans (2019)', 'Romans (2020)']);
-    // Advent has no part numbers: date order, by the dates shown (29 Nov is edited to 20 Dec)
-    const hope = diff.changes.find((c) => c.filepath.endsWith('2020-11-29 Hope.docx'));
-    assert.deepEqual(hope.fields.order, { from: 2020, to: 2, edited: false });
-    assert.deepEqual(hope.fields.date, { from: null, to: '2020-11-29', edited: true });
-    // The Misc folder isn't a series (notSeries), and Claude's date gives way to the name's
-    const romans1 = diff.changes.find((c) => c.filepath.endsWith('2019-03-04 Romans 1.docx'));
-    assert.deepEqual(romans1.fields.date, { from: '2018-01-01', to: '2019-03-04', edited: false });
-    assert.equal(diff.seriesCreated, 0);
-  } finally {
-    svc.close();
-  }
-});
-
-test('layout:get and layout:save: the default, then a saved layout; refused for sermons under another one', { skip }, async () => {
-  const file = copy();
-  const svc = await open(file);
-  try {
-    const W = Q.WRITE_HANDLERS;
-    let info = Q.IPC_HANDLERS['layout:get'](svc);
-    assert.deepEqual([info.saved, info.layout.mode, info.error], [false, 'markers', null]);
-    // The same layout the sermons were indexed under is fine; another one isn't
-    assert.equal(W['layout:save'](svc, info.layout).mode, 'markers');
-    assert.throws(() => W['layout:save'](svc, LYS), /already has sermons/);
-    assert.throws(() => W['layout:save'](svc, { version: 9 }), /Unsupported layout version/);
-    svc.run('DELETE FROM sermons');
-    const saved = W['layout:save'](svc, LYS);
-    info = Q.IPC_HANDLERS['layout:get'](svc);
-    assert.deepEqual(info, { layout: saved, saved: true, error: null });
-    svc.run("UPDATE index_metadata SET value = '{nope' WHERE key = 'library_layout'");
-    info = Q.IPC_HANDLERS['layout:get'](svc);
-    assert.equal(info.layout, null);
-    assert.match(info.error, /not valid JSON/);
   } finally {
     svc.close();
   }

@@ -35,7 +35,7 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     hasApiKey: true, apiKeyHint: '1234', apiKeyStorage: 'keychain', apiKeyUnreadable: false,
     sermonFolder: '/Users/me/Sermons', databaseLocation: '/Users/me/.sermon-index/sermon_index.db',
     lastIndexTime: null, version: '1.0.0', enableClaudeIntegration: true, claudeModel: 'claude-haiku-4-5',
-    libraryFolders: [], theme: 'dark', setupComplete: true, enableChat: true, chatModel: 'claude-opus-5-5',
+    theme: 'dark', setupComplete: true, enableChat: true, chatModel: 'claude-opus-5-5',
     examineModel: 'claude-haiku-5-5',
     ...overrides,
   };
@@ -48,7 +48,6 @@ const api = {
   listClaudeModels: vi.fn(async () => ({ success: true, models: [{ id: 'claude-opus-5-5', displayName: 'Claude Opus 5.5' }, { id: 'claude-haiku-4-5', displayName: 'Claude Haiku 4.5' }] })),
   getPromptTemplate: vi.fn(async () => 'Analyze {text}'),
   getDefaultPromptTemplate: vi.fn(async () => 'Analyze {text}'),
-  getSubfolders: vi.fn(async () => []),
   getIndexerStatus: vi.fn(async () => ({ running: false, migrateOnly: false })),
   onIndexerOutput: vi.fn(() => () => {}),
   onIndexerError: vi.fn(() => () => {}),

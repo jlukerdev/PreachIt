@@ -43,10 +43,8 @@ const IPC_HANDLERS = {
   'topics:browse': (svc, params) => browseTopics(svc, options(params)),
   'topics:suggestions': (svc) => listSuggestions(svc),
   // The library layout. suggest and preview read a folder (no database needed); async
-  'layout:get': (svc) => layout.layoutInfo(svc),
   'layout:suggest': (svc, folder) => layout.suggestLayout(folder),
   'layout:preview': (svc, folder, value, opts) => layout.previewLayout(folder, value, options(opts)),
-  'layout:diff': (svc, value) => layout.layoutDiff(svc, value),
 };
 
 const EDITABLE = {
@@ -163,8 +161,6 @@ const WRITE_HANDLERS = {
   'locations:merge': (svc, names, into) => locationWrites.mergeLocations(svc, names, into),
   'locations:separate': (svc, alias) => locationWrites.separateLocationAlias(svc, alias),
   'locations:dismiss': (svc, names) => locationWrites.dismissLocationSuggestion(svc, names),
-  // The library layout (refused for a library with sermons under another layout); returns it
-  'layout:save': (svc, value) => layout.saveLibraryLayout(svc, value),
 };
 
 module.exports = {

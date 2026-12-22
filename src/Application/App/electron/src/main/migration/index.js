@@ -24,7 +24,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const Database = require('better-sqlite3');
 const DatabaseService = require('../../utils/databaseService');
-const { getStoredLayout } = require('../db/layout-store');
+const { getStoredLayout, saveLayout } = require('../db/layout-store');
+const { suggestLayout } = require('../db/queries/layout');
 const layoutRules = require('../library-layout');
 const { compareWithIndex } = require('../library-scan');
 const { inspectLibraryFolder, isInside, realPath } = require('../library/folder');
@@ -230,6 +231,17 @@ function createMigration({ configDir, lock, current, runIndexer, openLibrary, em
     return status();
   }
 
+  /** A stored layout that can't be used is replaced, in the copy, by the one its folders suggest: nothing else could repair it */
+  async function usableLayout(svc, folder) {
+    try {
+      getStoredLayout(svc);
+    } catch (error) {
+      if (!(error instanceof layoutRules.LayoutError)) throw error;
+      console.error('[migration] The stored layout is replaced:', error.message);
+      saveLayout(svc, (await suggestLayout(folder)).layout);
+    }
+  }
+
   /** Copy the old database and count what isn't in it yet: the 'prepare' step */
   async function takeCopy(signal) {
     const { folder, database } = state.source;
@@ -241,6 +253,7 @@ function createMigration({ configDir, lock, current, runIndexer, openLibrary, em
     if (info.newerThanApp) throw new Error('This library was made by a newer version of Preach It. Update the app first');
     if (info.layoutMode === 'managed') throw new Error('This library is in the new structure already');
     if (info.needsUpgrade) await runIndexer({ databaseLocation: working, migrateOnly: true }, { signal, claude: false });
+    await withDatabase(working, folder, (svc) => usableLayout(svc, folder));
     const counts = await count();
     save({ source: { ...state.source, fingerprint: before }, counts, changed: null, step: 'prepare' });
   }
@@ -463,6 +476,10 @@ function createMigration({ configDir, lock, current, runIndexer, openLibrary, em
         await copying.start(target, id);
         save({ step: 'copy', placing: false, plan: now, left: { unreadable: read.unreadable, arriving: read.arriving } });
       } else if (!alreadyFinished()) {
+        progress('check')(0, 0);
+        if (source.indexed && (await fingerprint(source.database)) !== source.fingerprint) {
+          throw new Error('Your old library was changed after the copying started. Go back to bring those changes along: what you decided is kept, and the files are copied again');
+        }
         const started = await copying.startedBy(target);
         if (started !== id) {
           const problem = await targetProblem(target);
@@ -541,7 +558,14 @@ function createMigration({ configDir, lock, current, runIndexer, openLibrary, em
     if (!fs.existsSync(target)) {
       return fs.existsSync(copied) ? [`The new folder isn’t there now, so what was copied to it couldn’t be removed: ${target}`] : [];
     }
-    if ((await copying.startedBy(target)) !== state.id) return [];
+    let owner;
+    try {
+      owner = await copying.startedBy(target);
+    } catch (error) {
+      return [`What was copied to ${target} couldn’t be removed. ${error.message}`];
+    }
+    // With no mark (a synced folder can lose it) the copies are still ours, unless the folder has become a library
+    if (owner === null ? fs.existsSync(path.join(target, DATABASE_NAME)) : owner !== state.id) return [];
     await fsp.rm(path.join(target, `${DATABASE_NAME}.new`), { force: true });
     const problems = await copying.removeCopies({ target, copies, log: copied });
     if (problems.length) console.error('[migration] Left in the new folder:', problems);

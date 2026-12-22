@@ -2,35 +2,20 @@
 
 /**
  * The library layout channels:
- * - layout:get      the stored layout,
  * - layout:suggest  a suggested layout for a folder (read-only),
- * - layout:preview  what a layout makes of a folder's documents (read-only),
- * - layout:diff     what --reapply-layout would change in the open database (read-only),
- * - layout:save     store a layout (WRITE_HANDLERS: refused while the indexer runs).
- * The folder channels read the file system only; they work before a database exists.
+ * - layout:preview  what a layout makes of a folder's documents (read-only).
+ * They read the file system only, for a folder being reorganized: no database is needed.
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 const L = require('../../library-layout');
 const { documentPaths, documentsIn } = require('../../library-scan');
-const { getStoredLayout, saveLayout } = require('../layout-store');
 
 const LIST_LIMIT = 50;
-const CHANGES_LIMIT = 500;
 const SAMPLE_DEFAULT = 20;
 const SAMPLE_MAX = 200;
 const FIELDS = ['series', 'location', 'year', 'date', 'title', 'order'];
-
-/** The stored layout: {layout, saved, error}; layout null (and error set) when it can't be used. */
-function layoutInfo(svc) {
-  try {
-    return { ...getStoredLayout(svc), error: null };
-  } catch (error) {
-    if (error instanceof L.LayoutError) return { layout: null, saved: true, error: error.message };
-    throw error;
-  }
-}
 
 function existingFolder(folder) {
   if (typeof folder !== 'string' || !path.isAbsolute(folder)) throw new Error('Not a full path');
@@ -215,200 +200,4 @@ async function previewLayout(folder, layout, { sample = SAMPLE_DEFAULT } = {}) {
   };
 }
 
-// NULL and '' are the same; a date stored as a number (an old year-only one) is its text
-const same = (a, b) => {
-  const value = (v) => (v === '' || v === undefined ? null : typeof v === 'number' ? String(v) : v);
-  return value(a) === value(b);
-};
-
-/**
- * What --reapply-layout would change in the open database, as the indexer
- * would change it (sermon_indexer.py reapply_layout): each sermon's series,
- * order, date, location, year and title, from its stored path and what its
- * analysis said; series created, renamed and removed. Read-only.
- * @param {object} [layout] default: the stored layout
- */
-async function layoutDiff(svc, layout) {
-  layout = layout === undefined || layout === null ? getStoredLayout(svc).layout : L.validate(layout);
-  let marked = new Set();
-  if (layout.mode === 'markers') {
-    const root = svc.rootFolder;
-    if (!root || !fs.existsSync(root)) throw new Error('The sermon folder is not available');
-    marked = new Set((await L.walk(root)).filter((f) => f.marked).map((f) => f.relative));
-  }
-
-  // A managed library's series are ordered by the documents a run reads
-  let present = null;
-  if (layout.mode === 'managed') {
-    if (!svc.rootFolder || !fs.existsSync(svc.rootFolder)) throw new Error('The sermon folder is not available');
-    present = new Set((await L.collect(svc.rootFolder, layout)).map((d) => d.relative));
-  }
-
-  const rows = svc.queryAll(`
-    SELECT id, filepath, filename, series_id, series_order, preached_date, preached_location,
-           preached_year, title, additional_metadata
-    FROM sermons ORDER BY id`);
-  const series = new Map(svc.queryAll('SELECT id, name, folder_path FROM series').map((s) => [s.id, s]));
-  const seriesByFolder = new Map([...series.values()].map((s) => [s.folder_path, s]));
-  const overrides = new Map();
-  for (const o of svc.queryAll("SELECT sermon_id, field, value FROM sermon_overrides WHERE field IN ('title', 'preached_date', 'preached_location')")) {
-    if (!overrides.has(o.sermon_id)) overrides.set(o.sermon_id, {});
-    overrides.get(o.sermon_id)[o.field] = o.value;
-  }
-
-  // Series keys: 'id:<n>' an existing series, 'new:<folder>' one the run creates
-  const created = new Map(); // folder -> name
-  const renamed = new Map(); // id -> {folder, from, to}
-  const resolutions = [];
-  const outside = [];
-  const after = new Map(); // id -> values after
-  for (const row of rows) {
-    const resolution = L.resolveStored(row.filepath, layout, { marked });
-    if (!resolution.indexed) {
-      outside.push(row.filepath);
-      after.set(row.id, {
-        seriesKey: row.series_id === null ? null : `id:${row.series_id}`,
-        order: row.series_order, date: row.preached_date, location: row.preached_location,
-        year: row.preached_year, title: row.title,
-      });
-      continue;
-    }
-    resolutions.push(resolution);
-    let seriesKey = null;
-    if (resolution.series) {
-      const { folder, name } = resolution.series;
-      const existing = seriesByFolder.get(folder);
-      if (existing) {
-        seriesKey = `id:${existing.id}`;
-        if (existing.name !== name && !renamed.has(existing.id)) renamed.set(existing.id, { folder, from: existing.name, to: name });
-      } else {
-        seriesKey = `new:${folder}`;
-        if (!created.has(folder)) created.set(folder, name);
-      }
-    }
-    const [documentValues] = L.storedDocumentValues(row.title, row.preached_date, row.preached_location, row.additional_metadata);
-    const merged = L.merge(resolution, documentValues);
-    // One whose document isn't read keeps its place in its series
-    const keepsOrder = present && !present.has(row.filepath)
-      && seriesKey === (row.series_id === null ? null : `id:${row.series_id}`);
-    after.set(row.id, {
-      seriesKey, order: keepsOrder ? row.series_order : resolution.order, date: merged.preached_date, location: merged.preached_location,
-      year: merged.preached_year, title: merged.title,
-    });
-  }
-
-  // Series with no numbers (levels mode), and every series in managed mode, go in date order, by the dates the
-  // views show (an edited date counts), as the indexer orders them
-  if (layout.mode !== 'markers') {
-    const managed = layout.mode === 'managed';
-    const orderMembers = managed ? L.managedOrder : L.dateOrdered;
-    const numbered = new Map();
-    for (const r of resolutions) {
-      if (r.series) numbered.set(r.series.folder, numbered.get(r.series.folder) || r.order !== null);
-    }
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    for (const [folder, hasNumbers] of numbered) {
-      if (hasNumbers && !managed) continue;
-      const existing = seriesByFolder.get(folder);
-      const key = existing ? `id:${existing.id}` : `new:${folder}`;
-      const members = [...after].filter(([id, v]) => v.seriesKey === key && (!present || present.has(byId.get(id).filepath))).map(([id, v]) => {
-        const edited = overrides.get(id) ?? {};
-        const date = 'preached_date' in edited ? edited.preached_date : v.date;
-        const year = 'preached_date' in edited ? L.yearOf(edited.preached_date) : (L.yearOf(v.date) ?? v.year);
-        return [id, date, year, byId.get(id).filename];
-      });
-      for (const [id, position] of orderMembers(members)) after.get(id).order = position;
-    }
-  }
-
-  const occupiedAfter = new Set([...after.values()].map((v) => v.seriesKey).filter(Boolean));
-  const occupiedBefore = new Set(rows.map((r) => r.series_id).filter((id) => id !== null));
-  const removed = [...series.values()].filter((s) => occupiedBefore.has(s.id) && !occupiedAfter.has(`id:${s.id}`));
-  const createdUsed = [...created].filter(([folder]) => occupiedAfter.has(`new:${folder}`));
-
-  const seriesName = (key) => {
-    if (key === null) return null;
-    if (key.startsWith('new:')) return created.get(key.slice(4));
-    const id = Number(key.slice(3));
-    return renamed.get(id)?.to ?? series.get(id)?.name ?? null;
-  };
-  const fieldCounts = Object.fromEntries(FIELDS.map((f) => [f, 0]));
-  const changes = [];
-  let changed = 0;
-  for (const row of rows) {
-    const next = after.get(row.id);
-    const edited = overrides.get(row.id) ?? {};
-    const before = {
-      series: row.series_id === null ? null : `id:${row.series_id}`,
-      order: row.series_order, date: row.preached_date, location: row.preached_location,
-      year: row.preached_year, title: row.title,
-    };
-    const now = { ...next, series: next.seriesKey };
-    const differs = FIELDS.filter((f) => !same(before[f], now[f]));
-    if (!differs.length) continue;
-    changed += 1;
-    for (const f of differs) fieldCounts[f] += 1;
-    if (changes.length >= CHANGES_LIMIT) continue;
-    const editedField = { date: 'preached_date', year: 'preached_date', location: 'preached_location', title: 'title' };
-    changes.push({
-      id: row.id,
-      filepath: row.filepath,
-      fields: Object.fromEntries(differs.map((f) => [f, {
-        from: f === 'series' ? (row.series_id === null ? null : series.get(row.series_id)?.name ?? null) : before[f],
-        to: f === 'series' ? seriesName(now.series) : now[f],
-        // The user's edit still shows instead
-        edited: f in editedField && editedField[f] in edited,
-      }])),
-    });
-  }
-
-  return {
-    layout,
-    sermons: rows.length,
-    changed,
-    fields: fieldCounts,
-    seriesCreated: createdUsed.length,
-    seriesRenamed: renamed.size,
-    seriesRemoved: removed.length,
-    notInLayout: outside.length,
-    changes,
-    series: {
-      created: createdUsed.slice(0, LIST_LIMIT).map(([folder, name]) => ({ folder, name })),
-      renamed: [...renamed.values()].slice(0, LIST_LIMIT),
-      removed: removed.slice(0, LIST_LIMIT).map((s) => ({ folder: s.folder_path, name: s.name })),
-    },
-    notInLayoutFiles: outside.slice(0, LIST_LIMIT),
-  };
-}
-
-/** A managed library's structure is the app's own: no other layout may take its place. */
-function refuseLeavingManaged(svc, layout) {
-  if (layout.mode !== 'managed' && layoutInfo(svc).layout?.mode === 'managed') {
-    throw new Error('Preach It manages this library’s structure, so its layout can’t be changed');
-  }
-}
-
-/**
- * Store the layout. A library with sermons indexed under another layout is
- * refused, as the indexer refuses it: the sermons would keep the old
- * layout's values (apply it with reapplyLayout instead).
- */
-function saveLibraryLayout(svc, layout) {
-  const valid = L.validate(layout);
-  refuseLeavingManaged(svc, valid);
-  const hasSermons = !!svc.queryOne('SELECT EXISTS (SELECT 1 FROM sermons) AS any').any;
-  if (hasSermons) {
-    let stored = null;
-    try {
-      stored = getStoredLayout(svc).layout;
-    } catch {
-      stored = null;
-    }
-    if (JSON.stringify(stored) !== JSON.stringify(valid)) {
-      throw new Error('This library already has sermons, indexed under another layout: apply the new layout to them instead');
-    }
-  }
-  return saveLayout(svc, valid);
-}
-
-module.exports = { refuseLeavingManaged, layoutInfo, suggestLayout, previewLayout, layoutDiff, saveLibraryLayout, exampleDocuments };
+module.exports = { suggestLayout, previewLayout, exampleDocuments };
