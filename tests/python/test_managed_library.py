@@ -3,7 +3,10 @@
 Libraries are built on disk in a temporary folder; Claude is never called.
 """
 
+import json
+import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -437,3 +440,96 @@ def test_a_failed_analysis_leaves_the_filed_sermon_unanalysed(library):
 def test_only_documents_is_for_a_normal_run(options, problem):
     error = sermon_indexer.only_documents_error(options)
     assert (error is None) if problem is None else problem in error
+
+
+LONG = json.loads((Path(__file__).parents[1] / "fixtures/moved_document_cases.json").read_text(encoding="utf-8"))["cases"][0]["stored"]
+
+
+def edit(db_path, relative):
+    """Give a sermon a title of the user's; returns its id."""
+    sermon_id = rows(db_path)[relative]["id"]
+    conn = connect(db_path)
+    conn.execute("INSERT INTO sermon_overrides VALUES (?, 'title', 'Mine', '2025-01-01')", (sermon_id,))
+    conn.commit()
+    conn.close()
+    return sermon_id
+
+
+def titles(db_path):
+    """The user's titles, by document."""
+    conn = connect(db_path)
+    try:
+        return dict(conn.execute("SELECT s.filepath, o.value FROM sermon_overrides o JOIN sermons s ON s.id = o.sermon_id"))
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("claude", [None, analysis], ids=["claude off", "claude on"])
+@pytest.mark.parametrize("reindex", [False, True])
+@pytest.mark.parametrize("to", ["Inbox/Temple.docx", "Inbox/x/Temple.docx", "2025/Two/Temple.docx", "Loose/Temple.docx",
+                                "2025/Pardon Me/Temple.docx", "2025/Pardon Me/old/Temple.docx",
+                                "2024/Temple.docx"])
+def test_a_sermon_moved_by_hand_keeps_its_edits(library, claude, reindex, to):
+    docs, db_path = library
+    write(docs, "2025/Two/other.docx", "Other")
+    run(docs, db_path, analysis=claude, layout=MANAGED)
+    edit(db_path, "2025/A Holy Temple.docx")
+    (docs / to).parent.mkdir(parents=True, exist_ok=True)
+    (docs / "2025/A Holy Temple.docx").rename(docs / to)
+    summary = run(docs, db_path, analysis=claude, reindex=reindex)
+    assert (titles(db_path), summary["missing"]) == ({to: "Mine"}, 0)
+
+
+@pytest.mark.parametrize("reindex", [False, True])
+def test_one_edited_in_the_inbox_is_known_by_its_text(library, reindex):
+    docs, db_path = library
+    write(docs, "2025/Long.docx", LONG)
+    run(docs, db_path, analysis=analysis, layout=MANAGED)
+    sermon_id = edit(db_path, "2025/Long.docx")
+    (docs / "2025/Long.docx").unlink()
+    write(docs, "Inbox/Longer.docx", LONG + " amen and amen")
+    run(docs, db_path, analysis=analysis, reindex=reindex)
+    assert titles(db_path) == {"Inbox/Longer.docx": "Mine"}
+    assert rows(db_path)["Inbox/Longer.docx"]["id"] == sermon_id
+
+
+def test_one_edited_with_claude_off_and_then_moved(library):
+    docs, db_path = library
+    run(docs, db_path, analysis=analysis, layout=MANAGED)
+    edit(db_path, "2025/A Holy Temple.docx")
+    write(docs, "2025/A Holy Temple.docx", "Changed")
+    os.utime(docs / "2025/A Holy Temple.docx", (1, 1))
+    run(docs, db_path)
+    (docs / "2025/A Holy Temple.docx").rename(docs / "2025/Temple.docx")
+    run(docs, db_path)
+    assert titles(db_path) == {"2025/Temple.docx": "Mine"}
+
+
+@pytest.mark.parametrize("reindex", [False, True])
+def test_two_with_the_same_contents_go_by_name(library, reindex):
+    docs, db_path = library
+    for name in ("One", "Two"):
+        write(docs, f"2025/{name}.docx", "Same")
+    content = (docs / "2025/One.docx").read_bytes()
+    (docs / "2025/Two.docx").write_bytes(content)
+    run(docs, db_path, layout=MANAGED)
+    edit(db_path, "2025/Two.docx")
+    (docs / "2024").mkdir()
+    for name in ("One", "Two"):
+        (docs / f"2025/{name}.docx").rename(docs / f"2024/{name}.docx")
+    run(docs, db_path, reindex=reindex)
+    assert titles(db_path) == {"2024/Two.docx": "Mine"}
+
+
+def test_a_sermon_indexed_before_contents_were_kept_gets_them(library):
+    docs, db_path = library
+    run(docs, db_path, layout=MANAGED)
+    edit(db_path, "2025/A Holy Temple.docx")
+    conn = connect(db_path)
+    conn.execute("UPDATE sermons SET additional_metadata = json_remove(additional_metadata, '$.document_hash')")
+    conn.commit()
+    conn.close()
+    run(docs, db_path)
+    (docs / "2025/A Holy Temple.docx").rename(docs / "Inbox/Temple.docx")
+    run(docs, db_path)
+    assert titles(db_path) == {"Inbox/Temple.docx": "Mine"}

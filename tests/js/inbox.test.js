@@ -8,120 +8,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { INDEXER_DIR, findPython } = require('./helpers/python_db.js');
-
-const APP = path.resolve(__dirname, '../../src/Application/App/electron');
-const MANAGED = { version: 1, mode: 'managed' };
-
-let DatabaseService = null;
-let L = null;
-let S = null;
-let paragraphs = null;
-let made = null; // a folder with an empty library database and the documents
-let skip = false;
-
-// name -> [body lines, footer lines]
-const DOCUMENTS = {
-  footer: [['Armor of God', 'Ephesians 6:10'], ['Oak Grove, March 9, 2025']],
-  heading: [['Hope', 'April 6th, 2025', `On December 7, 1941, ${'many words '.repeat(20)}`], []],
-  twice: [['Hope'], ['March 9, 2025 and again May 4, 2025']],
-  plain: [['Plain words'], []],
-};
-
-const indexer = (options) => {
-  const result = spawnSync(findPython(), ['sermon_indexer.py', JSON.stringify(options)], {
-    cwd: INDEXER_DIR, encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
-  });
-  if (result.status !== 0) throw new Error(result.stdout + result.stderr);
-  return result.stdout.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
-};
-
-try {
-  const Database = require(path.join(APP, 'node_modules/better-sqlite3'));
-  new Database(':memory:').close();
-  DatabaseService = require(path.join(APP, 'src/utils/databaseService.js'));
-  L = {
-    ...require(path.join(APP, 'src/main/library')), ...require(path.join(APP, 'src/main/library/lock.js')),
-    ...require(path.join(APP, 'src/main/library/inbox.js')),
-  };
-  S = require(path.join(APP, 'src/main/library/suggestions.js'));
-  ({ paragraphs } = require(path.join(APP, 'src/main/library/document-text.js')));
-  made = fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-inbox-made-'));
-  indexer({ databaseLocation: path.join(made, 'sermon_index.db'), migrateOnly: true, createDatabase: true, libraryLayout: MANAGED });
-  const docs = spawnSync(findPython(), ['-c', `
-import sys, json, docx
-for name, (body, footer) in json.loads(sys.argv[2]).items():
-    d = docx.Document()
-    for line in body: d.add_paragraph(line)
-    for line in footer: d.sections[0].footer.add_paragraph(line)
-    d.save(f"{sys.argv[1]}/{name}.docx")`, made, JSON.stringify(DOCUMENTS)], { encoding: 'utf8' });
-  if (docs.status !== 0) skip = `python-docx unavailable: ${docs.stderr.trim().split('\n').at(-1)}`;
-} catch (error) {
-  skip = error.message.split('\n')[0];
-}
-test.after(() => made && fs.rmSync(made, { recursive: true, force: true }));
-
-const log = console.log;
-async function quiet(fn) {
-  console.log = () => {};
-  try {
-    return await fn();
-  } finally {
-    console.log = log;
-  }
-}
-
-/** A library; files: path -> a DOCUMENTS name, or null for one that isn't a Word document */
-async function library(t, files = {}, { index = false, dateOrder } = {}) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'preachit-inbox-')));
-  const root = path.join(dir, 'Library');
-  fs.mkdirSync(path.join(root, 'Inbox'), { recursive: true });
-  fs.copyFileSync(path.join(made, 'sermon_index.db'), path.join(root, 'sermon_index.db'));
-  const at = (relative) => path.join(root, relative);
-  const put = (relative, from = 'plain') => {
-    fs.mkdirSync(path.dirname(at(relative)), { recursive: true });
-    if (from) fs.copyFileSync(path.join(made, `${from}.docx`), at(relative));
-    else fs.writeFileSync(at(relative), relative);
-  };
-  for (const [relative, from] of Object.entries(files)) put(relative, from);
-  const dbPath = at('sermon_index.db');
-  const run = (options = {}) => indexer({ sermonFolder: root, databaseLocation: dbPath, ...options });
-  if (index) run();
-  const svc = new DatabaseService(dbPath, root);
-  await quiet(() => svc.open());
-  t.after(() => {
-    svc.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-  const lock = L.createLibraryLock();
-  const inbox = L.createInbox({
-    database: svc, dateOrder, library: L.createLibrary({ database: svc, lock, configDir: path.join(dir, 'config') }),
-  });
-  /** The user's files, and folders ("/" at the end) */
-  const tree = () => {
-    const found = [];
-    const walk = (folder) => {
-      for (const e of fs.readdirSync(at(folder), { withFileTypes: true })) {
-        const relative = folder ? `${folder}/${e.name}` : e.name;
-        if (e.name === '.preachit' || relative.startsWith('sermon_index.db')) continue;
-        found.push(e.isDirectory() ? `${relative}/` : relative);
-        if (e.isDirectory()) walk(relative);
-      }
-    };
-    walk('');
-    return found.sort();
-  };
-  const shown = (id) => svc.queryOne(`SELECT s.*, series.name AS series, series.folder_path FROM v_sermons s
-    LEFT JOIN series ON series.id = s.series_id WHERE s.id = ?`, [id]);
-  /** Everything the database holds about sermons and series */
-  const dump = () => Object.fromEntries(['sermons', 'series', 'sermon_overrides', 'sermon_text'].map((table) => [table, svc.queryAll(`SELECT * FROM ${table}`)]));
-  const checkSearch = () => svc.run("INSERT INTO sermons_fts (sermons_fts, rank) VALUES ('integrity-check', 1)");
-  const seriesId = (name) => svc.queryOne('SELECT id FROM series WHERE name = ?', [name]).id;
-  return { root, at, put, svc, lock, inbox, tree, run, shown, dump, checkSearch, seriesId };
-}
+const { S, paragraphs, skip, library } = require('./helpers/managed_library.js');
 
 const request = (id, changes = {}) => ({ id, title: 'Grace', date: '2025-03-09', location: 'OGBC', series: null, part: null, ...changes });
 const EPHESIANS = {
@@ -241,7 +129,7 @@ test('the form is filled in from the name, the text and the library', { skip }, 
 
   const armor = await lib.inbox.suggest('Inbox/Armor.docx');
   assert.deepEqual([armor.title, armor.date, armor.location, armor.seriesId, armor.known], ['Armor', '2025-03-09', 'Newer', null, false]);
-  assert.deepEqual(armor.series, [{ id: lib.seriesId('Ephesians'), name: 'Ephesians', year: 2024, nextPart: 3 }]);
+  assert.deepEqual(armor.series, [{ id: lib.seriesId('Ephesians'), name: 'Ephesians', year: 2024, numbered: true, nextPart: 3 }]);
   assert.equal((await lib.inbox.suggest('Inbox/Hope.docx')).date, '2025-04-06');
   assert.equal((await lib.inbox.suggest('Inbox/Twice.docx')).date, null);
   assert.equal((await lib.inbox.suggest('Inbox/2025-06-01.docx')).title, '');
@@ -482,4 +370,56 @@ test('a folder that can’t be read doesn’t hide the others', { skip: skip || 
   } finally {
     fs.chmodSync(lib.at('Inbox/Locked'), 0o755);
   }
+});
+
+const editFields = (lib, id) => {
+  lib.svc.updateSermon(id, { title: 'My title' });
+  return lib.shown(id);
+};
+
+test('a sermon that was never analysed is known again when it is moved to the inbox by hand', { skip }, async (t) => {
+  const lib = await library(t, { 'Inbox/a.docx': 'plain', '2025/Hope.docx': 'footer' }, { index: true });
+  // One a run has read, and one that was only just filed
+  const filed = await lib.inbox.file(request('Inbox/a.docx'));
+  for (const [from, name] of [['2025/Hope.docx', 'x.docx'], [filed.document, 'y.docx']]) {
+    const { id } = lib.svc.queryOne('SELECT id FROM sermons WHERE filepath = ?', [from]);
+    editFields(lib, id);
+    fs.renameSync(lib.at(from), lib.at(`Inbox/${name}`));
+    const suggestion = await lib.inbox.suggest(`Inbox/${name}`);
+    assert.deepEqual([suggestion.known, suggestion.title, suggestion.editedFrom], [true, 'My title', null]);
+    assert.equal((await lib.inbox.file(request(`Inbox/${name}`, { title: name }))).sermonId, id);
+  }
+  lib.checkSearch();
+});
+
+test('one that was edited too is known by its text, and says so', { skip }, async (t) => {
+  const lib = await library(t, { '2025/Hope.docx': 'long', '2025/Other.docx': 'plain' }, { index: true });
+  const { id } = lib.svc.queryOne("SELECT id FROM sermons WHERE filename = 'Hope.docx'");
+  fs.unlinkSync(lib.at('2025/Other.docx'));
+  lib.put('Inbox/New name.docx', 'longEdited');
+  // The original is still there: a copy is a new sermon
+  assert.equal((await lib.inbox.suggest('Inbox/New name.docx')).known, false);
+  fs.unlinkSync(lib.at('2025/Hope.docx'));
+  const suggestion = await lib.inbox.suggest('Inbox/New name.docx');
+  assert.deepEqual([suggestion.known, suggestion.editedFrom], [true, { title: 'Hope', document: '2025/Hope.docx' }]);
+  assert.equal((await lib.inbox.file(request('Inbox/New name.docx'))).sermonId, id);
+});
+
+test('of two sermons with the same contents, the one with the name is meant', { skip }, async (t) => {
+  const lib = await library(t, { '2025/A.docx': 'plain', '2025/B.docx': 'plain' }, { index: true });
+  const id = (name) => lib.svc.queryOne('SELECT id FROM sermons WHERE filename = ?', [name]).id;
+  const [a, b] = [id('A.docx'), id('B.docx')];
+  for (const name of ['A.docx', 'B.docx']) fs.renameSync(lib.at(`2025/${name}`), lib.at(`Inbox/${name}`));
+  assert.equal((await lib.inbox.file(request('Inbox/B.docx', { title: 'B2' }))).sermonId, b);
+  assert.equal((await lib.inbox.file(request('Inbox/A.docx', { title: 'A2' }))).sermonId, a);
+});
+
+test('a filing isn’t undone once a file was added to the sermon', { skip }, async (t) => {
+  const lib = await library(t, { 'Inbox/new/draft.docx': 'plain', 'Inbox/new/Slides.pptx': null });
+  const { undoId } = await lib.inbox.file(request('Inbox/new'));
+  lib.put('2025/Grace/Notes.pdf', null);
+  await assert.rejects(lib.inbox.undo(undoId), /Notes.pdf.*added/);
+  fs.rmSync(lib.at('2025/Grace/Notes.pdf'));
+  await lib.inbox.undo(undoId);
+  assert.ok(lib.tree().includes('Inbox/new/Slides.pptx'));
 });

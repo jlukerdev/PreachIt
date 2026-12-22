@@ -8,6 +8,7 @@
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
   import FileText from '@lucide/svelte/icons/file-text';
+  import FolderInput from '@lucide/svelte/icons/folder-input';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Archive from '@lucide/svelte/icons/archive';
@@ -26,6 +27,8 @@
   import TextField from '../components/TextField.svelte';
   import Textarea from '../components/Textarea.svelte';
   import Combobox, { type ComboOption } from '../components/Combobox.svelte';
+  import ExtraFiles from './ExtraFiles.svelte';
+  import MoveDialog from './MoveDialog.svelte';
   import ScriptureRef from './ScriptureRef.svelte';
   import { bridge, check, db } from '../api';
   import { app, invalidate } from '../stores/app.svelte';
@@ -35,6 +38,7 @@
   import { confirm } from '../stores/dialogs.svelte';
   import { onShortcut } from '../shortcuts';
   import { href } from '../router.svelte';
+  import { hasInbox } from '../nav';
   import { topicsHref } from '../topic-links';
   import { formatDateTime, formatPreached, ROLE_LABELS, revealLabel, shortcutLabel } from '../format';
   import type { Citation, EditableField, SermonChanges, SermonDetail } from '../types';
@@ -449,6 +453,19 @@
     }
   }
 
+  // Moving the document: only where the app keeps the files, and not one still to be filed
+  let moving = $state(false);
+  // A choice being made belongs to the document where it is now
+  const FINISH_TOPICS = 'Save or cancel your topic choice first';
+  const canMove = $derived(!!detail?.documentExists && hasInbox(app.library) && !/^inbox\//i.test(detail.filepath));
+  // A standalone sermon belongs in its year's folder (one in a series stays where the series started)
+  const otherYear = $derived.by(() => {
+    if (!detail || !canMove || detail.series || !detail.preachedDate) return null;
+    const folder = /^(\d{4})\//.exec(detail.filepath)?.[1];
+    const { year } = detail;
+    return folder && year != null && Number(folder) !== year ? { folder, year } : null;
+  });
+
   const otherCitations = $derived(detail ? detail.citations.filter((c) => c.role !== 'main') : []);
   const citationText = (c: Citation) => c.reference;
 </script>
@@ -508,6 +525,9 @@
         {#if !editing}
           <Button variant="ghost" icon={Pencil} bind:element={editButton} disabled={busy} title={busy ? EDIT_BLOCKED_REASON : undefined} onclick={startEdit}>Edit</Button>
         {/if}
+        {#if canMove && !editing}
+          <Button variant="ghost" icon={FolderInput} disabled={busy || topicEditing} title={busy ? EDIT_BLOCKED_REASON : topicEditing ? FINISH_TOPICS : 'Another title, year or series'} onclick={() => (moving = true)}>Move or rename…</Button>
+        {/if}
         {#if detail.archived}
           <Button variant="ghost" icon={ArchiveRestore} disabled={busy} title={busy ? EDIT_BLOCKED_REASON : undefined} onclick={() => setArchived(false)}>Unarchive</Button>
         {:else}
@@ -515,6 +535,12 @@
         {/if}
         <Button variant="ghost" icon={Trash} disabled={busy} title={busy ? EDIT_BLOCKED_REASON : 'Remove from the library'} onclick={deleteSermon}>Delete</Button>
       </div>
+      {#if otherYear && !editing}
+        <InlineAlert kind="info" title="Dated {otherYear.year}, but filed under {otherYear.folder}">
+          The document can move to the {otherYear.year} folder.
+          {#snippet actions()}<Button size="sm" disabled={busy || topicEditing} onclick={() => (moving = true)}>Move…</Button>{/snippet}
+        </InlineAlert>
+      {/if}
       {#if !detail.documentExists}
         <InlineAlert kind="warning" title="The document is missing">
           {detail.filepath} is no longer in the sermon folder: it was moved, renamed or deleted. Indexing finds a moved or
@@ -686,6 +712,8 @@
           </section>
         {/if}
 
+        <ExtraFiles of="sermon" id={detail.id} blocked={topicEditing ? FINISH_TOPICS : undefined} />
+
         <section class="document">
           <h3>Document</h3>
           <dl>
@@ -699,6 +727,8 @@
     </div>
   {/if}
 </div>
+
+{#if canMove}<MoveDialog bind:open={moving} {sermonId} />{/if}
 
 {#snippet revertLink(field: EditableField)}
   <button type="button" class="revert" onclick={() => revert(field)} disabled={busy} title={busy ? EDIT_BLOCKED_REASON : 'Use the value from the document again'}>Revert</button>

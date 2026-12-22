@@ -83,6 +83,22 @@ contextBridge.exposeInMainWorld('electronAPI', {
     show: () => ipcRenderer.invoke('inbox:show')
   },
 
+  // Filed sermons of a managed library ({success, data|error}): the extra
+  // files of a sermon or series (kind: 'sermon' | 'series'), moving a sermon,
+  // renaming a series; the *Destination ones only say what would happen
+  files: {
+    ofSermon: (sermonId) => ipcRenderer.invoke('sermons:files', sermonId),
+    ofSeries: (seriesId) => ipcRenderer.invoke('series:files', seriesId),
+    open: (kind, id, name) => ipcRenderer.invoke('files:open', kind, id, name),
+    reveal: (kind, id, name) => ipcRenderer.invoke('files:reveal', kind, id, name),
+    addToSermon: (sermonId) => ipcRenderer.invoke('sermons:addFiles', sermonId),
+    moveForm: (sermonId) => ipcRenderer.invoke('sermons:moveForm', sermonId),
+    moveDestination: (request) => ipcRenderer.invoke('sermons:moveDestination', request),
+    moveSermon: (request) => ipcRenderer.invoke('sermons:move', request),
+    renameDestination: (seriesId, name) => ipcRenderer.invoke('series:renameDestination', seriesId, name),
+    renameSeries: (seriesId, name) => ipcRenderer.invoke('series:rename', seriesId, name)
+  },
+
   // Ask your library: the chat ({success, data|error}). send is refused
   // ({success: false, error, reason}) unless the chat is available
   chat: {

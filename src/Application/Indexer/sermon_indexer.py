@@ -33,7 +33,9 @@ from scripture_refs import (  # noqa: E402
     stored_citations, title_without_reference, write_citations,
 )
 import library_layout  # noqa: E402
+import moved_documents  # noqa: E402
 import search_index  # noqa: E402
+from sermon_files import is_document_name  # noqa: E402
 import topics  # noqa: E402
 
 # What the layout's warnings mean, for the trace output
@@ -353,10 +355,10 @@ class EnhancedSermonIndexer:
         a run (waiting in the inbox, or left out until the user sorts it out)
         keep their rows: nothing would index them again.
         """
-        # One moved back there since the last run is waiting too
-        self._adopt_into_inbox()
         cursor = self.conn.cursor()
-        documents = library_layout.collect(self.settings.documents_dir, self.layout)
+        documents, not_indexed = library_layout.scan(self.settings.documents_dir, self.layout)
+        # What is saved is found again by its document's path: follow those moved since the last run
+        self._follow_moves(not_indexed, documents)
         self._follow_case_renames(documents)
         staying = self._sermons_not_read(documents)
         keep = f"({', '.join(str(sermon_id) for sermon_id in staying)})"
@@ -850,11 +852,17 @@ class EnhancedSermonIndexer:
             return None
         file_hash = self._get_file_hash(filepath)
         candidates = []
-        for sermon_id, stored in self.conn.execute(
-                "SELECT id, filepath FROM sermons WHERE file_hash = ? AND filepath != ?", (file_hash, relative)):
+        for sermon_id, stored, stored_hash, metadata in self.conn.execute(
+                "SELECT id, filepath, file_hash, additional_metadata FROM sermons WHERE filepath != ?", (relative,)):
+            if file_hash not in moved_documents.stored_hashes(stored_hash, metadata):
+                continue
             old = self._document_path(stored)
             if old is not None and not old.exists():
                 candidates.append((sermon_id, stored))
+        # Several with the same contents: the one of this name
+        if len(candidates) > 1:
+            name = library_layout.same_name(filepath.name)
+            candidates = [c for c in candidates if library_layout.same_name(c[1].rpartition("/")[2]) == name]
         # Renamed only in letter case: the same file, whatever its contents
         renamed = self._case_renamed(self._by_name, relative, filepath)
         if renamed is not None:
@@ -1006,10 +1014,11 @@ class EnhancedSermonIndexer:
         existing_id = self._sermon_id(relative_path)
         if existing_id is not None:
             search_index.fts_remove(self.conn, existing_id)
+        document_hash = self._get_file_hash(filepath)
         file_values = (
             filepath.name,
             relative_path,
-            self._get_file_hash(filepath) if analysis is not None else '',
+            document_hash if analysis is not None else '',
             datetime.fromtimestamp(filepath.stat().st_mtime).isoformat(),
             datetime.now().isoformat(),
             series_id,
@@ -1026,6 +1035,7 @@ class EnhancedSermonIndexer:
                                "title": analysis.get('title') or None}
             metadata = analysis.get('additional_metadata')
             meta = dict(metadata) if isinstance(metadata, dict) else {}
+        meta["document_hash"] = document_hash
         merged = library_layout.merge(resolution, document_values)
         path_values = (merged["title"], merged["preached_date"], merged["preached_location"],
                        merged["preached_year"], self._with_sources(meta, document_values, merged))
@@ -1184,6 +1194,8 @@ class EnhancedSermonIndexer:
                             # One renamed only in letter case can have changed too
                             existing_id = self._sermon_exists(filepath)
                     if existing_id:
+                        self._note_document_hash(existing_id, filepath)
+                        self.conn.commit()
                         filled = self._fill_missing_body(existing_id, filepath)
                         if filled:
                             counts["bodies_filled"] += 1
@@ -1212,6 +1224,7 @@ class EnhancedSermonIndexer:
                             row_id = self._sermon_id(self._to_relative_path(filepath))
                             if row_id is not None:
                                 self._write_body(row_id, document.body)
+                                self._note_document_hash(row_id, filepath, refresh=True)
                                 self.conn.commit()
                             counts["errors"] += 1
                             continue
@@ -1275,8 +1288,8 @@ class EnhancedSermonIndexer:
                 level="warning")
         self._print_totals()
 
-        # A sermon moved back to the inbox isn't missing
-        self._adopt_into_inbox()
+        # A sermon moved to where no run reads it isn't missing
+        self._follow_moves(not_indexed)
 
         # Sermons whose document is gone (deleted, or renamed and changed):
         # the app shows them as missing and can delete them
@@ -1295,39 +1308,87 @@ class EnhancedSermonIndexer:
         self._send_summary(summary)
         return summary
 
-    def _adopt_into_inbox(self) -> None:
+    def _follow_moves(self, not_indexed: List[Dict], documents: Iterable = ()) -> None:
         """
         Managed mode: a sermon whose document is gone from its place, while a
-        document in the inbox (which no run reads) has the same contents, was
-        moved there to be filed again. Only its path changes. As for
-        _adopt_moved_document, one sermon and one document must match.
+        document no run reads is the same one, was moved there: to the inbox
+        to be filed again, into a folder where the user has to choose the
+        sermon, outside the structure (not_indexed, as from scan()), or, when
+        it is in none of those, among another sermon's extra files. Only its
+        path changes, so nothing of it is lost before the document is in its
+        place again. documents: ones a run does read, to follow too.
+
+        The same document is one with the same contents; of several sermons
+        or documents with those contents, the one with the same name. In the
+        inbox also one that was edited there: most of its text is the same.
         """
         if self.layout["mode"] != "managed":
             return
-        gone = {}
-        for sermon_id, stored, _ in self._missing_documents():
-            file_hash = self.conn.execute("SELECT file_hash FROM sermons WHERE id = ?", (sermon_id,)).fetchone()[0]
-            if file_hash:
-                gone.setdefault(file_hash, []).append((sermon_id, stored))
+        gone = [(sermon_id, stored, self._stored_hashes(sermon_id)) for sermon_id, stored, _ in self._missing_documents()]
         if not gone:
             return
         known = {r[0] for r in self.conn.execute("SELECT filepath FROM sermons")}
-        waiting = {}
-        for path in library_layout.inbox_documents(self.settings.documents_dir):
-            if self._to_relative_path(path) not in known:
-                try:
-                    waiting.setdefault(self._get_file_hash(path), []).append(path)
-                except OSError as e:
-                    self.SendOutput(f"Could not read {path.name} in the inbox: {e}", level="warning")
-        for file_hash, sermons in gone.items():
-            paths = waiting.get(file_hash, [])
-            if len(sermons) != 1 or len(paths) != 1:
-                continue
-            (sermon_id, old), relative = sermons[0], self._to_relative_path(paths[0])
-            self.conn.execute("UPDATE sermons SET filepath = ?, filename = ? WHERE id = ?",
-                              (relative, paths[0].name, sermon_id))
-            self.SendOutput(f"Found {old} again in the inbox as {relative}: kept its analysis and your edits")
+        root = Path(self.settings.documents_dir)
+        inbox = library_layout.inbox_documents(root)
+        paths = inbox + [d.path for d in documents]
+        for entry in not_indexed:
+            path = root / entry["path"]
+            paths += sorted(p for p in path.iterdir() if p.is_file() and is_document_name(p.name)) if path.is_dir() else [path]
+        listed = set(paths)
+        extras = [path for path in library_layout.every_document(root) if path not in listed]
+        found = {}
+        waiting = []
+        for some in (paths, extras):
+            unknown = []
+            for path in some:
+                if self._to_relative_path(path) not in known:
+                    try:
+                        unknown.append((path, self._get_file_hash(path)))
+                    except OSError as e:
+                        self.SendOutput(f"Could not read {path.name}: {e}", level="warning")
+            waiting += unknown
+            found.update(moved_documents.pair_same(
+                [(sermon_id, stored.rpartition("/")[2], hashes) for sermon_id, stored, hashes in gone
+                 if sermon_id not in found],
+                [(path, path.name, file_hash) for path, file_hash in unknown]))
+        left = [sermon_id for sermon_id, _, _ in gone if sermon_id not in found]
+        in_inbox = set(inbox)
+        edited = [path for path, _ in waiting if path in in_inbox and path not in found.values()]
+        if left and edited:
+            bodies = {sermon_id: row[0] for sermon_id in left for row in self.conn.execute(
+                "SELECT body FROM sermon_text WHERE sermon_id = ?", (sermon_id,))}
+            texts = {}
+            for path in edited:
+                document = self._read_document(path, level="trace")
+                if document is not None:
+                    texts[path] = document.body
+            found.update(moved_documents.pair_edited(bodies, texts))
+        for sermon_id, old, _ in gone:
+            if sermon_id in found:
+                path = found[sermon_id]
+                relative = self._to_relative_path(path)
+                self.conn.execute("UPDATE sermons SET filepath = ?, filename = ? WHERE id = ?",
+                                  (relative, path.name, sermon_id))
+                self.SendOutput(f"Found {old} again as {relative}: kept its analysis and your edits")
         self.conn.commit()
+
+    def _stored_hashes(self, sermon_id: int) -> Set[str]:
+        """The contents a sermon's document was last seen with, and those that were analysed."""
+        file_hash, metadata = self.conn.execute(
+            "SELECT file_hash, additional_metadata FROM sermons WHERE id = ?", (sermon_id,)).fetchone()
+        return moved_documents.stored_hashes(file_hash, metadata)
+
+    def _note_document_hash(self, sermon_id: int, filepath: Path, refresh: bool = False) -> None:
+        """
+        Record what a sermon's document holds (additional_metadata
+        document_hash) when its file_hash can't say: that is only of what
+        Claude analysed. Without refresh, only when neither is known. No commit.
+        """
+        if not refresh and self._stored_hashes(sermon_id):
+            return
+        _, meta = self._stored_document_values(sermon_id)
+        meta["document_hash"] = self._get_file_hash(filepath)
+        self.conn.execute("UPDATE sermons SET additional_metadata = ? WHERE id = ?", (json.dumps(meta), sermon_id))
 
     def _stored_by_name(self) -> Dict[str, Tuple[int, str]]:
         """Every sermon's (id, stored path) by its path as compared (library_layout.same_name)."""

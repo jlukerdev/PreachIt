@@ -2,7 +2,7 @@
 
 Preach It currently reads a sermon folder and never changes it. This plan makes the app the manager of that folder: sermons arrive in an inbox, the app files them into one common structure, and setup copies an existing library into that structure.
 
-Status: phases 1 to 4 built, not released. Written 2026-12-22 against 2.5.2.
+Status: phases 1 to 5 built, not released. Written 2026-12-22 against 2.5.2.
 
 ## 1. What we are building
 
@@ -242,7 +242,7 @@ Migration starts from Welcome, or from **Reorganize library** in Library setting
 | The database is lost or damaged | Daily backups inside the library, with a restore option |
 | OneDrive syncs halfway through | The working database stays local until the end, and the app reconnects to a replaced file as it does now |
 | Two computers file at the same time | The lock covers one computer only. Check for a replaced database before each write, and document one computer at a time |
-| A sermon moved by hand in Finder or Explorer isn't recognised | Moves made in the app keep the sermon by its id. A hand move is matched by contents, so it fails if the document was also edited, was never analysed by Claude, or sits where no run reads it. A full re-index then drops that sermon's edits. Phase 2 backs up the database before a re-index; matching these better is a phase 5 task |
+| A sermon moved by hand in Finder or Explorer isn't recognised | Moves made in the app keep the sermon by its id. A hand move is matched by contents, wherever in the library the document is, and in `Inbox` by most of its text. One that was edited and moved elsewhere isn't recognised, and a full re-index then drops that sermon's edits. Phase 2 backs up the database before a re-index |
 | Python and JavaScript rules drift apart | Shared layout cases, as today |
 
 ## 4. Not in this plan

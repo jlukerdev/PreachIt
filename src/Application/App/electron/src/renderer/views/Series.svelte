@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import Library from '@lucide/svelte/icons/library';
+  import Pencil from '@lucide/svelte/icons/pencil';
   import TopBar from '../lib/shell/TopBar.svelte';
   import SplitView from '../lib/shell/SplitView.svelte';
   import SearchField from '../lib/components/SearchField.svelte';
@@ -16,10 +17,14 @@
   import EmptyState from '../lib/components/EmptyState.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import DataTable, { type Column } from '../lib/components/DataTable.svelte';
+  import ExtraFiles from '../lib/domain/ExtraFiles.svelte';
+  import RenameSeriesDialog from '../lib/domain/RenameSeriesDialog.svelte';
   import SermonDetail from '../lib/domain/SermonDetail.svelte';
   import LibraryState from './LibraryState.svelte';
   import { db } from '../lib/api';
   import { app, canQuery } from '../lib/stores/app.svelte';
+  import { indexer, EDIT_BLOCKED_REASON } from '../lib/stores/indexer.svelte';
+  import { hasInbox } from '../lib/nav';
   import { addNavigationGuard, href, navigate, route } from '../lib/router.svelte';
   import { onShortcut } from '../lib/shortcuts';
   import { formatPreached, formatSeriesRange, plural, shortcutLabel } from '../lib/format';
@@ -82,6 +87,7 @@
   // ---- one series
   let sermons = $state<SermonRow[]>([]);
   let includeArchived = $state(false);
+  let renaming = $state(false);
   let sermonsLoaded = $state(false);
   let sermonsError = $state<string | null>(null);
   let detailDirty = $state(false);
@@ -224,6 +230,9 @@
       {/snippet}
       {#snippet actions()}
         <Switch label="Archived" bind:checked={includeArchived} />
+        {#if current && hasInbox(app.library)}
+          <Button variant="ghost" icon={Pencil} disabled={indexer.running || detailDirty} title={indexer.running ? EDIT_BLOCKED_REASON : detailDirty ? 'Save or cancel your changes to the sermon first' : undefined} onclick={() => (renaming = true)}>Rename…</Button>
+        {/if}
       {/snippet}
     </TopBar>
     <LibraryState>
@@ -232,6 +241,7 @@
           {#snippet main()}
             <div class="series-main">
               {#if current?.description}<p class="description">{current.description}</p>{/if}
+              {#if seriesId !== null}<div class="files"><ExtraFiles of="series" id={seriesId} /></div>{/if}
               {#if sermonsError}
                 <LoadError title="Couldn’t load this series’ sermons" message={sermonsError} stale={shownSermons.length > 0} />
               {/if}
@@ -300,6 +310,7 @@
         </SplitView>
       </div>
     </LibraryState>
+    {#if current}<RenameSeriesDialog bind:open={renaming} seriesId={current.id} folder={current.folderPath} />{/if}
   {/if}
 </div>
 
@@ -380,6 +391,14 @@
     color: var(--text-secondary);
     font-size: var(--text-13);
     border-bottom: 1px solid var(--border-subtle);
+  }
+  .files:not(:empty) {
+    max-height: 30%;
+    overflow-y: auto;
+    padding: 0 var(--space-6);
+  }
+  .files :global(section) {
+    padding: var(--space-3) 0;
   }
   .series-main :global(.scroll) {
     flex: 1;

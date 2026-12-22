@@ -35,7 +35,9 @@ function isRead(svc, layout, stored) {
   if (series && path.posix.dirname(stored) === series.folder) return true;
   const folder = path.dirname(document);
   try {
-    return sermonInFolder(path.basename(folder), fs.readdirSync(folder).filter(isDocumentName)) === path.basename(document);
+    // (a synced folder can list a name with its accents stored another way)
+    const sermon = sermonInFolder(path.basename(folder), fs.readdirSync(folder).filter(isDocumentName));
+    return sermon?.normalize('NFC') === path.basename(document).normalize('NFC');
   } catch {
     return false;
   }

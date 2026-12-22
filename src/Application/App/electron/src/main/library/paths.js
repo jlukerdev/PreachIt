@@ -96,9 +96,17 @@ function clashes(entry, stem) {
   return sameName(entry) === sameName(stem) || sameName(documentStem(entry)) === sameName(stem);
 }
 
-/** Destinations for the extras: their names kept, cleaned, and different from each other and from the sermon. */
-function placeExtras(extras, folder, document, rootLength) {
-  const used = new Map([['', [document]]]); // destination folder (in the sermon's) -> names used
+/**
+ * Destinations for extra files in a sermon's folder: their names kept,
+ * cleaned, and different from each other and from what is there.
+ * @param {string[]} extras relative to where they are now ("/")
+ * @param {string} folder the sermon's
+ * @param {string[]} taken the names in it
+ * @param {number} rootLength
+ * @returns {Array<{source: string, path: string}>}
+ */
+function placeExtras(extras, folder, taken, rootLength) {
+  const used = new Map([['', [...taken]]]); // destination folder (in the sermon's) -> names used
   const folders = new Map([['', '']]); // folder in the source -> its destination
   const claim = (inFolder, stem, extension) => {
     const names = used.get(inFolder);
@@ -186,10 +194,10 @@ function planSermon({ title, document, year, series = null, extras = [] }, list,
   return {
     folder,
     document: `${folder}/${stem}${extension}`,
-    extras: placeExtras(extras, folder, stem + extension, rootLength),
+    extras: placeExtras(extras, folder, [stem + extension], rootLength),
     seriesFolder,
     renamed: stem !== wanted,
   };
 }
 
-module.exports = { DATABASE_NAME, planSermon, cleanName, PathError, MAX_NAME };
+module.exports = { DATABASE_NAME, planSermon, placeExtras, cleanName, PathError, MAX_NAME, MAX_PATH };

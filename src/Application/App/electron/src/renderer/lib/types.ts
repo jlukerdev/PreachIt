@@ -273,7 +273,9 @@ export interface InboxSeries {
   name: string;
   /** its folder's year, the one it started in */
   year: number;
-  /** the next part, when it numbers its files */
+  /** it numbers its files */
+  numbered: boolean;
+  /** the next part (for a sermon that is in it already, the one it has, if any) */
   nextPart: number | null;
 }
 
@@ -284,6 +286,8 @@ export interface InboxSuggestion {
   known: boolean;
   /** and it is archived: filing it takes it out of the archive */
   archived: boolean;
+  /** the sermon it is taken for by its text, when it isn't quite the document that sermon had */
+  editedFrom: { title: string | null; document: string } | null;
   title: string;
   date: string | null;
   location: string | null;
@@ -321,6 +325,62 @@ export interface InboxFiled {
   sermonId: number;
   title: string;
   document: string;
+}
+
+// ----- Filed sermons of a managed library (src/main/library/refile.js)
+
+/** What extra files are kept with */
+export type ExtrasOf = 'sermon' | 'series';
+
+export interface ExtraFile {
+  /** its path in the sermon's or series' folder */
+  name: string;
+  /** its extension, lower case; '' for none */
+  type: string;
+  size: number | null;
+}
+
+/** sermons:files, series:files; available is false where the app doesn't keep the files */
+export interface ExtraFiles {
+  available: boolean;
+  canAdd: boolean;
+  files: ExtraFile[];
+}
+
+/** sermons:moveForm: what to fill the move dialog in with */
+export interface MoveForm {
+  document: string;
+  title: string;
+  date: string | null;
+  seriesId: number | null;
+  extras: number;
+  series: InboxSeries[];
+}
+
+/** The filled-in move dialog (sermons:moveDestination, sermons:move) */
+export interface MoveRequest {
+  id: number;
+  title: string;
+  /** '' for none: it stays in its year */
+  date: string;
+  series: InboxRequest['series'];
+  part: number | null;
+}
+
+export interface MoveDestination extends InboxDestination {
+  /** where the document is now */
+  from: string;
+  /** false when only the title or date changes, not where the document is */
+  moves: boolean;
+}
+
+export interface SeriesRename {
+  from: string;
+  to: string;
+  /** the name as a folder can have it */
+  name: string;
+  moves: boolean;
+  sermons: number;
 }
 
 // ----- Ask your library (src/main/chat): conversations and chat-event

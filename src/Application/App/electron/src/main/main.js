@@ -15,6 +15,7 @@ const { createChatService } = require('./chat/service');
 const { createLibrary } = require('./library');
 const { inspectLibraryFolder, createLibraryIn } = require('./library/folder');
 const { createInbox } = require('./library/inbox');
+const { createRefile } = require('./library/refile');
 const { createLibraryLock } = require('./library/lock');
 const isDev = process.argv.includes('--dev');
 
@@ -853,7 +854,7 @@ handleDatabase('library-changes', async () => {
       return { success: true, data: null };
     }
     if (isIndexerRunning()) return { success: false, error: 'The indexer is running: check again when it finishes' };
-    const sermons = databaseService.queryAll('SELECT filepath, file_hash, last_modified, archived FROM sermons');
+    const sermons = databaseService.queryAll('SELECT filepath, file_hash, last_modified, archived, additional_metadata FROM sermons');
     // The documents the next run reads are the ones the library's layout places
     const { layout } = getStoredLayout(databaseService);
     const result = await compareWithIndex(root, sermons, (stored) => databaseService.resolveDocumentPath(stored), {
@@ -1009,6 +1010,53 @@ handleDatabase('inbox:show', enveloped(async () => {
   if (problem) throw new Error(problem);
   return null;
 }));
+
+// ===== Filed sermons of a managed library (src/main/library/refile.js) =====
+// The extra files kept with a sermon or a series; moving a sermon, renaming a
+// series. A file is named by its sermon (or series) and its name in that
+// folder, and looked up there; one to add is chosen in a dialog here. So the
+// renderer never says which file on the computer is meant. Changes are refused
+// while the indexer runs or files are being moved (library.runOperation).
+
+const refile = createRefile({ database: databaseService, library });
+
+handleDatabase('sermons:files', enveloped((id) => refile.files('sermon', id)));
+handleDatabase('series:files', enveloped((id) => refile.files('series', id)));
+// kind: 'sermon' | 'series'. False when the user decided against it
+handleDatabase('files:open', enveloped(async (kind, id, name) => {
+  const { file, mayRun } = await refile.fileOf(kind, id, name);
+  if (mayRun) {
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning',
+      message: `Open “${path.basename(file)}”?`,
+      detail: 'It may be a program or a script, which can change things on this computer. Open it only if you know what it is.',
+      buttons: ['Cancel', 'Open'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response !== 1) return false;
+  }
+  const problem = await shell.openPath(file);
+  if (problem) throw new Error(problem);
+  return true;
+}));
+handleDatabase('files:reveal', enveloped(async (kind, id, name) => {
+  shell.showItemInFolder((await refile.fileOf(kind, id, name)).file);
+  return null;
+}));
+// {document, added}, or null when nothing was chosen
+handleDatabase('sermons:addFiles', enveloped(async (id) => {
+  if (libraryLock.busy()) throw new Error(libraryLock.busy());
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    title: 'Add files to this sermon', buttonLabel: 'Add', properties: ['openFile', 'multiSelections'],
+  });
+  return canceled || !filePaths.length ? null : refile.add(id, filePaths);
+}));
+handleDatabase('sermons:moveForm', enveloped((id) => refile.form(id)));
+handleDatabase('sermons:moveDestination', enveloped((request) => refile.destination(request)));
+handleDatabase('sermons:move', enveloped((request) => refile.move(request)));
+handleDatabase('series:renameDestination', enveloped((id, name) => refile.renameDestination(id, name)));
+handleDatabase('series:rename', enveloped((id, name) => refile.renameSeries(id, name)));
 
 // ===== Sermon documents =====
 // Keyed by sermon id: the path is resolved here from the database, so the

@@ -11,7 +11,7 @@
   import TextField from '../components/TextField.svelte';
   import Combobox, { type ComboOption } from '../components/Combobox.svelte';
   import RadioGroup from '../components/RadioGroup.svelte';
-  import SegmentedControl from '../components/SegmentedControl.svelte';
+  import PlacePicker from './PlacePicker.svelte';
   import InlineAlert from '../components/InlineAlert.svelte';
   import Skeleton from '../components/Skeleton.svelte';
   import { db, inboxApi } from '../api';
@@ -20,7 +20,8 @@
   import { fileSermon, inbox } from '../stores/inbox.svelte';
   import { toast } from '../stores/toasts.svelte';
   import { plural } from '../format';
-  import type { InboxDestination, InboxEntry, InboxRequest, InboxSeries } from '../types';
+  import { placeIn, placeMissing, placeRequest, withSeries } from '../place';
+  import type { InboxDestination, InboxEntry, InboxRequest, InboxSeries, InboxSuggestion } from '../types';
 
   interface Props {
     entry: InboxEntry;
@@ -30,8 +31,6 @@
 
   let { entry, onfiled }: Props = $props();
 
-  type Place = 'standalone' | 'existing' | 'new';
-
   // The user's choice of sermon, while the entry has it; else what its names say
   let picked = $state<string | null>(null);
   const document = $derived(picked !== null && entry.documents.includes(picked) ? picked : entry.sermon);
@@ -40,13 +39,11 @@
   let error = $state<string | null>(null);
   let known = $state(false);
   let archived = $state(false);
+  let editedFrom = $state<InboxSuggestion['editedFrom']>(null);
   let title = $state('');
   let date = $state('');
   let location = $state<string | null>(null);
-  let place = $state<Place>('standalone');
-  let seriesId = $state<string | null>(null);
-  let newSeries = $state('');
-  let part = $state<string | undefined>(''); // (a number input gives a number, or nothing when it is emptied)
+  let choice = $state(placeIn(null, []));
   let series = $state<InboxSeries[]>([]);
   let locations = $state<ComboOption[]>([]);
   let dateInput = $state<HTMLInputElement | null>(null);
@@ -65,11 +62,11 @@
       series = suggestion.series;
       known = suggestion.known;
       archived = suggestion.archived;
+      editedFrom = suggestion.editedFrom;
       title = suggestion.title;
       date = suggestion.date ?? '';
       location = suggestion.location;
-      chooseSeries(suggestion.seriesId === null ? null : String(suggestion.seriesId));
-      place = suggestion.seriesId === null ? 'standalone' : 'existing';
+      choice = placeIn(suggestion.seriesId, series);
       loadedFor = chosen;
     } catch (e) {
       if (mine === request) error = (e as Error).message;
@@ -87,12 +84,8 @@
     try {
       const fresh = (await inboxApi.suggest(entry.id, chosen)).series;
       if (mine !== request) return;
-      const suggestedPart = selected?.nextPart ? String(selected.nextPart) : '';
-      const untouched = String(part ?? '') === suggestedPart;
+      choice = withSeries(choice, series, fresh);
       series = fresh;
-      if (seriesId !== null && !selected) seriesId = null;
-      if (untouched) part = selected?.nextPart ? String(selected.nextPart) : '';
-      if (place === 'existing' && !series.length) place = 'standalone';
     } catch {
       // The entry is on its way out, or can't be read now: filing says so
     }
@@ -104,28 +97,12 @@
     });
   });
 
-  const selected = $derived(series.find((s) => String(s.id) === seriesId) ?? null);
-  function chooseSeries(id: string | null) {
-    seriesId = id;
-    const next = series.find((s) => String(s.id) === id)?.nextPart;
-    part = next ? String(next) : '';
-  }
-
-  const seriesOptions = $derived(series.map((s) => ({ value: String(s.id), label: `${s.name} (${s.year})` })));
-  const placeOptions = $derived([
-    { value: 'standalone' as const, label: 'Standalone' },
-    ...(series.length ? [{ value: 'existing' as const, label: 'Existing series' }] : []),
-    { value: 'new' as const, label: 'New series' },
-  ]);
-
   const ready = $derived(document !== null && loadedFor === document);
   // What is still to be filled in, in the order of the form
   const missing = $derived(
     !title.trim() ? 'Enter a title'
       : !date ? 'Enter the date: its year is the folder the sermon goes in'
-        : place === 'existing' && !selected ? 'Choose the series'
-          : place === 'new' && !newSeries.trim() ? 'Name the new series'
-            : null,
+        : placeMissing(choice, series),
   );
 
   const form = $derived.by((): InboxRequest | null => {
@@ -136,8 +113,7 @@
       title: title.trim(),
       date,
       location: location?.trim() ?? '',
-      series: place === 'existing' && selected ? { id: selected.id } : place === 'new' ? { name: newSeries.trim() } : null,
-      part: place === 'existing' && selected?.nextPart && part ? Number(part) : null,
+      ...placeRequest(choice, series),
     };
   });
 
@@ -214,7 +190,9 @@
   {:else if !ready}
     <div aria-busy="true"><Skeleton lines={4} height="28px" /></div>
   {:else}
-    {#if known}
+    {#if editedFrom}
+      <p class="note">Its text is mostly that of “{editedFrom.title ?? editedFrom.document}”, whose document ({editedFrom.document}) is gone. Filing it moves that sermon here, with its summary, topics and edits.{#if archived}{' '}It is archived now, and filing it takes it out of the archive.{/if}</p>
+    {:else if known}
       <p class="note">This sermon is in your library already: it keeps its summary, topics and edits.{#if archived}{' '}It is archived now, and filing it takes it out of the archive.{/if}</p>
     {/if}
     <TextField label="Title" bind:value={title} required />
@@ -222,20 +200,7 @@
       <TextField label="Date" type="date" bind:value={date} bind:input={dateInput} required hint="When it is, or was, preached" />
       <Combobox label="Location" options={locations} bind:value={location} allowCustom placeholder="None" />
     </div>
-    <SegmentedControl label="Where it belongs" options={placeOptions} bind:value={place} />
-    {#if place === 'existing'}
-      <div class="row">
-        <Combobox label="Series" options={seriesOptions} value={seriesId} placeholder="Choose a series" onchange={chooseSeries} />
-        {#if selected?.nextPart}
-          <TextField label="Part number" type="number" min="1" max="999" step="1" bind:value={part} hint="For the file name. Leave empty for none" />
-        {/if}
-      </div>
-      {#if selected && date && Number(date.slice(0, 4)) !== selected.year}
-        <p class="note">A series stays in the year it started, so this goes in {selected.year}.</p>
-      {/if}
-    {:else if place === 'new'}
-      <TextField label="Name of the series" bind:value={newSeries} required />
-    {/if}
+    <PlacePicker bind:choice {series} {date} />
 
     <div class="destination" aria-live="polite">
       {#if missing}
@@ -267,9 +232,6 @@
     align-items: stretch;
     gap: var(--space-4);
     padding-top: var(--space-4);
-  }
-  .form :global(.segmented) {
-    align-self: flex-start;
   }
   .row {
     display: grid;

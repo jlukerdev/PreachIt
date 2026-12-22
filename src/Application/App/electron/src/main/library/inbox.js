@@ -11,44 +11,21 @@
  * knows a sermon it still has to analyse.
  */
 
-const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const {
-  INBOX_FOLDER, SERIES_FOLDER, YEAR_FOLDER, merge, resolveStored, sameName, sermonInFolder, storedDocumentValues,
-} = require('../library-layout');
-const { isDocumentName, withPlainExtension } = require('../sermon-files');
+const { INBOX_FOLDER, YEAR_FOLDER, sameName, sermonInFolder } = require('../library-layout');
 const { getStoredLayout } = require('../db/layout-store');
-const { orderSeriesOf } = require('../db/series-order');
-const { isOpenInOffice, SYSTEM_FILES } = require('./file-ops');
+const { isOpenInOffice } = require('./file-ops');
+const { baseName, documentName, inOrder, isArriving, isDocument, isIgnored, note, nothing, parentOf, readFolder } = require('./folder-files');
 const { planSermon } = require('./paths');
+const { createPlacing, foldersToMake, fullDate, innermostFirst, seriesOption, setOverride, update, PLACE, VALUES } = require('./placing');
+const { md5 } = require('./moved');
 const { readDocumentText } = require('./document-text');
-const { dateFromText, fromFileName, hasNumber, matchSeries, numberingOf, numberOf } = require('./suggestions');
+const { dateFromText, fromFileName, hasNumber, matchSeries } = require('./suggestions');
 
 const MAX_UNDO = 20;
-// A file this large with nothing on the disk is only in the cloud (a tiny one can be kept in the directory itself)
-const PLACEHOLDER_SIZE = 4096;
-
-const parentOf = (relative) => relative.slice(0, Math.max(0, relative.lastIndexOf('/')));
-const baseName = (relative) => relative.slice(relative.lastIndexOf('/') + 1);
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
-
-/** Files that aren't the user's to file: lock files, the system's, hidden ones */
-const isIgnored = (name) => name.startsWith('.') || name.startsWith('~$') || SYSTEM_FILES.has(name.toLowerCase());
-/** Stands for a file iCloud hasn't downloaded, or one a browser is still downloading (Safari's is a folder) */
-const isArriving = (name) => /^\..+\.icloud$/i.test(name) || /\.(?:crdownload|part|partial|download)$/i.test(name);
-
-/** A document's name as the library would have it. The extension counts in any case: filing writes it in lower case */
-const documentName = (file) => withPlainExtension(baseName(file));
-const isDocument = (file) => isDocumentName(documentName(file));
-
-function md5(file) {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('md5'); // as the indexer's file_hash
-    fs.createReadStream(file).on('error', reject).on('data', (chunk) => hash.update(chunk)).on('end', () => resolve(hash.digest('hex')));
-  });
-}
 
 /** 'YYYY-MM-DD' for a day there is, in a year the library can have; else throws */
 function checkDate(value) {
@@ -68,6 +45,8 @@ function checkDate(value) {
  * @param {() => ('MDY'|'DMY')} [deps.dateOrder] how this computer writes dates
  */
 function createInbox({ database, library, dateOrder = () => 'MDY' }) {
+  const { seriesList, sermonOf, namesIn, placedColumns, seriesFor, orderSeries } = createPlacing(database);
+
   function requireRoot() {
     const root = library.managedRoot();
     if (!root) throw new Error('The Inbox needs a library in the new structure');
@@ -75,40 +54,6 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
   }
 
   // ----- what is waiting
-
-  /** Everything in one of the inbox's folders: files and folders, relative to it, and whether something is still on its way */
-  async function walk(folder) {
-    const found = { files: [], folders: [], open: false, arriving: false, online: new Set() };
-    const visit = async (relative) => {
-      const entries = await fsp.readdir(path.join(folder, relative), { withFileTypes: true });
-      const names = entries.map((e) => e.name);
-      for (const entry of entries) {
-        const at = relative ? `${relative}/${entry.name}` : entry.name;
-        if (isArriving(entry.name)) found.arriving = true;
-        if (entry.isDirectory()) {
-          if (entry.name.startsWith('.')) continue;
-          found.folders.push(at);
-          await visit(at);
-          continue;
-        }
-        if (isIgnored(entry.name)) continue;
-        found.files.push(at);
-        if (isOpenInOffice(entry.name, names)) found.open = true;
-        await note(found, path.join(folder, at), at);
-      }
-    };
-    await visit('');
-    return found;
-  }
-
-  /** name: the file as the entry lists it */
-  async function note(found, file, name) {
-    const stat = await fsp.lstat(file);
-    if (stat.size === 0 && isDocument(name)) found.arriving = true;
-    if (stat.size >= PLACEHOLDER_SIZE && stat.blocks === 0) found.online.add(name);
-  }
-
-  const inOrder = (names) => [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
   /**
    * One entry, or null when there is nothing in it to file.
@@ -124,10 +69,10 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     const folder = dirent.isDirectory();
     let found;
     if (folder) {
-      found = await walk(absolute);
+      found = await readFolder(absolute);
       if (!found.files.length && !found.arriving) return null;
     } else {
-      found = { files: [dirent.name], folders: [], open: isOpenInOffice(dirent.name, siblings), arriving: false, online: new Set() };
+      found = { ...nothing(), files: [dirent.name], open: isOpenInOffice(dirent.name, siblings) };
       await note(found, absolute, dirent.name);
     }
     if (isArriving(dirent.name)) found.arriving = true;
@@ -194,47 +139,6 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
 
   // ----- what the library has
 
-  /**
-   * The managed library's series whose folder is there, newest first, with
-   * how each numbers its files and the next number. For a sermon that is in
-   * one already (own, its row), that is worked out from the others, and next
-   * is the number it has.
-   */
-  function seriesList(root, own = null) {
-    const members = new Map();
-    for (const s of database.queryAll('SELECT id, series_id, filename, preached_date FROM v_sermons WHERE series_id IS NOT NULL')) {
-      if (!members.has(s.series_id)) members.set(s.series_id, []);
-      members.get(s.series_id).push(s);
-    }
-    return database.queryAll('SELECT id, name, folder_path FROM series').flatMap((series) => {
-      const parts = series.folder_path.split('/');
-      if (parts.length !== 3 || !YEAR_FOLDER.test(parts[0]) || sameName(parts[1]) !== sameName(SERIES_FOLDER)) return [];
-      if (!fs.existsSync(path.join(root, ...parts))) return [];
-      const sermons = members.get(series.id) ?? [];
-      const last = sermons.map((s) => s.preached_date).filter(Boolean).sort().at(-1) ?? parts[0];
-      const names = (list) => list.map((s) => s.filename);
-      const numbering = numberingOf(names(sermons.filter((s) => s.id !== own?.id))) ?? numberingOf(names(sermons));
-      const next = numbering && ((own?.series_id === series.id ? numberOf(own.filename) : null) ?? numbering.next);
-      return [{ id: series.id, name: series.name, year: Number(parts[0]), folder: series.folder_path, last, numbering, next }];
-    }).sort((a, b) => (a.last < b.last ? 1 : a.last > b.last ? -1 : a.name.localeCompare(b.name)));
-  }
-
-  const ROW = `SELECT s.*, v.title AS shown_title, v.preached_date AS shown_date, v.preached_location AS shown_location
-    FROM sermons s JOIN v_sermons v ON v.id = s.id`;
-
-  /**
-   * The sermon this document already is, or null: one waiting here since
-   * before, or one whose document is gone from its place while this has the
-   * same contents (it was moved here by hand to be filed again).
-   */
-  async function sermonOf(root, stored, online) {
-    const row = database.queryOne(`${ROW} WHERE s.filepath = ?`, [stored]);
-    if (row || online) return row;
-    const same = database.queryAll(`${ROW} WHERE s.file_hash = ?`, [await md5(path.join(root, stored))])
-      .filter((s) => !fs.existsSync(database.resolveDocumentPath(s.filepath) ?? ''));
-    return same.length === 1 ? same[0] : null;
-  }
-
   const recentLocation = () => database.queryOne(`
     SELECT preached_location AS name FROM v_sermons
     WHERE trim(IFNULL(preached_location, '')) != '' AND IFNULL(archived, 0) = 0
@@ -243,50 +147,34 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
   /**
    * What to fill the form in with, for an entry and one of its documents.
    * known: it is a sermon already, and these are its own details; archived:
-   * and it is hidden, which filing it ends.
+   * and it is hidden, which filing it ends;
+   * editedFrom: it isn't quite the document that sermon had.
    */
   async function suggest(id, document) {
     const root = requireRoot();
     const { entry, sermon, online, documentPath } = await find(root, id, document);
     const order = dateOrder();
     const named = fromFileName(documentName(sermon), order);
-    const row = await sermonOf(root, documentPath, online);
+    const { row, edited } = await sermonOf(root, documentPath, online);
     const series = seriesList(root, row);
-    const date = row?.shown_date || named.date
+    const date = fullDate(row?.shown_date) || named.date
       || (online ? null : dateFromText(await readDocumentText(path.join(root, documentPath)), order));
     const own = row ? series.find((s) => s.id === row.series_id) : null;
     return {
       document: sermon,
       known: !!row,
       archived: !!row?.archived,
+      // Told by its text: the user should see which sermon it is taken for
+      editedFrom: edited ? { title: row.shown_title, document: row.filepath } : null,
       title: row?.shown_title || named.title || (entry.folder ? entry.name : ''),
       date: date ?? null,
       location: row ? row.shown_location ?? null : recentLocation(),
       seriesId: (own ?? matchSeries([...(entry.folder ? [entry.name] : []), named.title], series))?.id ?? null,
-      series: series.map(({ id: seriesId, name, year, next }) => ({ id: seriesId, name, year, nextPart: next ?? null })),
+      series: series.map(seriesOption),
     };
   }
 
   // ----- filing
-
-  /** Names in a library folder, with those of sermons whose document isn't there: their paths are still taken */
-  function namesIn(root, except) {
-    const stored = database.queryAll('SELECT id, filepath FROM sermons').filter((s) => s.id !== except).map((s) => s.filepath);
-    return (folder) => {
-      let names = [];
-      try {
-        names = fs.readdirSync(path.join(root, folder));
-      } catch (error) {
-        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
-      }
-      // (a series is there when its folder is)
-      if (sameName(baseName(folder)) === sameName(SERIES_FOLDER)) return names;
-      const inside = `${sameName(folder)}/`;
-      const depth = folder.split('/').length;
-      const known = stored.filter((s) => sameName(s).startsWith(inside)).map((s) => s.split('/')[depth]);
-      return [...names, ...known];
-    };
-  }
 
   /**
    * Check a request and work out where everything goes. Changes nothing.
@@ -299,7 +187,7 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     const title = text(request.title);
     if (!title) throw new Error('A sermon needs a title');
     const date = checkDate(request.date);
-    const row = await sermonOf(root, found.documentPath, found.online);
+    const { row } = await sermonOf(root, found.documentPath, found.online);
 
     let series = null;
     let name = title;
@@ -335,26 +223,6 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     return { document: planned.document, extras: planned.extras.length, renamed: planned.renamed, numbered };
   }
 
-  /** The folders of these paths that aren't there yet, innermost first */
-  function foldersToMake(root, files) {
-    const folders = new Set();
-    for (const file of files) {
-      for (let folder = parentOf(file); folder; folder = parentOf(folder)) {
-        if (!fs.existsSync(path.join(root, folder))) folders.add(folder);
-      }
-    }
-    return innermostFirst(folders);
-  }
-  const innermostFirst = (folders) => [...folders].sort((a, b) => b.split('/').length - a.split('/').length);
-
-  const PLACE = ['filepath', 'filename', 'series_id', 'series_order'];
-  const VALUES = ['title', 'preached_date', 'preached_location', 'preached_year', 'additional_metadata'];
-  const update = (svc, id, columns, values) => svc.run(
-    `UPDATE sermons SET ${columns.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, [...columns.map((c) => values[c]), id]);
-  const setOverride = (svc, id, field, value, at) => svc.run(`
-    INSERT INTO sermon_overrides (sermon_id, field, value, updated_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(sermon_id, field) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, [id, field, value, at]);
-
   // What filing did, to be able to take it back while the app is open
   const undoable = new Map();
 
@@ -373,6 +241,8 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     const entryFolders = entry.folder ? [entry.id, ...folders.map((folder) => `${entry.id}/${folder}`)] : [];
     const made = foldersToMake(root, moves.map((m) => m.to));
     const { layout } = getStoredLayout(database);
+    // What a new sermon is found again by if it is moved before it is analysed
+    const contents = row || found.online ? null : await md5(path.join(root, documentPath));
 
     const written = await library.runOperation({
       kind: 'file',
@@ -381,30 +251,8 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
         ...innermostFirst(entryFolders).map((folder) => ({ op: 'removeFolder', path: folder })),
       ],
       write: (svc) => {
-        const resolution = resolveStored(planned.document, layout);
-        let inSeries = seriesId;
-        let newSeries = null;
-        if (planned.seriesFolder && inSeries === null) {
-          const known = svc.queryOne('SELECT id FROM series WHERE folder_path = ?', [planned.seriesFolder]);
-          inSeries = known?.id ?? Number(svc.run('INSERT INTO series (name, folder_path, created_at) VALUES (?, ?, ?)',
-            [resolution.series.name, planned.seriesFolder, new Date().toISOString()]).lastInsertRowid);
-          if (!known) newSeries = inSeries;
-        }
-        // As the indexer writes a sermon it has read without Claude
-        const [values, metadata] = row
-          ? storedDocumentValues(row.title, row.preached_date, row.preached_location, row.additional_metadata)
-          : [{ date: null, location: null, title: null }, {}];
-        const { source, ...merged } = merge(resolution, values);
-        const columns = {
-          ...merged,
-          filepath: planned.document,
-          filename: baseName(planned.document),
-          series_id: inSeries,
-          series_order: resolution.order,
-          additional_metadata: JSON.stringify({
-            ...metadata, preached_document: { date: values.date, location: values.location }, preached_source: source,
-          }),
-        };
+        const { id: inSeries, made: newSeries } = seriesFor(svc, planned.seriesFolder, seriesId);
+        const columns = placedColumns(row, planned.document, inSeries, layout, contents);
         let id;
         let before = null;
         if (row) {
@@ -439,17 +287,6 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     return { undoId, sermonId: written.id, title, document: planned.document };
   }
 
-  /** Put a series in date order. The filing stands if that fails: the next index run does it */
-  function orderSeries(folder) {
-    if (!folder) return;
-    try {
-      const member = database.queryOne('SELECT s.id FROM sermons s JOIN series ON series.id = s.series_id WHERE series.folder_path = ?', [folder]);
-      if (member) orderSeriesOf(database, member.id);
-    } catch (error) {
-      console.error('[inbox] Could not put the series in order:', error);
-    }
-  }
-
   /** Take a filing back: the files to where they were in the inbox, and the sermon as it was (or gone, if it was new) */
   async function undo(undoId) {
     const filed = undoable.get(undoId);
@@ -457,6 +294,12 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     const { id, before, newSeries, moves, made, entryFolders, seriesFolder } = filed;
     const current = database.queryOne('SELECT filepath FROM sermons WHERE id = ?', [id]);
     if (current?.filepath !== moves[0].to) throw new Error('The sermon has been moved or deleted since, so this can’t be undone');
+    if (moves.length > 1) {
+      const put = new Set(moves.map((m) => m.to.normalize('NFC')));
+      const folder = parentOf(moves[0].to);
+      const added = (await readFolder(path.join(filed.root, folder))).files.find((name) => !put.has(`${folder}/${name}`.normalize('NFC')));
+      if (added) throw new Error(`“${added}” was added to its folder since, so this can’t be undone`);
+    }
     await library.runOperation({
       kind: 'unfile',
       steps: [

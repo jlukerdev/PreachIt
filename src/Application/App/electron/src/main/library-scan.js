@@ -30,8 +30,8 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const crypto = require('node:crypto');
 const layoutRules = require('./library-layout');
+const { md5, storedHashes } = require('./library/moved');
 
 const LIST_LIMIT = 50;
 
@@ -67,20 +67,10 @@ function storedMicros(value) {
   return seconds * 1e6 + Number((m[7] || '').padEnd(6, '0'));
 }
 
-function md5(file) {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('md5');
-    fs.createReadStream(file)
-      .on('error', reject)
-      .on('data', (chunk) => hash.update(chunk))
-      .on('end', () => resolve(hash.digest('hex')));
-  });
-}
-
 /**
  * Compare the folder with the sermons indexed from it.
  * @param {string} root the sermon folder
- * @param {Array<{filepath: string, file_hash: string|null, last_modified: string|null, archived: number|boolean}>} sermons
+ * @param {Array<{filepath: string, file_hash: string|null, last_modified: string|null, archived: number|boolean, additional_metadata?: string|null}>} sermons
  * @param {(stored: string) => string|null} resolve stored path → absolute (DatabaseService.resolveDocumentPath)
  * @param {{claude?: boolean, layout?: object}} [options] claude: the next run
  *   analyses with Claude; layout: the library's stored layout (default: markers)
@@ -162,8 +152,9 @@ async function compareWithIndex(root, sermons, resolve, { claude = false, layout
 
 /**
  * The inbox documents the next run finds missing sermons again by, moved
- * back there to be filed again: as the indexer's _adopt_into_inbox, one
- * sermon and one document with the same contents.
+ * back there to be filed again: one sermon and one document with the same
+ * contents. (The indexer's _follow_moves also finds one that was edited there,
+ * which takes reading every document's text; here it is only missing.)
  */
 async function movedToInbox(root, missing, byPath) {
   const documents = new Map(); // hash -> stored paths
@@ -177,8 +168,8 @@ async function movedToInbox(root, missing, byPath) {
     }
   }
   return missing
-    .filter((s) => s.file_hash && missing.filter((other) => other.file_hash === s.file_hash).length === 1)
-    .map((s) => documents.get(s.file_hash) ?? [])
+    .filter((s) => !missing.some((other) => other !== s && storedHashes(other).some((h) => storedHashes(s).includes(h))))
+    .map((s) => storedHashes(s).flatMap((h) => documents.get(h) ?? []))
     .filter((paths) => paths.length === 1)
     .map(([relative]) => relative);
 }

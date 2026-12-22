@@ -399,6 +399,16 @@ def inbox_documents(root) -> List[Path]:
     return found
 
 
+def every_document(root) -> List[Path]:
+    """Every sermon document under a library's folders that aren't hidden, whether or not a run reads it."""
+    root = Path(root)
+    found = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        found += [Path(folder) / name for name in sorted(_regular_files(Path(folder), files)) if is_document_name(name)]
+    return found
+
+
 def same_name(text: str) -> str:
     """
     A name or path as compared: in any case, and with accents composed or

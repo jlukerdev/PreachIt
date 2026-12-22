@@ -17,8 +17,8 @@ const entry = (name: string, more: Partial<InboxEntry> = {}): InboxEntry => ({
   id: `Inbox/${name}`, name, folder: false, documents: [name], sermon: name, files: [name], problem: null, ...more,
 });
 const suggestion = (more: Partial<InboxSuggestion> = {}): InboxSuggestion => ({
-  document: 'Grace.docx', known: false, archived: false, title: 'Grace', date: '2025-03-09', location: 'OGBC', seriesId: null,
-  series: [{ id: 7, name: 'Ephesians', year: 2024, nextPart: 6 }, { id: 8, name: 'Easter', year: 2025, nextPart: null }], ...more,
+  document: 'Grace.docx', known: false, archived: false, editedFrom: null, title: 'Grace', date: '2025-03-09', location: 'OGBC', seriesId: null,
+  series: [{ id: 7, name: 'Ephesians', year: 2024, numbered: true, nextPart: 6 }, { id: 8, name: 'Easter', year: 2025, numbered: false, nextPart: null }], ...more,
 });
 
 let entries: InboxEntry[] = [];
@@ -49,7 +49,11 @@ const api = {
     undo: vi.fn(async () => ok(null)),
     show: vi.fn(async () => ok(null)),
   },
-  v2: { listLocations: vi.fn(async () => ok([{ name: 'OGBC', count: 3, lastPreached: null }])) },
+  v2: {
+    // (where the filed sermon is by now)
+    sermonDetail: vi.fn(async (): Promise<unknown> => ok({ filepath: '2025/Grace.docx' })),
+    listLocations: vi.fn(async () => ok([{ name: 'OGBC', count: 3, lastPreached: null }])),
+  },
 };
 
 beforeEach(async () => {
@@ -129,6 +133,12 @@ describe('the form', () => {
     await screen.findByText('2025/Mercy.docx');
   });
 
+  it('says which sermon an edited document is taken for', async () => {
+    suggested = suggestion({ known: true, editedFrom: { title: 'Old Grace', document: '2024/Old Grace.docx' } });
+    await open();
+    await screen.findByText(/mostly that of “Old Grace”, whose document \(2024\/Old Grace.docx\) is gone/);
+  });
+
   it('needs a date, and shows why a place is refused', async () => {
     suggested = suggestion({ date: null });
     await open();
@@ -154,7 +164,7 @@ describe('the form', () => {
     suggested = suggestion({ seriesId: 7 });
     await open();
     await fireEvent.input(await screen.findByLabelText('Title'), { target: { value: 'Typed' } });
-    suggested = suggestion({ title: 'Other', series: [{ id: 7, name: 'Ephesians', year: 2024, nextPart: 7 }] });
+    suggested = suggestion({ title: 'Other', series: [{ id: 7, name: 'Ephesians', year: 2024, numbered: true, nextPart: 7 }] });
     invalidate();
     await waitFor(() => expect(lastAsked()).toMatchObject({ title: 'Typed', series: { id: 7 }, part: 7 }));
   });
@@ -215,6 +225,13 @@ describe('filing', () => {
     await file();
     await vi.advanceTimersByTimeAsync(READ_AFTER_MS);
     expect(api.startIndexer.mock.lastCall?.[0]).toMatchObject({ onlyDocuments: ['2025/Grace.docx'], enableClaudeIntegration: false });
+  });
+
+  it('reads it where it is by then, and not one deleted since', async () => {
+    await file();
+    api.v2.sermonDetail.mockResolvedValueOnce(ok({ filepath: '2026/Moved.docx' }));
+    await vi.advanceTimersByTimeAsync(READ_AFTER_MS);
+    expect(api.startIndexer.mock.lastCall?.[0]).toMatchObject({ onlyDocuments: ['2026/Moved.docx'] });
   });
 
   it('Undo takes it back, and nothing is read', async () => {

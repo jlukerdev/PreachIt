@@ -19,12 +19,18 @@ import type {
   IndexerComplete,
   IndexerOptions,
   IpcResult,
+  ExtraFiles,
+  ExtrasOf,
   InboxDestination,
   InboxFiled,
   InboxList,
   InboxRequest,
   InboxSuggestion,
   LibraryChanges,
+  MoveDestination,
+  MoveForm,
+  MoveRequest,
+  SeriesRename,
   LibraryBackups,
   LibraryFolderInfo,
   LibraryInfo,
@@ -102,6 +108,20 @@ interface ElectronAPI {
     undo(undoId: string): Promise<IpcResult<null>>;
     /** open the Inbox folder in Finder or Explorer */
     show(): Promise<IpcResult<null>>;
+  };
+  files: {
+    ofSermon(sermonId: number): Promise<IpcResult<ExtraFiles>>;
+    ofSeries(seriesId: number): Promise<IpcResult<ExtraFiles>>;
+    /** false when the user was asked first and decided against it */
+    open(kind: ExtrasOf, id: number, name: string): Promise<IpcResult<boolean>>;
+    reveal(kind: ExtrasOf, id: number, name: string): Promise<IpcResult<null>>;
+    /** choose files in a dialog and copy them in; null when none were chosen */
+    addToSermon(sermonId: number): Promise<IpcResult<{ document: string; added: number } | null>>;
+    moveForm(sermonId: number): Promise<IpcResult<MoveForm>>;
+    moveDestination(request: MoveRequest): Promise<IpcResult<MoveDestination>>;
+    moveSermon(request: MoveRequest): Promise<IpcResult<{ document: string }>>;
+    renameDestination(seriesId: number, name: string): Promise<IpcResult<SeriesRename>>;
+    renameSeries(seriesId: number, name: string): Promise<IpcResult<{ name: string }>>;
   };
   chat: {
     send(payload: { conversationId?: string | null; question: string }): Promise<IpcResult<{ conversationId: string }> & { reason?: 'off' | 'claude-off' | 'no-key' }>;
@@ -234,6 +254,19 @@ export const inboxApi = {
   file: (request: InboxRequest) => unwrap(bridge().inbox.file(plain(request))),
   undo: (undoId: string) => unwrap(bridge().inbox.undo(undoId)),
   show: () => unwrap(bridge().inbox.show()),
+};
+
+/** Filed sermons of a managed library: their extra files, moving one, renaming a series */
+export const filesApi = {
+  list: (kind: ExtrasOf, id: number) => unwrap(kind === 'sermon' ? bridge().files.ofSermon(id) : bridge().files.ofSeries(id)),
+  open: (kind: ExtrasOf, id: number, name: string) => unwrap(bridge().files.open(kind, id, name)),
+  reveal: (kind: ExtrasOf, id: number, name: string) => unwrap(bridge().files.reveal(kind, id, name)),
+  addToSermon: (sermonId: number) => unwrap(bridge().files.addToSermon(sermonId)),
+  moveForm: (sermonId: number) => unwrap(bridge().files.moveForm(sermonId)),
+  moveDestination: (request: MoveRequest) => unwrap(bridge().files.moveDestination(plain(request))),
+  moveSermon: (request: MoveRequest) => unwrap(bridge().files.moveSermon(plain(request))),
+  renameDestination: (seriesId: number, name: string) => unwrap(bridge().files.renameDestination(seriesId, name)),
+  renameSeries: (seriesId: number, name: string) => unwrap(bridge().files.renameSeries(seriesId, name)),
 };
 
 /** Ask your library: stored chats (send and stop go through bridge().chat, for their reason) */

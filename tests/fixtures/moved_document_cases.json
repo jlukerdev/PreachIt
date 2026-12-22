@@ -1,0 +1,41 @@
+{
+  "comment": "Whether a document's text is a sermon's that was edited: moved_documents.py (Python) and library/moved.js (JS) must agree. runs: words in runs of four",
+  "cases": [
+    {
+      "name": "the same text",
+      "stored": "the cat sat on the mat while the preacher read from the letter to the church at ephesus about grace and mercy and the hope that we have in christ who loved us before the world began",
+      "document": "the cat sat on the mat while the preacher read from the letter to the church at ephesus about grace and mercy and the hope that we have in christ who loved us before the world began",
+      "same": true
+    },
+    {
+      "name": "case, punctuation and line breaks don't count",
+      "stored": "the cat sat on the mat while the preacher read from the letter to the church at ephesus about grace and mercy and the hope that we have in christ who loved us before the world began",
+      "document": "THE CAT SAT ON THE MAT,\nWHILE THE PREACHER READ FROM THE LETTER TO THE CHURCH AT EPHESUS ABOUT GRACE AND MERCY AND THE HOPE THAT WE HAVE IN CHRIST WHO LOVED US BEFORE THE WORLD BEGAN.",
+      "same": true
+    },
+    {
+      "name": "a sentence added",
+      "stored": "the cat sat on the mat while the preacher read from the letter to the church at ephesus about grace and mercy and the hope that we have in christ who loved us before the world began",
+      "document": "the cat sat on the mat while the preacher read from the letter to the church at ephesus about grace and mercy and the hope that we have in christ who loved us before the world began and so we give thanks to him today",
+      "same": true
+    },
+    {
+      "name": "mostly rewritten",
+      "stored": "the cat sat on the mat while the preacher read from the letter to the church at ephesus about grace and mercy and the hope that we have in christ who loved us before the world began",
+      "document": "the cat sat on the mat while the preacher read from the lett something else entirely follows here with words that were never in the first one and go on for quite some time more",
+      "same": false
+    },
+    {
+      "name": "too short to say",
+      "stored": "grace and peace to you",
+      "document": "grace and peace to you",
+      "same": false
+    },
+    {
+      "name": "other letters",
+      "stored": "né là où ἡ χάρις cat sat on ἡ χάρις mat while ἡ χάρις preacher read from ἡ χάρις letter to ἡ χάρις church at ephesus about grace and mercy and ἡ χάρις hope that we have in christ who loved us before ἡ χάρις world began",
+      "document": "Né LÀ OÙ ἡ χάρις cat sat on ἡ χάρις mat while ἡ χάρις preacher read from ἡ χάρις letter to ἡ χάρις church at ephesus about grace and mercy and ἡ χάρις hope that we have in christ who loved us before ἡ χάρις world began",
+      "same": true
+    }
+  ]
+}
