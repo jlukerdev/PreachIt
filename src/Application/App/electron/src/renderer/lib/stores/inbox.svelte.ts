@@ -18,6 +18,10 @@ export const inbox = $state({
   aside: false,
   /** a filing, a setting aside or an undo is under way */
   filing: false,
+  /** sermons filed that the indexer is still to read, by id: one can be moved meanwhile */
+  waiting: [] as number[],
+  /** the library folder they were filed in: only there are they read */
+  waitingIn: null as string | null,
 });
 
 let request = 0;
@@ -50,8 +54,6 @@ async function read(mine: number): Promise<void> {
 export const READ_AFTER_MS = 10_000;
 /** How long until it looks again when it can't yet */
 const RETRY_MS = 2_000;
-let waiting: number[] = []; // ids: one can be moved meanwhile
-let waitingIn: string | null = null; // the library they were filed in
 let timer: ReturnType<typeof setTimeout> | undefined;
 // The toasts that offer Undo: one stays open while it is hovered or focused
 const offers = new Set<number>();
@@ -63,16 +65,16 @@ function readSoon(after = READ_AFTER_MS) {
 }
 
 async function readFiled() {
-  if (!waiting.length) return;
+  if (!inbox.waiting.length) return;
   if (indexer.running || inbox.filing || undoOffered()) {
     readSoon(RETRY_MS);
     return;
   }
   offers.clear();
-  const ids = waiting;
-  waiting = [];
+  const ids = inbox.waiting;
+  inbox.waiting = [];
   // If it can't start, they stay "not analyzed yet" for the next run
-  if (app.library?.folder !== waitingIn) return;
+  if (app.library?.folder !== inbox.waitingIn) return;
   const details = await Promise.all(ids.map((id) => db.sermonDetail(id).catch(() => null)));
   const documents = details.flatMap((detail) => (detail ? [detail.filepath] : []));
   if (documents.length) await startIndexing('normal', { onlyDocuments: documents });
@@ -92,11 +94,11 @@ async function change<T>(action: () => Promise<T>): Promise<T> {
 /** File an entry, offer Undo, and have the indexer read it. Throws why not. */
 export async function fileSermon(form: InboxRequest): Promise<InboxFiled> {
   const filed = await change(() => inboxApi.file(form));
-  if (waitingIn !== app.library?.folder) waiting = [];
-  waitingIn = app.library?.folder ?? null;
-  waiting.push(filed.sermonId);
+  if (inbox.waitingIn !== app.library?.folder) inbox.waiting = [];
+  inbox.waitingIn = app.library?.folder ?? null;
+  inbox.waiting.push(filed.sermonId);
   readSoon();
-  offers.add(toast.success(`Filed “${filed.title}” in ${filed.document.slice(0, filed.document.lastIndexOf('/'))}`, {
+  offers.add(toast.success(`Filed “${filed.title}” in ${filed.document.slice(0, filed.document.lastIndexOf('/'))}. Indexing starts in a few seconds.`, {
     label: 'Undo',
     run: () => undoFiling(filed),
   }));
@@ -110,7 +112,7 @@ export async function setAside(entry: InboxEntry): Promise<void> {
 }
 
 async function undoFiling(filed: InboxFiled): Promise<void> {
-  if (await takeBack(filed.undoId, filed.title)) waiting = waiting.filter((id) => id !== filed.sermonId);
+  if (await takeBack(filed.undoId, filed.title)) inbox.waiting = inbox.waiting.filter((id) => id !== filed.sermonId);
 }
 
 /** Whether it is back in the Inbox */

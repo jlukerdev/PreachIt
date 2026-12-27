@@ -8,7 +8,7 @@ import { ipcLike } from './helpers';
 
 const row = (id: number, date: string, planned: boolean) => ({
   id, title: `Sermon ${id}`, filename: `s${id}.docx`, preachedDate: date, year: Number(date.slice(0, 4)), preachedLocation: null,
-  seriesId: null, seriesName: null, seriesOrder: null, archived: false, planned, edited: false, editedFields: [],
+  seriesId: null, seriesName: null, seriesOrder: null, archived: false, planned, edited: true, editedFields: [],
   mainTexts: [], topics: [], bookIds: [],
 });
 let rows = [row(1, '2024-01-07', false), row(2, '2099-01-04', true)];
@@ -34,10 +34,12 @@ async function open(hash: string) {
 }
 
 describe('the Preached / Planned menu', () => {
-  it('takes a link’s choice, and marks planned sermons', async () => {
+  it('takes a link’s choice, and the rows carry no Planned or Edited label', async () => {
     await open('#/sermons?when=planned');
     expect(await screen.findByText('Sermon 2')).toBeTruthy();
     expect(screen.queryByText('Sermon 1')).toBeNull();
+    const cells = screen.getByText('Sermon 2').closest('tr, [role="row"]')!;
+    expect(cells.textContent).not.toMatch(/Planned|Edited/);
     expect((screen.getByLabelText('Preached or planned') as HTMLSelectElement).value).toBe('planned');
   });
 

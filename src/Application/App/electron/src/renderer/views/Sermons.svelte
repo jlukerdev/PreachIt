@@ -277,9 +277,7 @@
                 {:else if column.key === 'title'}
                   <span class="title-cell">
                     <span class="title">{row.title || row.filename}</span>
-                    {#if row.planned}<Badge kind="info" title="Its date is still to come">Planned</Badge>{/if}
                     {#if row.archived}<Badge kind="warning">Archived</Badge>{/if}
-                    {#if row.edited}<Badge kind="accent" title="Edited in Preach It">Edited</Badge>{/if}
                   </span>
                 {:else if column.key === 'mainText'}
                   <span class="scripture">{row.mainTexts.join('; ')}</span>

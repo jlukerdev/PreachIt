@@ -55,9 +55,14 @@ Sermon Library/
 - **Set aside.** For anything in the Inbox that shouldn't become a sermon, such as scans of handwritten notes, **Set aside** moves it to the `Set Aside` folder in your library. Nothing in that folder is read, indexed or sent to Claude, and you can also put files there yourself. **Undo** puts it back. A sermon that is already in your library has to be deleted from it first.
 - **Extra files.** Slides, handouts and other files are listed with their sermon or series, and can be opened and added there.
 - **Moving and renaming.** Move a sermon to another year or series, or rename a series, and its files follow.
-- **Planned sermons.** A sermon dated after today is marked **Planned** and listed under Upcoming on Overview. It isn't counted as preached until its day. This works in older libraries too.
+- **Planned sermons.** A sermon dated after today is marked **Planned** in its details and listed under Upcoming on Overview. It isn't counted as preached until its day. This works in older libraries too.
 - **Backups.** A library in the new structure keeps its last 10 database backups in `.preachit/backups`, and one can be restored in Settings → Library. They hold the database, not your documents.
 - **One library folder.** The database is always in the library folder, so there is no separate database setting.
+
+## 3.0.1
+
+- **The Inbox says what happens after filing.** The form, the message after filing and a notice in the Inbox say that indexing starts automatically.
+- **A quieter Sermons list.** The Edited and Planned labels are gone from the list. They are still in a sermon's details, and the list can still be filtered to planned sermons.
 
 ## Good to know
 

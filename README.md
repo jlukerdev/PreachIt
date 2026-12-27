@@ -1,6 +1,6 @@
 # Preach It
 
-Preach It is a desktop app (Electron) for browsing, searching and managing a personal library of sermon Word documents. A Python indexer reads a folder of `.docx` files and builds a SQLite database; the app reads that database directly. Current version: 3.0.0.
+Preach It is a desktop app (Electron) for browsing, searching and managing a personal library of sermon Word documents. A Python indexer reads a folder of `.docx` files and builds a SQLite database; the app reads that database directly. Current version: 3.0.1.
 
 ## What it does
 

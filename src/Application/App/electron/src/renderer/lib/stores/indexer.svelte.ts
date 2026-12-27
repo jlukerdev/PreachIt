@@ -105,6 +105,8 @@ export const indexer = $state({
   /** why the last run failed, in a few words */
   failure: null as string | null,
   lines: [] as LogLine[],
+  /** how many sermons the run reads, when it reads just those filed from the Inbox; else 0 */
+  filed: 0,
   /** the run is a topic consolidation step rather than indexing */
   topicStep: null as TopicStep | null,
   /** what the last topic step reported (its end event's data) */
@@ -139,6 +141,7 @@ function handleLine(line: string, stream: 'stdout' | 'stderr') {
 
 function beginRun(upgrade: boolean, topicStep: TopicStep | null = null) {
   indexer.running = true;
+  indexer.filed = 0;
   indexer.topicStep = topicStep;
   if (topicStep) indexer.topicResult = null;
   indexer.upgrading = upgrade;
@@ -318,6 +321,7 @@ export async function startIndexing(
 
   indexer.mode = mode;
   beginRun(false);
+  indexer.filed = onlyDocuments?.length ?? 0;
   addLine(onlyDocuments ? `Reading ${plural(onlyDocuments.length, 'filed sermon')}` : `Starting: ${INDEX_MODES.find((m) => m.value === mode)?.label ?? mode}`, 'info');
   try {
     await check(

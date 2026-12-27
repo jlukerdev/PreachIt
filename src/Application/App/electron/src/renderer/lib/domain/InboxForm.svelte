@@ -151,6 +151,13 @@
     indexer.running ? EDIT_BLOCKED_REASON : entry.problem === 'open' ? 'Close the document in Word first' : undefined,
   );
 
+  // A document that is in the library already, unchanged, isn't analyzed again
+  const afterwards = $derived(
+    app.config?.enableClaudeIntegration && app.config.hasApiKey && (!known || editedFrom)
+      ? 'Indexing starts automatically after filing, and Claude analyzes the sermon.'
+      : 'Indexing starts automatically after filing.',
+  );
+
   let saving = $state(false);
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -221,7 +228,7 @@
       <Button type="submit" variant="primary" icon={FolderInput} disabled={saving || !destination || !!blocked} title={blocked}>
         {saving ? 'Filing…' : 'File sermon'}
       </Button>
-      {#if blocked}<span class="note">{blocked}.</span>{/if}
+      <span class="note">{blocked ? `${blocked}.` : afterwards}</span>
     </div>
   {/if}
 </form>
