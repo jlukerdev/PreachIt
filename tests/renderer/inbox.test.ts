@@ -77,7 +77,7 @@ beforeEach(async () => {
     config: { sermonFolder: '/lib', databaseLocation: '/lib/sermon_index.db', enableClaudeIntegration: true, hasApiKey: true },
   });
   Object.assign(indexer, { running: false, status: 'idle', summary: null, mode: 'normal' });
-  Object.assign(inbox, { entries: [], loaded: false, error: null, filing: false });
+  Object.assign(inbox, { entries: [], loaded: false, error: null, filing: false, waiting: [], waitingIn: null });
   await initIndexer();
 });
 afterEach(() => vi.useRealTimers());
@@ -245,7 +245,7 @@ describe('filing', () => {
   it('files, leaves the list, and reads just that sermon a little later', async () => {
     await file();
     expect(inbox.entries).toEqual([]);
-    expect(toasts.map((t) => [t.message, t.action?.label])).toEqual([['Filed “Grace” in 2025', 'Undo']]);
+    expect(toasts.map((t) => [t.message, t.action?.label])).toEqual([['Filed “Grace” in 2025. Indexing starts in a few seconds.', 'Undo']]);
     expect(api.startIndexer).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(READ_AFTER_MS);
     expect(api.startIndexer).toHaveBeenCalledTimes(1);
@@ -254,6 +254,42 @@ describe('filing', () => {
     complete({ code: 0, signal: null, migrateOnly: false });
     await vi.advanceTimersByTimeAsync(0);
     expect(toasts.at(-1)?.message).toMatch(/1 filed sermon couldn’t be analyzed/);
+  });
+
+  it('says that indexing starts by itself, before filing, while it waits and while it runs', async () => {
+    await open();
+    await screen.findByText('Indexing starts automatically after filing, and Claude analyzes the sermon.');
+    await screen.findByText('2025/Grace.docx');
+    vi.useFakeTimers();
+    await fireEvent.click(fileButton());
+    await vi.advanceTimersByTimeAsync(0);
+    screen.getByText('1 filed sermon waiting to be indexed');
+    await vi.advanceTimersByTimeAsync(READ_AFTER_MS);
+    screen.getByText('Indexing 1 filed sermon…');
+    complete({ code: 0, signal: null, migrateOnly: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.queryByText(/filed sermon/)).toBeNull();
+  });
+
+  it('says nothing is waiting in another library opened meanwhile, where it isn’t read', async () => {
+    await file();
+    screen.getByText('1 filed sermon waiting to be indexed');
+    app.library = { ...app.library!, folder: '/other' };
+    await vi.advanceTimersByTimeAsync(0);
+    expect(screen.queryByText(/waiting to be indexed/)).toBeNull();
+    await vi.advanceTimersByTimeAsync(READ_AFTER_MS);
+    expect(api.startIndexer).not.toHaveBeenCalled();
+  });
+
+  it('promises no analysis without Claude, or of a sermon it has already', async () => {
+    suggested = suggestion({ known: true });
+    await open();
+    await screen.findByText('Indexing starts automatically after filing.');
+    cleanup();
+    suggested = suggestion();
+    app.config = { ...app.config!, hasApiKey: false };
+    await open();
+    await screen.findByText('Indexing starts automatically after filing.');
   });
 
   it('without an API key it is read without Claude, not refused', async () => {

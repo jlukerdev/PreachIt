@@ -14,6 +14,7 @@
   import InboxIcon from '@lucide/svelte/icons/inbox';
   import TopBar from '../lib/shell/TopBar.svelte';
   import Button from '../lib/components/Button.svelte';
+  import InlineAlert from '../lib/components/InlineAlert.svelte';
   import EmptyState from '../lib/components/EmptyState.svelte';
   import LoadError from '../lib/components/LoadError.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
@@ -112,6 +113,15 @@
           The Inbox needs a library in the new structure, where Preach It keeps the files in order. This one has the older structure.
         </EmptyState>
       {:else}
+        {#if inbox.waiting.length && inbox.waitingIn === app.library?.folder}
+          <InlineAlert live title={`${plural(inbox.waiting.length, 'filed sermon')} waiting to be indexed`}>
+            {indexer.running ? 'Indexing starts automatically when the current run finishes.' : 'Indexing starts automatically in a few seconds.'}
+          </InlineAlert>
+        {:else if indexer.running && indexer.filed}
+          <InlineAlert live title={`Indexing ${plural(indexer.filed, 'filed sermon')}…`}>
+            You can keep working. The <a href="#/indexing">Indexing page</a> shows the progress.
+          </InlineAlert>
+        {/if}
         {#if inbox.error}<LoadError title="Couldn’t read the Inbox" message={inbox.error} stale={inbox.loaded} />{/if}
         {#if !inbox.loaded && !inbox.error}
           <div aria-busy="true"><Skeleton lines={4} height="40px" /></div>
