@@ -79,4 +79,4 @@ Releases are automated. `main` is the mainline branch and `release` carries rele
 
 - [`docs/roadmap.md`](docs/roadmap.md): what is planned next.
 - [`docs/onboarding-design.md`](docs/onboarding-design.md): the design for new-user onboarding, partly delivered by the library layout.
-- [`CLAUDE.md`](CLAUDE.md): architecture notes and commands for working in the code (written for Claude Code, useful to anyone).
+- [`CLAUDE.md`](CLAUDE.md): the workflow, commands and rules for working in the code (written for Claude Code, useful to anyone).
