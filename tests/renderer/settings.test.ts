@@ -20,7 +20,7 @@ function config(overrides: Partial<AppConfig> = {}): AppConfig {
     hasApiKey: true, apiKeyHint: '1234', apiKeyStorage: 'keychain', apiKeyUnreadable: false,
     sermonFolder: '/Users/me/Sermons', databaseLocation: '/Users/me/.sermon-index/sermon_index.db',
     lastIndexTime: null, version: '1.0.0', enableClaudeIntegration: true, claudeModel: 'claude-haiku-4-5',
-    theme: 'dark', setupComplete: true, enableChat: false, chatModel: 'claude-opus-5-5',
+    sermonTemplate: '', theme: 'dark', setupComplete: true, enableChat: false, chatModel: 'claude-opus-5-5',
     examineModel: 'claude-haiku-5-5',
     ...overrides,
   };
@@ -40,6 +40,11 @@ const api = {
     isConnected: vi.fn(async () => true),
     schemaStatus: vi.fn(async () => ({ success: true, data: { version: 9, required: 9, needsUpgrade: false, newerThanApp: false } })),
     lastIndexed: vi.fn(async () => ({ success: true, data: null })),
+  },
+  template: {
+    choose: vi.fn(async (): Promise<unknown> => ({ success: true, data: { ...app.config, sermonTemplate: '/Users/me/Sermon.dotx' } })),
+    clear: vi.fn(async () => ({ success: true, data: { ...app.config, sermonTemplate: '' } })),
+    show: vi.fn(async () => ({ success: true, data: null })),
   },
   libraryBackups: vi.fn(async (): Promise<unknown> => ({ success: true, data: { available: false, backups: [] } })),
   restoreBackup: vi.fn(async (_id: string): Promise<unknown> => ({ success: true, data: { problems: [] } })),
@@ -229,5 +234,26 @@ describe('Library backups', () => {
     settleConfirm(true);
     await waitFor(() => expect(api.restoreBackup).toHaveBeenCalledWith('b1'));
     api.libraryBackups.mockResolvedValue({ success: true, data: { available: false, backups: [] } });
+  });
+});
+
+describe('the template for new sermons', () => {
+  it('is chosen, shown and cleared, in a managed library only', async () => {
+    await goTo('#/settings/library');
+    render(Settings, { active: true });
+    expect(screen.queryByLabelText('Template')).toBeNull();
+    app.library = { kind: 'managed', folder: '/lib', problem: null, inboxRecreated: false };
+    const field = (await screen.findByLabelText('Template')) as HTMLInputElement;
+    expect(field.value).toBe('');
+    const choose = screen.getAllByRole('button', { name: 'Choose…' }).at(-1)!;
+    api.template.choose.mockResolvedValueOnce({ success: true, data: null }); // cancelled
+    await fireEvent.click(choose);
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+    await fireEvent.click(choose);
+    await waitFor(() => expect(field.value).toBe('/Users/me/Sermon.dotx'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Reveal in Finder' }));
+    expect(api.template.show).toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(field.value).toBe(''));
   });
 });

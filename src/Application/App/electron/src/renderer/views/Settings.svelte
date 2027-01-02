@@ -29,15 +29,16 @@
   import ShortcutsDialog from '../lib/shell/ShortcutsDialog.svelte';
   import TopicSettings from './TopicSettings.svelte';
   import LocationSettings from './LocationSettings.svelte';
-  import { bridge, chats, db } from '../lib/api';
+  import { bridge, chats, db, templateApi } from '../lib/api';
   import { chatOffMessage, chatStatus } from '../lib/chat';
   import { adoptConfig, app, canQuery, updateConfig } from '../lib/stores/app.svelte';
   import { href, navigate, route } from '../lib/router.svelte';
   import { indexer } from '../lib/stores/indexer.svelte';
   import { toast } from '../lib/stores/toasts.svelte';
   import { confirm } from '../lib/stores/dialogs.svelte';
-  import { plural } from '../lib/format';
+  import { plural, revealLabel } from '../lib/format';
   import { chooseLibraryFolder, type ChosenLibrary } from '../lib/library-folder';
+  import { chooseTemplate, clearTemplate } from '../lib/stores/inbox.svelte';
   import { migration, organizeFolder } from '../lib/stores/migration.svelte';
   import { settingsPage, SETTINGS_TABS, type SettingsSubpage, type SettingsTab } from '../lib/settings-tabs';
   import type { ClaudeModel, ConfigChanges, LocationVocabulary, Theme, TopicVocabulary } from '../lib/types';
@@ -105,6 +106,15 @@
     const folder = await bridge().selectFolder('Choose your sermon folder');
     if (!folder || folder === config?.sermonFolder) return;
     await save({ sermonFolder: folder }, 'Sermon folder saved');
+  }
+
+  // ---- Library: the template new sermons start from
+  async function onTemplate(action: () => Promise<unknown>, message?: string) {
+    try {
+      if ((await action()) !== false && message) toast.success(message);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
   }
 
   // ---- Library: the summaries of topics and locations (their pages are subpages)
@@ -395,6 +405,22 @@
       </InlineAlert>
     {/if}
   </Card>
+
+  {#if app.library?.kind === 'managed'}
+    <Card title="New sermons" id="new-sermons" description="“New Sermon” in the Inbox makes a copy of this Word file.">
+      <TextField label="Template" value={config!.sermonTemplate} readonly placeholder="No template chosen" mono hint="A Word document (.docx) or template (.dotx). Your changes to it are in the next sermon you start. Each computer has its own setting.">
+        {#snippet trailing()}
+          <Button icon={FolderOpen} onclick={() => onTemplate(chooseTemplate, 'Template saved')}>Choose…</Button>
+        {/snippet}
+      </TextField>
+      {#if config!.sermonTemplate}
+        <div class="row-actions">
+          <Button variant="ghost" onclick={() => onTemplate(clearTemplate, 'Template cleared')}>Clear</Button>
+          <Button onclick={() => onTemplate(templateApi.show)}>{revealLabel(app.info?.platform)}</Button>
+        </div>
+      {/if}
+    </Card>
+  {/if}
 
   <Card title="Organize" id="organize" description="The names the library uses for topics and places.">
     <div class="setting">

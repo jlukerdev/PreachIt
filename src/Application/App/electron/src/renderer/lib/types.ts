@@ -99,6 +99,8 @@ export interface AppConfig {
   sermonFolder: string;
   /** in the library folder, except for a library from before the managed structure */
   databaseLocation: string;
+  /** the Word file new sermons start from ('': none chosen) */
+  sermonTemplate: string;
   lastIndexTime: string | null;
   version: string;
   enableClaudeIntegration: boolean;
@@ -439,6 +441,14 @@ export interface InboxDestination {
   renamed: boolean;
   /** the part number is in the file name (not when the title starts with a number itself) */
   numbered: boolean;
+}
+
+/** inbox:start */
+export interface InboxStarted {
+  /** what the new document is called in the Inbox */
+  name: string;
+  /** why it couldn't be opened, if it couldn't */
+  problem: string | null;
 }
 
 /** inbox:aside */

@@ -39,7 +39,12 @@ const api = {
     schemaStatus: vi.fn(async () => ok({ version: 9, required: 9, needsUpgrade: false, newerThanApp: false })),
     lastIndexed: vi.fn(async () => ok(null)),
   },
+  template: { choose: vi.fn(async (): Promise<unknown> => ok({ ...app.config, sermonTemplate: '/me/Sermon.dotx' })) },
   inbox: {
+    start: vi.fn(async (title: string): Promise<unknown> => {
+      entries = [...entries, entry(`${title}.docx`)];
+      return ok({ name: `${title}.docx`, problem: null });
+    }),
     list: vi.fn(async () => ok({ available: true, entries, aside })),
     suggest: vi.fn(async (_id: string, document: string) => ok({ ...suggested, document })),
     destination: vi.fn(async (r: InboxRequest): Promise<unknown> => ok({ document: `2025/${r.title}.docx`, extras: 0, renamed: false, numbered: !!r.part })),
@@ -364,5 +369,74 @@ describe('filing', () => {
     expect(toasts.map((t) => t.message)).toEqual(['Could not file it: Preach It is moving files']);
     expect(inbox.entries).toHaveLength(1);
     expect(fileButton().disabled).toBe(false);
+  });
+});
+
+describe('starting a new sermon', () => {
+  const create = () => screen.getByRole('button', { name: 'Create and open' }) as HTMLButtonElement;
+  async function begin() {
+    render(Inbox, { active: true });
+    await fireEvent.click(await screen.findByRole('button', { name: 'New Sermon' }));
+    await fireEvent.input(await screen.findByLabelText('Sermon name'), { target: { value: ' Hope ' } });
+  }
+
+  it('asks for a template the first time, then makes the document', async () => {
+    await begin();
+    expect(create().disabled).toBe(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Choose template…' }));
+    await screen.findByText('Sermon.dotx');
+    await fireEvent.click(create());
+    await screen.findByRole('button', { name: /^Hope.docx/ });
+    expect(api.inbox.start).toHaveBeenCalledWith('Hope');
+    await waitFor(() => expect(screen.queryByLabelText('Sermon name')).toBeNull());
+    expect(toasts.at(-1)?.message).toMatch(/“Hope.docx” is in the Inbox/);
+    expect(api.startIndexer).not.toHaveBeenCalled();
+  });
+
+  it('stays open with what went wrong, so another template can be chosen', async () => {
+    app.config!.sermonTemplate = '/me/Gone.docx';
+    api.inbox.start.mockResolvedValueOnce({ success: false, error: 'The template “Gone.docx” isn’t where it was.' });
+    await begin();
+    await fireEvent.click(create());
+    await screen.findByText(/isn’t where it was/);
+    await fireEvent.click(screen.getByRole('button', { name: 'Change…' }));
+    await waitFor(() => expect(screen.queryByText(/isn’t where it was/)).toBeNull());
+    expect((screen.getByLabelText('Sermon name') as HTMLInputElement).value).toBe(' Hope ');
+  });
+
+  it('says when the document is made but can’t be opened, and waits for the indexer', async () => {
+    app.config!.sermonTemplate = '/me/Sermon.docx';
+    indexer.running = true;
+    await begin();
+    expect(create().disabled).toBe(true);
+    indexer.running = false;
+    api.inbox.start.mockResolvedValueOnce(ok({ name: 'Hope.docx', problem: 'no application' }));
+    await waitFor(() => expect(create().disabled).toBe(false));
+    await fireEvent.click(create());
+    await waitFor(() => expect(toasts.at(-1)?.message).toMatch(/couldn’t be opened: no application/));
+  });
+
+  it('closed before the document is made: a failure is still told, and another opening is left alone', async () => {
+    app.config!.sermonTemplate = '/me/Sermon.docx';
+    const answers: Array<(value: unknown) => void> = [];
+    api.inbox.start.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    await begin();
+    await fireEvent.click(create());
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    answers[0]({ success: false, error: 'can’t be read' });
+    await waitFor(() => expect(toasts.at(-1)?.message).toMatch(/Could not start the sermon: can’t be read/));
+
+    const reopen = async () => {
+      await fireEvent.click(screen.getByRole('button', { name: 'New Sermon' }));
+      await fireEvent.input(await screen.findByLabelText('Sermon name'), { target: { value: 'Joy' } });
+    };
+    await reopen();
+    await fireEvent.click(create());
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await reopen();
+    answers[1](ok({ name: 'Joy.docx', problem: null }));
+    await waitFor(() => expect(toasts.at(-1)?.message).toMatch(/“Joy.docx” is in the Inbox/));
+    await waitFor(() => expect(create().disabled).toBe(false));
+    expect((screen.getByLabelText('Sermon name') as HTMLInputElement).value).toBe('Joy');
   });
 });
