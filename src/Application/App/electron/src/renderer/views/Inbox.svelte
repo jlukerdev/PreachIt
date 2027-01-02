@@ -1,5 +1,6 @@
 <!--
-  Inbox (#/inbox): the sermons waiting in the library's Inbox folder. Each
+  Inbox (#/inbox): the sermons waiting in the library's Inbox folder, and
+  starting a new one there from the template. Each
   opens a form that files it into the library; nothing is filed by itself.
   What isn't to be a sermon can be set aside, in a folder that isn't indexed.
 -->
@@ -7,6 +8,7 @@
   import { tick } from 'svelte';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import FilePlus from '@lucide/svelte/icons/file-plus';
   import FileIcon from '@lucide/svelte/icons/file';
   import FileText from '@lucide/svelte/icons/file-text';
   import Folder from '@lucide/svelte/icons/folder';
@@ -19,6 +21,7 @@
   import LoadError from '../lib/components/LoadError.svelte';
   import Skeleton from '../lib/components/Skeleton.svelte';
   import InboxForm from '../lib/domain/InboxForm.svelte';
+  import NewSermonDialog from '../lib/domain/NewSermonDialog.svelte';
   import LibraryState from './LibraryState.svelte';
   import { inboxApi } from '../lib/api';
   import { app } from '../lib/stores/app.svelte';
@@ -30,6 +33,8 @@
   import type { InboxEntry } from '../lib/types';
 
   let { active }: { active: boolean } = $props();
+
+  let starting = $state(false);
 
   // Files can arrive at any time while the page is open
   const CHECK_MS = 10_000;
@@ -99,10 +104,15 @@
 
 <div class="view">
   <TopBar title="Inbox" subtitle={inbox.loaded ? `${inbox.entries.length} waiting` : undefined}>
+    {#snippet lead()}
+      {#if hasInbox(app.library)}
+        <Button variant="primary" icon={FilePlus} disabled={!!app.library?.problem} onclick={() => (starting = true)}>New Sermon</Button>
+      {/if}
+    {/snippet}
     {#snippet actions()}
       {#if hasInbox(app.library)}
-        {#if inbox.aside}<Button variant="ghost" icon={FolderOpen} onclick={() => show('aside')}>Open Set Aside folder</Button>{/if}
         <Button icon={FolderOpen} onclick={() => show('inbox')}>Open Inbox folder</Button>
+        {#if inbox.aside}<Button variant="ghost" icon={FolderOpen} onclick={() => show('aside')}>Open Set Aside folder</Button>{/if}
       {/if}
     {/snippet}
   </TopBar>
@@ -127,7 +137,7 @@
           <div aria-busy="true"><Skeleton lines={4} height="40px" /></div>
         {:else if inbox.loaded && !inbox.entries.length}
           <EmptyState icon={InboxIcon} title="Nothing to file">
-            Put a sermon’s Word document in the Inbox folder, or a folder with the document and the files that go with it.
+            Start a new sermon, or put a sermon’s Word document in the Inbox folder, or a folder with the document and the files that go with it.
           </EmptyState>
         {:else}
           <ul class="entries">
@@ -164,6 +174,7 @@
     </div>
   </LibraryState>
 </div>
+<NewSermonDialog bind:open={starting} />
 
 <style>
   .view {

@@ -228,6 +228,8 @@ test('the library is one folder with its database in it; an older one keeps its 
     await config.update({ theme: 'dark', sermonFolder: path.resolve('/moved') });
     assert.deepEqual([onDisk(file).sermonFolder, onDisk(file).databaseLocation], [path.resolve('/moved'), database]);
     await assert.rejects(config.update({ databaseLocation: path.resolve('/x.db') }), /Unknown setting/);
+    // Chosen in a dialog in main, never named by the window
+    await assert.rejects(config.update({ sermonTemplate: path.resolve('/x.docx') }), /Unknown setting/);
 
     const folder = path.resolve('/Library');
     config.openLibrary(folder);

@@ -2,9 +2,9 @@
 // the indexer still has to read. Lives for the app's lifetime: the sidebar
 // counts the entries whichever view is showing.
 
-import { db, inboxApi } from '../api';
+import { db, inboxApi, templateApi } from '../api';
 import { hasInbox } from '../nav';
-import type { InboxEntry, InboxFiled, InboxRequest } from '../types';
+import type { AppConfig, InboxEntry, InboxFiled, InboxRequest } from '../types';
 import { app, invalidate } from './app.svelte';
 import { indexer, startIndexing } from './indexer.svelte';
 import { toast, toasts } from './toasts.svelte';
@@ -16,7 +16,7 @@ export const inbox = $state({
   error: null as string | null,
   /** there is a Set Aside folder */
   aside: false,
-  /** a filing, a setting aside or an undo is under way */
+  /** a start, a filing, a setting aside or an undo is under way */
   filing: false,
   /** sermons filed that the indexer is still to read, by id: one can be moved meanwhile */
   waiting: [] as number[],
@@ -90,6 +90,21 @@ async function change<T>(action: () => Promise<T>): Promise<T> {
     await refreshInbox();
   }
 }
+
+/** Make a new document in the Inbox from the template, which opens in Word. Throws why not. */
+export async function startSermon(title: string): Promise<void> {
+  const { name, problem } = await change(() => inboxApi.start(title));
+  if (problem) toast.warning(`“${name}” is in the Inbox, but couldn’t be opened: ${problem}`);
+  else toast.success(`“${name}” is in the Inbox and opening in Word`);
+}
+
+const saved = (config: AppConfig | null) => {
+  if (config) app.config = config;
+  return config !== null;
+};
+/** Choose the template new sermons start from, in a dialog. Whether one was chosen; throws why it can't be used. */
+export const chooseTemplate = async () => saved(await templateApi.choose());
+export const clearTemplate = async () => void saved(await templateApi.clear());
 
 /** File an entry, offer Undo, and have the indexer read it. Throws why not. */
 export async function fileSermon(form: InboxRequest): Promise<InboxFiled> {

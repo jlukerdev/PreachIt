@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * The inbox: what waits in it, what to suggest for each, and filing one into
+ * The inbox: starting a new document in it, what waits in it, what to suggest for each, and filing one into
  * the library, or setting it aside (or taking either back). An entry is a loose file or a folder
  * directly in the Inbox. A request names one by its path, which is always
  * looked up in the folder as it is now: nothing else can be filed.
@@ -14,15 +14,18 @@
  */
 
 const fsp = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { ASIDE_FOLDER, INBOX_FOLDER, YEAR_FOLDER, sameName, sermonInFolder } = require('../library-layout');
 const { getStoredLayout } = require('../db/layout-store');
+const { documentStem, withPlainExtension } = require('../sermon-files');
 const { isOpenInOffice } = require('./file-ops');
 const { baseName, documentName, inOrder, isArriving, isDocument, isIgnored, note, nothing, parentOf, readFolder } = require('./folder-files');
-const { freeName, planSermon } = require('./paths');
+const { clashes, cleanName, freeName, planSermon, MAX_NAME, MAX_PATH, MIN_NAME } = require('./paths');
 const { createPlacing, foldersToMake, fullDate, innermostFirst, seriesOption, setOverride, update, PLACE, VALUES } = require('./placing');
 const { md5 } = require('./moved');
+const { documentFrom } = require('./template');
 const { readDocumentText } = require('./document-text');
 const { dateFromText, fromFileName, hasNumber, matchSeries } = require('./suggestions');
 
@@ -149,6 +152,40 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     if (!entry.documents.includes(sermon)) throw new Error('That document isn’t in the Inbox any more');
     const stored = storedIn(entry);
     return { entry, folders, sermon, online: online.has(sermon), stored, documentPath: stored(sermon) };
+  }
+
+  // ----- a new document
+
+  /**
+   * Make a document in the inbox from the template, called what the user
+   * named the sermon, as far as a file can be. Returns {name, file}: what it
+   * is called, and where it is (absolute).
+   * @param {string} title
+   * @param {string} template absolute
+   */
+  async function start(title, template) {
+    const root = requireRoot();
+    if (!text(title)) throw new Error('Name the sermon');
+    const inbox = (await nameInRoot(root, INBOX_FOLDER)) ?? INBOX_FOLDER;
+    // Short enough for Word on Windows to open, as where it is filed is
+    const max = Math.max(MIN_NAME, Math.min(MAX_NAME, MAX_PATH - root.length - inbox.length - '//.docx'.length));
+    const wanted = cleanName(documentStem(withPlainExtension(text(title))), max);
+    if (!wanted) throw new Error('A file can’t have that name. Use some letters or numbers');
+    const contents = await documentFrom(template);
+    const taken = namesIn(root)(inbox).map(withPlainExtension);
+    const name = `${freeName(wanted, (stem) => taken.some((entry) => clashes(entry, stem)), max)}.docx`;
+    // By way of a file of its own: the document is new, so it has today's date, not the template's
+    const temporary = await fsp.mkdtemp(path.join(os.tmpdir(), 'preachit-new-'));
+    try {
+      const source = path.join(temporary, name);
+      await fsp.writeFile(source, contents);
+      await library.runOperation({ kind: 'start', steps: [{ op: 'copy', source, to: `${inbox}/${name}` }], write: () => null });
+    } finally {
+      // The document is made, or the reason it isn't is already thrown: a copy left behind is neither
+      await fsp.rm(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+        .catch((error) => console.error(`[inbox] Left ${temporary}: ${error.message}`));
+    }
+    return { name, file: path.join(root, inbox, name) };
   }
 
   // ----- what the library has
@@ -409,7 +446,7 @@ function createInbox({ database, library, dateOrder = () => 'MDY' }) {
     return path.join(root, read.inbox);
   }
 
-  return { list, suggest, destination, file, setAside, undo, folder };
+  return { list, start, suggest, destination, file, setAside, undo, folder };
 }
 
 module.exports = { createInbox };

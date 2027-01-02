@@ -25,6 +25,7 @@ import type {
   InboxList,
   InboxRequest,
   InboxSetAside,
+  InboxStarted,
   InboxSuggestion,
   LibraryChanges,
   MoveDestination,
@@ -121,6 +122,8 @@ interface ElectronAPI {
   onNavigateHistory(callback: (direction: 'back' | 'forward') => void): Unsubscribe;
   inbox: {
     list(): Promise<IpcResult<InboxList>>;
+    /** make a document in the Inbox from the template, and open it in Word */
+    start(title: string): Promise<IpcResult<InboxStarted>>;
     suggest(id: string, document?: string): Promise<IpcResult<InboxSuggestion>>;
     destination(request: InboxRequest): Promise<IpcResult<InboxDestination>>;
     file(request: InboxRequest): Promise<IpcResult<InboxFiled>>;
@@ -129,6 +132,13 @@ interface ElectronAPI {
     undo(undoId: string): Promise<IpcResult<null>>;
     /** open the Inbox folder, or the one for what was set aside, in Finder or Explorer */
     show(which?: 'inbox' | 'aside'): Promise<IpcResult<null>>;
+  };
+  template: {
+    /** in a dialog; the settings as saved, null when nothing was chosen */
+    choose(): Promise<IpcResult<AppConfig | null>>;
+    clear(): Promise<IpcResult<AppConfig>>;
+    /** in Finder or Explorer */
+    show(): Promise<IpcResult<null>>;
   };
   files: {
     ofSermon(sermonId: number): Promise<IpcResult<ExtraFiles>>;
@@ -267,12 +277,20 @@ export const topicAdmin = {
 /** The inbox of a managed library (requests are copied: IPC can't clone a $state proxy) */
 export const inboxApi = {
   list: () => unwrap(bridge().inbox.list()),
+  start: (title: string) => unwrap(bridge().inbox.start(title)),
   suggest: (id: string, document?: string) => unwrap(bridge().inbox.suggest(id, document)),
   destination: (request: InboxRequest) => unwrap(bridge().inbox.destination(plain(request))),
   file: (request: InboxRequest) => unwrap(bridge().inbox.file(plain(request))),
   aside: (id: string) => unwrap(bridge().inbox.aside(id)),
   undo: (undoId: string) => unwrap(bridge().inbox.undo(undoId)),
   show: (which?: 'inbox' | 'aside') => unwrap(bridge().inbox.show(which)),
+};
+
+/** The Word file new sermons start from */
+export const templateApi = {
+  choose: () => unwrap(bridge().template.choose()),
+  clear: () => unwrap(bridge().template.clear()),
+  show: () => unwrap(bridge().template.show()),
 };
 
 /** Reorganizing an older library by copying it (src/main/migration) */

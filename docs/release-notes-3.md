@@ -64,6 +64,10 @@ Sermon Library/
 - **The Inbox says what happens after filing.** The form, the message after filing and a notice in the Inbox say that indexing starts automatically.
 - **A quieter Sermons list.** The Edited and Planned labels are gone from the list. They are still in a sermon's details, and the list can still be filtered to planned sermons.
 
+## 3.0.2
+
+- **Start a new sermon.** In the Inbox, **New Sermon** asks for a name, makes a Word document from your template, saves it in the Inbox and opens it. It stays there until you file it. Choose the template, a Word document (`.docx`) or Word template (`.dotx`), the first time you use it, or in Settings → Library. Your template isn't changed. If you edit it, the next sermon you start has the changes. Each computer has its own template setting.
+
 ## Good to know
 
 - **Use one computer at a time.** Let the folder sync before you file, move or index on another computer. Two computers changing the library at once can leave a sync conflict.

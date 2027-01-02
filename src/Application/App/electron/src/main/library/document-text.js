@@ -7,34 +7,10 @@
  */
 
 const fsp = require('node:fs/promises');
-const zlib = require('node:zlib');
 const { documentExtension, withPlainExtension } = require('../sermon-files');
+const { entriesOf, contentsOf } = require('./zip');
 
 const MAX_FILE = 100 * 1024 * 1024;
-const MAX_PART = 20 * 1024 * 1024; // of XML, once unpacked
-
-/** The files in a zip whose name `wanted` accepts: name -> contents. Throws on a damaged one. */
-function unzip(buffer, wanted) {
-  const end = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  if (end < 0) throw new Error('Not a zip file');
-  const found = new Map();
-  let at = buffer.readUInt32LE(end + 16);
-  for (let left = buffer.readUInt16LE(end + 10); left > 0; left -= 1) {
-    if (buffer.readUInt32LE(at) !== 0x02014b50) throw new Error('Damaged zip file');
-    const [method, size] = [buffer.readUInt16LE(at + 10), buffer.readUInt32LE(at + 20)];
-    const [nameLength, extra, comment] = [28, 30, 32].map((offset) => buffer.readUInt16LE(at + offset));
-    const name = buffer.toString('utf8', at + 46, at + 46 + nameLength);
-    if (wanted(name)) {
-      const local = buffer.readUInt32LE(at + 42);
-      const start = local + 30 + buffer.readUInt16LE(local + 26) + buffer.readUInt16LE(local + 28);
-      const data = buffer.subarray(start, start + size);
-      if (method !== 0 && method !== 8) throw new Error(`Unknown compression in ${name}`);
-      found.set(name, method === 8 ? zlib.inflateRawSync(data, { maxOutputLength: MAX_PART }) : data);
-    }
-    at += 46 + nameLength + extra + comment;
-  }
-  return found;
-}
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const decode = (text) => text.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(amp|lt|gt|quot|apos));/gi, (whole, hex, decimal, name) => {
@@ -80,7 +56,7 @@ function paragraphs(xml) {
 }
 
 function readDocx(buffer) {
-  const parts = unzip(buffer, (name) => /^word\/(?:document|footer\d*)\.xml$/.test(name));
+  const parts = new Map(entriesOf(buffer).filter(({ name }) => /^word\/(?:document|footer\d*)\.xml$/.test(name)).map((entry) => [entry.name, contentsOf(entry)]));
   const read = (name) => paragraphs(parts.get(name).toString('utf8'));
   return {
     body: parts.has('word/document.xml') ? read('word/document.xml') : [],

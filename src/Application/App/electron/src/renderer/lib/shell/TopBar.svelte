@@ -1,4 +1,4 @@
-<!-- Page header: title (h1), optional subtitle, page actions, and the global search trigger. -->
+<!-- Page header: title (h1), optional subtitle and main action beside it, page actions, and the global search trigger. -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Search from '@lucide/svelte/icons/search';
@@ -10,16 +10,18 @@
   interface Props {
     title: string;
     subtitle?: string;
+    /** the page's main action, beside the title */
+    lead?: Snippet;
     actions?: Snippet;
     /** above the title (breadcrumbs) */
     above?: Snippet;
     showSearch?: boolean;
   }
 
-  let { title, subtitle, actions, above, showSearch = true }: Props = $props();
+  let { title, subtitle, lead, actions, above, showSearch = true }: Props = $props();
 </script>
 
-<header class="topbar">
+<header class="topbar" class:with-lead={!!lead}>
   <div class="heading">
     {#if above}{@render above()}{/if}
     <div class="title-row">
@@ -27,6 +29,7 @@
       {#if subtitle}<span class="subtitle tabular">{subtitle}</span>{/if}
     </div>
   </div>
+  {#if lead}<div class="lead">{@render lead()}</div>{/if}
   <div class="actions">
     {#if actions}{@render actions()}{/if}
     {#if showSearch}
@@ -51,6 +54,11 @@
     border-bottom: 1px solid var(--border-default);
     background: var(--bg-app);
   }
+  /* In a narrow window the other actions go below, and the title stays whole */
+  .with-lead {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
   .heading {
     display: flex;
     flex-direction: column;
@@ -73,6 +81,10 @@
     font-size: var(--text-13);
     color: var(--text-tertiary);
     white-space: nowrap;
+  }
+  .lead {
+    flex-shrink: 0;
+    margin-right: auto;
   }
   .actions {
     display: flex;

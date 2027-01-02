@@ -9,7 +9,9 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { S, paragraphs, skip, library } = require('./helpers/managed_library.js');
+const { spawnSync } = require('node:child_process');
+const { APP, S, paragraphs, skip, library } = require('./helpers/managed_library.js');
+const { findPython } = require('./helpers/python_db.js');
 
 const request = (id, changes = {}) => ({ id, title: 'Grace', date: '2025-03-09', location: 'OGBC', series: null, part: null, ...changes });
 const EPHESIANS = {
@@ -485,4 +487,103 @@ test('one that can be a sermon whose document is missing isn’t set aside, and 
   const lstat = fs.promises.lstat;
   t.mock.method(fs.promises, 'lstat', async (file, ...rest) => (String(file).endsWith('Cloud.docx') ? { size: 100000, blocks: 0 } : lstat(file, ...rest)));
   await assert.rejects(lib.inbox.setAside('Inbox/Cloud.docx'), /only in the cloud/);
+});
+
+// ------------------------------------------------------------ a new document
+
+const { entriesOf, contentsOf, withContents } = require(path.join(APP, 'src/main/library/zip.js'));
+const TYPES = '[Content_Types].xml';
+const typesIn = (buffer) => contentsOf(entriesOf(buffer).find((e) => e.name === TYPES)).toString('utf8');
+/** What Python reads in a Word document: its zip is checked whole, and python-docx takes no template */
+const readByPython = (file) => spawnSync(findPython(), ['-c', `
+import sys, zipfile, docx
+assert zipfile.ZipFile(sys.argv[1]).testzip() is None
+print("\\n".join(p.text for p in docx.Document(sys.argv[1]).paragraphs))`, file], { encoding: 'utf8' });
+
+test('a new sermon is a copy of the template in the Inbox, and can be filed', { skip }, async (t) => {
+  const lib = await library(t, { 'Inbox/grace.docx': 'footer', 'Inbox/Hope/x.docx': 'footer' });
+  lib.put('../Template.docx', 'plain');
+  const template = path.join(lib.dir, 'Template.docx');
+  fs.utimesSync(template, new Date(2001, 1, 1), new Date(2001, 1, 1));
+  fs.writeFileSync(path.join(lib.dir, '~$mplate.docx'), ''); // open in Word: it can still be used
+
+  const made = await lib.inbox.start('  Who Am I: Part 2?  ', template);
+  assert.equal(made.name, 'Who Am I - Part 2.docx');
+  assert.equal(made.file, lib.at('Inbox/Who Am I - Part 2.docx'));
+  assert.deepEqual(fs.readFileSync(made.file), fs.readFileSync(template));
+  assert.ok(Date.now() - fs.statSync(made.file).mtimeMs < 60_000, 'it has today’s date');
+  // Nothing is replaced, whatever its case; a folder's name counts too
+  const before = fs.readFileSync(lib.at('Inbox/grace.docx'));
+  assert.equal((await lib.inbox.start('Grace', template)).name, 'Grace (2).docx');
+  assert.equal((await lib.inbox.start('Grace.DOCX', template)).name, 'Grace (3).docx');
+  assert.equal((await lib.inbox.start('Hope', template)).name, 'Hope (2).docx');
+  assert.deepEqual(fs.readFileSync(lib.at('Inbox/grace.docx')), before);
+
+  lib.put('Inbox/Peace.DOCX', 'footer');
+  assert.equal((await lib.inbox.start('Peace', template)).name, 'Peace (2).docx');
+
+  const id = 'Inbox/Who Am I - Part 2.docx';
+  assert.equal((await lib.inbox.list()).entries.find((e) => e.id === id).problem, null);
+  assert.deepEqual(lib.dump().sermons, []); // not a sermon until it is filed
+  assert.equal((await lib.inbox.suggest(id)).title, 'Who Am I - Part 2');
+  assert.equal((await lib.inbox.file(request(id, { title: 'Who Am I' }))).document, '2025/Who Am I.docx');
+});
+
+test('a new document’s path is one Word on Windows can open, and a copy left behind is no failure', { skip }, async (t) => {
+  const lib = await library(t);
+  lib.put('../plain.docx', 'plain');
+  const template = path.join(lib.dir, 'plain.docx');
+  const title = 'grace '.repeat(40);
+  const { name } = await lib.inbox.start(title, template);
+  assert.ok(name.length <= 85, name);
+  // The same library, in a folder with a long path
+  const deep = path.join(lib.dir, 'd'.repeat(200 - lib.dir.length), 'Library');
+  fs.mkdirSync(path.join(deep, 'Inbox'), { recursive: true });
+  const { createInbox } = require(path.join(APP, 'src/main/library/inbox.js'));
+  const steps = [];
+  const inbox = createInbox({ database: lib.svc, library: { managedRoot: () => deep, runOperation: async (o) => steps.push(...o.steps) } });
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(fs.promises, 'rm', async () => { throw new Error('EBUSY'); });
+  const made = await inbox.start(title, template);
+  assert.ok(made.file.length <= 259 && made.file.length > 235, String(made.file.length));
+  assert.equal(steps.length, 1);
+  t.mock.restoreAll();
+  fs.rmSync(path.dirname(steps[0].source), { recursive: true });
+});
+
+test('a Word template becomes a document', { skip }, async (t) => {
+  const lib = await library(t);
+  lib.put('../plain.docx', 'footer');
+  const document = fs.readFileSync(path.join(lib.dir, 'plain.docx'));
+  const template = path.join(lib.dir, 'Sermon.DOTX');
+  fs.writeFileSync(template, withContents(document, TYPES, Buffer.from(typesIn(document).replace('document.main+xml', 'template.main+xml'))));
+  assert.notEqual(readByPython(template).status, 0);
+
+  const { file } = await lib.inbox.start('Armor', template);
+  assert.equal(path.basename(file), 'Armor.docx');
+  const read = readByPython(file);
+  assert.equal(read.status, 0, read.stderr);
+  assert.match(read.stdout, /Armor of God/);
+  // Everything else in it is as it was
+  const rest = (buffer) => entriesOf(buffer).filter((e) => e.name !== TYPES).map((e) => [e.name, contentsOf(e).toString('base64')]);
+  assert.deepEqual(rest(fs.readFileSync(file)), rest(document));
+  assert.equal(typesIn(fs.readFileSync(file)), typesIn(document));
+});
+
+test('what a new sermon can’t be made from, and when', { skip }, async (t) => {
+  const lib = await library(t);
+  lib.put('../plain.docx', 'plain');
+  const template = path.join(lib.dir, 'plain.docx');
+  const notWord = path.join(lib.dir, 'Notes.docx');
+  fs.writeFileSync(notWord, 'text');
+  const pdf = path.join(lib.dir, 'Notes.pdf');
+  fs.copyFileSync(template, pdf);
+  await assert.rejects(lib.inbox.start('A', path.join(lib.dir, 'gone.dotx')), /“gone\.dotx” isn’t where it was/);
+  for (const file of [notWord, pdf]) await assert.rejects(lib.inbox.start('A', file), /can’t be used as a template/);
+  await assert.rejects(lib.inbox.start('  ', template), /Name the sermon/);
+  await assert.rejects(lib.inbox.start('???', template), /can’t have that name/);
+  const release = lib.lock.acquire('indexer');
+  await assert.rejects(lib.inbox.start('A', template), /indexer is running/);
+  release();
+  assert.deepEqual(lib.tree(), ['Inbox/']);
 });

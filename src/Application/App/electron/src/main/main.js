@@ -15,6 +15,7 @@ const { createChatService } = require('./chat/service');
 const { createLibrary } = require('./library');
 const { inspectLibraryFolder, createLibraryIn } = require('./library/folder');
 const { createInbox } = require('./library/inbox');
+const { documentFrom, TEMPLATE_TYPES } = require('./library/template');
 const { createRefile } = require('./library/refile');
 const { createLibraryLock } = require('./library/lock');
 const { createMigration } = require('./migration');
@@ -986,6 +987,14 @@ handleDatabase('inbox:list', enveloped(() => inbox.list()));
 handleDatabase('inbox:suggest', enveloped((id, document) => inbox.suggest(id, document)));
 // Where a filled-in form would put the sermon; changes nothing
 handleDatabase('inbox:destination', enveloped((request) => inbox.destination(request)));
+// A new document in the Inbox, made from the template, and opened in Word.
+// {name, problem: why it couldn't be opened, or null}
+handleDatabase('inbox:start', enveloped(async (title) => {
+  const template = configManager.get('sermonTemplate');
+  if (!template) throw new Error('Choose a template first');
+  const { name, file } = await inbox.start(title, template);
+  return { name, problem: (await shell.openPath(file)) || null };
+}));
 // Refused while the indexer runs or files are being moved (library.runOperation)
 handleDatabase('inbox:file', enveloped((request) => inbox.file(request)));
 handleDatabase('inbox:aside', enveloped((id) => inbox.setAside(id)));
@@ -994,6 +1003,34 @@ handleDatabase('inbox:undo', enveloped((undoId) => inbox.undo(undoId)));
 handleDatabase('inbox:show', enveloped(async (which) => {
   const problem = await shell.openPath(await inbox.folder(which));
   if (problem) throw new Error(problem);
+  return null;
+}));
+
+// The template is chosen in a dialog here, so the renderer never says which
+// file on the computer is meant. choose and clear: the settings as saved
+function saveTemplate(file) {
+  if (!configManager.set('sermonTemplate', file)) throw new Error('Could not save settings');
+  return configManager.publicConfig();
+}
+// null when nothing was chosen
+ipcMain.handle('template:choose', enveloped(async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    title: 'Choose a template for new sermons',
+    buttonLabel: 'Choose',
+    defaultPath: configManager.get('sermonTemplate') || undefined,
+    filters: [{ name: 'Word documents and templates', extensions: TEMPLATE_TYPES }],
+    properties: ['openFile'],
+  });
+  if (canceled || !filePaths.length) return null;
+  await documentFrom(filePaths[0]); // throws if it can't be used
+  return saveTemplate(filePaths[0]);
+}));
+ipcMain.handle('template:clear', enveloped(() => saveTemplate('')));
+// In Finder or Explorer. Not opened: Word makes a new document of a .dotx that is
+ipcMain.handle('template:show', enveloped(() => {
+  const template = configManager.get('sermonTemplate');
+  if (!template || !fs.existsSync(template)) throw new Error('The template isn’t where it was. Choose it again, or another one.');
+  shell.showItemInFolder(template);
   return null;
 }));
 

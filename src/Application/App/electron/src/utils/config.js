@@ -60,6 +60,9 @@ class ConfigManager {
       // Only a library from before the managed structure has its own database
       // location: openLibrary() drops it
       databaseLocation: null,
+      // The Word file new sermons start from ('': none chosen). Main sets it,
+      // from a file dialog
+      sermonTemplate: '',
       lastIndexTime: null,
       version: '1.0.0',
       enableClaudeIntegration: false,
