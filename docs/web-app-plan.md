@@ -115,7 +115,9 @@ Browsers only install a PWA, or run its service worker, from HTTPS with a certif
 
 A `/setup` page explains this for each kind of device. OverWatch's `docs/SERVER.md` has tested wording to start from.
 
-**What OverWatch doesn't prove,** so it is tested first (step 2 of phase 1): it has no service worker, its release notes record no check of the Home Screen app, and it isn't tested on Android.
+**Already known to work:** OverWatch opened from a Home Screen icon on an iPad, with a certificate made this way.
+
+**Not proven,** so it is tested first (step 2 of phase 1): a service worker, which OverWatch doesn't have. Android isn't used now but may be later. Nothing should rule it out, and it is tested when there is a device: with a private certificate it may give a plain shortcut instead of an installed app.
 
 The address only works at home. Using it elsewhere would need a VPN into the home network, which needs no change to the app.
 
@@ -144,7 +146,7 @@ Each phase has its own branch and PR into `web-app`, which merges to `main` at t
 
 **Using both apps.** Phase 1 is read-only, so it can run beside the Electron app. From phase 2 on, edit and file in one of them at a time: each has its own lock for moving files and indexing. This is left to the user, and the Electron app isn't changed to enforce it.
 
-**Before phase 6,** everything the Electron app does must be in the web app or dropped on purpose. Phases 2 to 5 cover most of it. Still to decide is **Reorganize library**, which copies an older library into the managed structure (open question 1).
+**Before phase 6,** everything the Electron app does must be in the web app or dropped on purpose. Phases 2 to 5 cover most of it. Still to decide is **Reorganize library**, which copies an older library into the managed structure (section 8).
 
 Phase 6 then removes `src/Application/App/electron` and its tests, points CI's builds and releases at the web app, and rewrites `CLAUDE.md` and the README. The indexer and its tests stay.
 
@@ -218,7 +220,7 @@ Each is a commit or small PR that leaves the tests passing.
 - **Certificates:** OverWatch's tests, ported with the code.
 - **Core:** the existing query tests, pointed at the copied modules.
 - **Client:** the existing renderer tests for the screens that stay, with `fetch` stubbed.
-- **By hand, on a copy of the library:** install on a Mac, on an iPhone or iPad, and on Android if used; restart the server while a client is open; swap the database file while it runs.
+- **By hand, on a copy of the library:** install on a Mac and on an iPhone or iPad; restart the server while a client is open; swap the database file while it runs.
 
 ### Done when
 
@@ -236,7 +238,6 @@ The last one is checked in phase 1 although hosting comes later. It is the cheap
 - **Remote filing** reuses the Inbox code, which already reports entries that are still syncing or open in Word on that PC. It can't see a document open on another device, so the form says to close it first.
 - **Which client is at the main PC.** It uses `http://localhost:4310`, the plain HTTP listener that other machines can't reach. The server offers Open in Word only there, and only when `PREACHIT_TLS` is `internal`: behind a proxy, every request would seem to be local.
 
-## 8. Open questions
+## 8. Open question
 
-1. **Is Reorganize library still needed?** If every library in use is already in the managed structure, it can go with the Electron app. Otherwise it must be brought over before phase 6.
-2. **Which devices will be used?** In particular whether any is Android, because of the certificate test in section 4.
+**Is Reorganize library still needed?** If every library in use is already in the managed structure, it can go with the Electron app. Otherwise it must be brought over before phase 6.
