@@ -13,7 +13,7 @@ Status: planned, nothing built. Written 2027-01-02 against 3.0.2.
 | Who writes the library | The server only. Clients ask it to act; they never touch files |
 | Documents | Worked on at the main PC, or on another device through OneDrive. Clients never upload |
 | Sign-in | None for now |
-| HTTPS | Required for the PWA. Provided by a proxy in front of the server, never by the server itself. A home address, `preach.home.arpa`, with our own certificate authority |
+| HTTPS | Required for the PWA. The server makes its own certificate, as OverWatch Server does, and this can be turned off. A home address: `https://preach.home.arpa:8444` |
 | Hosting | A background app on the main PC, a Mac, first. Nothing in the server may assume that (section 3) |
 | API | REST under `/api`, with one server-sent event stream |
 | Indexer | The existing `src/Application/Indexer`, run as a subprocess. Used where it is, not copied |
@@ -21,10 +21,10 @@ Status: planned, nothing built. Written 2027-01-02 against 3.0.2.
 ## 2. Shape
 
 ```
-Browser / PWA ──HTTPS──> proxy ──HTTP──> server ──> library folder (SQLite, Word files)
-                                            ├─────> Python indexer
-                                            ├─────> Claude
-                                            └─────> host adapter (open Word, show in folder)
+Browser / PWA ──HTTPS──> server ──> library folder (SQLite, Word files)
+                            ├─────> Python indexer
+                            ├─────> Claude
+                            └─────> host adapter (open Word, show in folder)
 ```
 
 ```
@@ -36,11 +36,12 @@ src/Web/
     settings.js       environment -> validated settings; the only reader of process.env
     errors.js         thrown error -> HTTP status and body
     events.js         the event stream
+    tls/              the certificate authority and certificate, ported from OverWatch
     routes/           one file per resource
     hosts/            none.js now; desktop.js later
     core/             copied from the Electron app: db/, library/, chat/, databaseService
   client/             Svelte app, copied from the renderer, with a new lib/api.ts
-  deploy/             proxy, container and service examples
+  deploy/             container and service examples
 tests/web/            server and client tests
 ```
 
@@ -67,13 +68,16 @@ These apply from the first commit. They are what lets the same server run as a b
    |---|---|
    | `PREACHIT_LIBRARY_DIR` | The library folder |
    | `PREACHIT_DATA_DIR` | Chats, settings and logs. Never inside the library |
-   | `HOST`, `PORT` | Where to listen. `127.0.0.1` and 4310 by default |
-   | `PREACHIT_ORIGIN` | The public address, such as `https://preach.home.arpa` |
+   | `HOST`, `PORT` | Where plain HTTP listens. `127.0.0.1` and 4310 by default |
+   | `PREACHIT_TLS` | `internal`: also serve HTTPS with our own certificate. `off` (the default): a proxy does it |
+   | `PREACHIT_TLS_PORT` | Where HTTPS listens, on every network address. 8444 by default |
+   | `PREACHIT_HOSTS` | Names and addresses devices may use, main one first. The certificate covers exactly these |
+   | `PREACHIT_ORIGIN` | With `PREACHIT_TLS=off`: the public address the proxy serves |
    | `PREACHIT_PYTHON` | The Python that runs the indexer |
    | `ANTHROPIC_API_KEY` | Overrides a key saved in settings |
    | `TZ` | The user's time zone. Containers run in UTC, which would make a planned sermon count as preached on the wrong day |
 
-3. **The server speaks plain HTTP** and expects a proxy to add HTTPS.
+3. **HTTPS is a separate, optional part.** Routes don't know about it. With `PREACHIT_TLS=off` the server speaks plain HTTP behind IIS, a container host's proxy or Caddy.
 4. **The client uses relative URLs**, so it also works under a path such as `/preachit/`.
 5. **The client asks what is possible.** `GET /api/app` lists capabilities, and the UI hides the rest. It never guesses from the platform.
 6. **No absolute server paths in responses**, except on setup screens that need them. Documents are named by sermon id.
@@ -90,18 +94,32 @@ These apply from the first commit. They are what lets the same server run as a b
 
 Browsers only install a PWA, or run its service worker, from HTTPS with a certificate the device trusts, or from `localhost`.
 
-The address is `https://preach.home.arpa`. `home.arpa` is reserved for home networks, so no public authority can issue a certificate for it. We issue our own:
+`home.arpa` is reserved for home networks, so no public authority can issue a certificate for it. The server is its own authority, in the way OverWatch Server already is on the same Mac with an iPad paired to it.
 
-- **Proxy:** Caddy on the main PC, with `tls internal`. It creates a certificate authority once, then issues and renews the site's certificate by itself.
-- **Name:** the router or home DNS server points `preach.home.arpa` at the main PC, which needs a fixed address on the network.
-- **Each device, once:** install and trust Caddy's root certificate. On an iPhone or iPad that is two steps: install the profile, then turn on full trust for it in the certificate trust settings. Browsers with their own certificate store, such as Firefox, may need it separately.
-- **The authority's private key** stays on the main PC and out of the repository and OneDrive. Anyone who has it could impersonate any website to these devices. It needs a backup, or every device must be set up again if it is lost.
+**What is ported** from `src/server` in the OverWatch repository, with its tests: `certificates.ts`, `nameConstraints.ts` and `renewal.ts`. It uses `@peculiar/x509`. Node can't create certificates by itself.
 
-Installing on Android with a private certificate is to be tested early: it may give a plain shortcut instead of an installed app.
+- The server creates an authority once, valid for 10 years, and a server certificate under it that renews by itself.
+- **The authority can only vouch for the names in `PREACHIT_HOSTS`.** If its key is stolen, it can't be used to impersonate any other website.
+- Its key is in the data folder, readable only by the user running the server, never in the library or OneDrive. A backup of it avoids setting up every device again.
+- No `Strict-Transport-Security` header: it would stop a new device getting past the warning to fetch the certificate.
+
+**The address** is `https://preach.home.arpa:8444`. Port 443 on the Mac belongs to the Caddy container that serves the other home sites, and 8443 to OverWatch. The home DNS gets a record for the name, pointing at the Mac's fixed address.
+
+**`PREACHIT_HOSTS` has to be right from the start:** `preach.home.arpa` and the Mac's fixed address. Adding one later makes a new authority, which every device must trust again. Changing the port doesn't.
+
+**Each device, once:**
+
+1. Open `/ca.crt`, going past the browser's warning, and compare the fingerprint with the one in the server's log.
+2. Install it and trust it. On an iPhone or iPad that is the profile, and then the switch under **Certificate Trust Settings**.
+3. Open the address and install the app.
+
+A `/setup` page explains this for each kind of device. OverWatch's `docs/SERVER.md` has tested wording to start from.
+
+**What OverWatch doesn't prove,** so it is tested first (step 2 of phase 1): it has no service worker, its release notes record no check of the Home Screen app, and it isn't tested on Android.
 
 The address only works at home. Using it elsewhere would need a VPN into the home network, which needs no change to the app.
 
-If trusting the certificate on each device proves a nuisance, the alternative is a name under a public domain we own, with a certificate obtained by DNS challenge. Only the proxy's settings and `PREACHIT_ORIGIN` would change.
+**Alternative, if the port in the address or a second certificate is a nuisance:** serve it through the existing Caddy, which has port 443 and can be the one authority for all the home sites. That needs only `PREACHIT_TLS=off` and a few lines in its Caddyfile. Its authority isn't limited to our names by default, and Preach It would then depend on that container.
 
 **The PWA itself:** a manifest, icons, and a service worker that caches the app's own files. It never caches `/api`. Without a connection the app opens and says it can't reach the server. Offline browsing of the library would be a later feature.
 
@@ -185,24 +203,26 @@ The copied `databaseService` gets a read-only mode, which opens with `readonly: 
 Each is a commit or small PR that leaves the tests passing.
 
 1. **Package and CI.** Create `src/Web`, add its tests to `tests/run.js` and CI. Narrow the CI check for changes from `src/` to `src/Application`, or every web change would publish a desktop prerelease.
-2. **Core.** Copy the query modules, add the read-only mode, and have the schema version test cover the copy too.
-3. **Server.** Settings, errors, origin check, routes, document download, events, serving the client, clean stop.
-4. **Client on a desktop browser.** Copied, trimmed, working over the new API.
-5. **Small screens.** Phone and tablet layout.
-6. **PWA and HTTPS.** Manifest, service worker, the Caddy configuration, and instructions in `src/Web/README.md` for the name, the certificate and each kind of device.
+2. **HTTPS and a device test.** Port the certificate code, and serve a one-page app with a manifest and a service worker. On each kind of device that will be used: trust the certificate, install it, and check that the service worker runs and the app opens with the server stopped. Nothing else is built until this works.
+3. **Core.** Copy the query modules, add the read-only mode, and have the schema version test cover the copy too.
+4. **Server.** Settings, errors, origin check, routes, document download, events, serving the client, clean stop.
+5. **Client on a desktop browser.** Copied, trimmed, working over the new API.
+6. **Small screens.** Phone and tablet layout.
+7. **PWA and setup.** The real manifest, icons and service worker, the `/setup` page, and instructions in `src/Web/README.md`.
 
 ### Tests
 
 - **Server:** requests through Fastify's `inject()`, on databases built by the existing fixtures. Every route, including filters, wrong ids, no database and wrong schema.
 - **Read-only:** the database file is byte-for-byte the same after every route has been called.
 - **Security:** wrong `Host`, foreign `Origin`, a stored path that points outside the library, a stored path to a file that isn't a Word document.
+- **Certificates:** OverWatch's tests, ported with the code.
 - **Core:** the existing query tests, pointed at the copied modules.
 - **Client:** the existing renderer tests for the screens that stay, with `fetch` stubbed.
 - **By hand, on a copy of the library:** install on a Mac, on an iPhone or iPad, and on Android if used; restart the server while a client is open; swap the database file while it runs.
 
 ### Done when
 
-- The app is installed on the main PC and on one phone or tablet, from `https://preach.home.arpa` with no certificate warning.
+- The app is installed on the main PC and on one phone or tablet, from `https://preach.home.arpa:8444` with no certificate warning.
 - Overview counts, a search and a passage lookup match the Electron app on the same library.
 - The same server starts in a plain Linux container with only the variables in section 3 and a mounted library.
 
@@ -214,7 +234,7 @@ The last one is checked in phase 1 although hosting comes later. It is the cheap
 - **Long work** (indexing) is a job: `POST` starts it, events report progress, and a client that connects midway can read its state.
 - **The write lock** is the existing one. A refused write is a 409 with the existing message.
 - **Remote filing** reuses the Inbox code, which already reports entries that are still syncing or open in Word on that PC. It can't see a document open on another device, so the form says to close it first.
-- **Which client is at the main PC.** With a proxy on the same machine, every request seems to come from `127.0.0.1`, so the address can't tell. The main PC uses `http://localhost`, and the server offers Open in Word only for that `Host` with no forwarding headers.
+- **Which client is at the main PC.** It uses `http://localhost:4310`, the plain HTTP listener that other machines can't reach. The server offers Open in Word only there, and only when `PREACHIT_TLS` is `internal`: behind a proxy, every request would seem to be local.
 
 ## 8. Open questions
 
