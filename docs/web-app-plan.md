@@ -12,6 +12,7 @@ Status: planned, nothing built. Written 2027-01-02 against 3.0.2.
 | The Electron app | Obsolete once the web app is done, then deleted. The two are not maintained side by side |
 | Who writes the library | The server only. Clients ask it to act; they never touch files |
 | Documents | Worked on at the main PC, or on another device through OneDrive. Clients never upload |
+| Existing libraries | Any folder of sermons can be brought in: the app works out how it is organized, then copies it into the standard library (section 8). The original is never changed |
 | Sign-in | None for now |
 | HTTPS | Required for the PWA. The server makes its own certificate, as OverWatch Server does, and this can be turned off. A home address: `https://preach.home.arpa:8444` |
 | Hosting | A background app on the main PC, a Mac, first. Nothing in the server may assume that (section 3) |
@@ -66,7 +67,7 @@ These apply from the first commit. They are what lets the same server run as a b
 
    | Variable | Meaning |
    |---|---|
-   | `PREACHIT_LIBRARY_DIR` | The library folder |
+   | `PREACHIT_LIBRARY_DIR` | The library folder. Optional: without it, the library chosen in the app and saved in the data folder. When it is set, the app can't switch libraries |
    | `PREACHIT_DATA_DIR` | Chats, settings and logs. Never inside the library |
    | `HOST`, `PORT` | Where plain HTTP listens. `127.0.0.1` and 4310 by default |
    | `PREACHIT_TLS` | `internal`: also serve HTTPS with our own certificate. `off` (the default): a proxy does it |
@@ -140,15 +141,16 @@ Each phase has its own branch and PR into `web-app`, which merges to `main` at t
 | **2. Editing** | Sermon details, topics and locations, updated live on every client |
 | **3. Library work** | Inbox filing, moving, renaming, indexing, backups, settings |
 | **4. Ask your library** | Chat over the event stream |
-| **5. Main PC app** | For macOS: starts at login, opens Word and folders, chooses the library, has an installer |
-| **6. Retire the Electron app** | Nothing left that needs it; source, tests and build removed |
-| **7. Other hosting** | Tested container image and IIS instructions, when wanted |
+| **5. Main PC app** | For macOS: starts at login, opens Word and folders, folder pickers, has an installer |
+| **6. Library setup** | Open or create a library, and bring in an existing one from any folder structure |
+| **7. Retire the Electron app** | Nothing left that needs it; source, tests and build removed |
+| **8. Other hosting** | Tested container image and IIS instructions, when wanted |
 
 **Using both apps.** Phase 1 is read-only, so it can run beside the Electron app. From phase 2 on, edit and file in one of them at a time: each has its own lock for moving files and indexing. This is left to the user, and the Electron app isn't changed to enforce it.
 
-**Before phase 6,** everything the Electron app does must be in the web app or dropped on purpose. Phases 2 to 5 cover most of it. Still to decide is **Reorganize library**, which copies an older library into the managed structure (section 8).
+**Until phase 6,** a new library is set up, or an existing one brought in, with the Electron app. The web app then uses the result: both use the same library structure and database. Phase 6 can move earlier if that is a nuisance, with a typed folder path in place of the picker.
 
-Phase 6 then removes `src/Application/App/electron` and its tests, points CI's builds and releases at the web app, and rewrites `CLAUDE.md` and the README. The indexer and its tests stay.
+**Before phase 7,** everything the Electron app does must be in the web app or dropped on purpose. Phase 7 then removes `src/Application/App/electron` and its tests, points CI's builds and releases at the web app, and rewrites `CLAUDE.md` and the README. The indexer and its tests stay.
 
 ## 6. Phase 1 in detail
 
@@ -158,7 +160,7 @@ Phase 6 then removes `src/Application/App/electron` and its tests, points CI's b
 
 ### The database is opened read-only
 
-The copied `databaseService` gets a read-only mode, which opens with `readonly: true` and skips `journal_mode`. Phase 1 therefore cannot change the library, and can run beside the Electron app. The check for a file replaced by OneDrive stays. A database of the wrong schema version is reported and not queried.
+The copied `databaseService` gets a read-only mode, which opens with `readonly: true` and skips `journal_mode`. Phase 1 therefore cannot change the library, and can run beside the Electron app. The check for a file replaced by OneDrive stays. A database of the wrong schema version is reported and not queried. So is a library that isn't in the standard structure: the web app browses only managed libraries, and brings others in (section 8).
 
 ### Routes
 
@@ -238,6 +240,42 @@ The last one is checked in phase 1 although hosting comes later. It is the cheap
 - **Remote filing** reuses the Inbox code, which already reports entries that are still syncing or open in Word on that PC. It can't see a document open on another device, so the form says to close it first.
 - **Which client is at the main PC.** It uses `http://localhost:4310`, the plain HTTP listener that other machines can't reach. The server offers Open in Word only there, and only when `PREACHIT_TLS` is `internal`: behind a proxy, every request would seem to be local.
 
-## 8. Open question
+## 8. Bringing in an existing library (phase 6)
 
-**Is Reorganize library still needed?** If every library in use is already in the managed structure, it can go with the Electron app. Otherwise it must be brought over before phase 6.
+**Goal:** point Preach It at a folder of sermons, have it recognize how the folder is organized, check the plan, and end up with a standard library it manages.
+
+The Electron app does this today as **Reorganize library**, and the web app keeps the same behavior. `src/main/migration` and the layout detection in `library-layout.js` and `db/queries/layout.js` don't import Electron, so they are copied with the rest. The work is in the routes, folder choice and progress.
+
+### What the user does
+
+1. **Choose the folder.** Either a folder that was never indexed, or an older Preach It library with its database. An older library keeps its edits, topics and analysis.
+2. **Confirm how it is organized** (only for a folder that was never indexed). The app suggests a layout from the folder names, such as location, then year, then series, and shows how real documents would be read by it. The user can correct the layout and see the result again. One layout describes the whole folder: each level has one meaning throughout. Sermons that don't fit it are settled in the review.
+3. **Let it read the documents** that aren't in the database yet, with or without Claude. With Claude costs money, so it is always the user's choice.
+4. **Review the plan.** Where every sermon and extra file will go, and what needs a decision: a sermon with no year, identical copies, files that belong to no sermon. What isn't decided has a safe answer: a sermon with no year goes to the Inbox, both copies are kept, and unmatched files stay behind.
+5. **Choose an empty folder for the new library, and copy.** Every copy is checked against its original. The database goes in last, so the new folder is a whole library or none.
+6. **The new library opens.** The old folder is exactly as it was.
+
+It can be stopped at any point and picked up later, also after a restart of the server.
+
+### What changes for the server
+
+- **Routes** under `/api/migration`: read the state, start, set the layout, preview a layout, read documents, read the plan, decide, set the target, copy, stop, go back, discard. Reading and copying are background jobs, with progress as events.
+- **Main PC only.** These routes take folder paths, and with no sign-in no other device should be able to name folders on the Mac. They answer only on the `localhost` listener. Other devices show that a library is being set up, and that editing is off meanwhile.
+- **Folders** are chosen with the host adapter's `pickFolder`, or by typing the path. macOS may ask for permission to read the folder, and the app has to explain a refusal.
+- **The server starts without a library** and shows the setup page, where the choices are open, create, or bring in an existing one.
+- **Switching libraries** tells every client, and each goes back to its start page.
+- **OneDrive.** Files that are only online must be downloaded to be copied, and the new library needs as much free space again. The plan shows the space needed, and files still syncing are reported before the copy starts, not during it.
+- **In a container or behind IIS** there is no main PC and no folder picker. There, phase 8 offers only folders inside one import folder named in the server's settings.
+
+### Tests
+
+- The existing migration, layout and organize tests, pointed at the copied code, with the shared cases in `layout_cases.json`.
+- Every kind of layout the app recognizes, brought in from start to finish through the API.
+- The old folder is byte-for-byte the same afterwards, also after a stop, a failure and a restart of the server.
+- Every migration route is refused on the HTTPS listener.
+- By hand: a copy of a real older library, and a folder that was never indexed, on the Mac and in OneDrive.
+
+### Done when
+
+- A folder that was never indexed and an older library with its database have both been brought in, using only the web app.
+- Sermon counts, edits and topics match the old library, and the new one can be filed into and indexed.
